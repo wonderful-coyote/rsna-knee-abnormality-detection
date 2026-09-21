@@ -86,21 +86,42 @@ def data_dir() -> Path:
 
 
 # --- Labels ----------------------------------------------------------------
-# INFERRED. Verify against train.csv before trusting.
-INFERRED_LABELS: tuple[str, ...] = (
-    "acl_tear",
-    "pcl_tear",
-    "medial_meniscus_tear",
-    "lateral_meniscus_tear",
-    "medial_compartment_oa",
-    "lateral_compartment_oa",
-    "patellofemoral_oa",
-    "joint_effusion",
-    "synovitis",
-    "bakers_cyst",
-    "bone_contusion",
-    "fracture",
+# CONFIRMED against the real train.csv on 21 Sep 2026. Exact spelling, exact
+# order, including the apostrophe in "Baker's" and the spaces. These are the
+# submission column names too, so they are matched literally.
+LABELS: tuple[str, ...] = (
+    "ACL",
+    "MCL",
+    "Medial Meniscus",
+    "Lateral Meniscus",
+    "Medial OA",
+    "Lateral OA",
+    "PF OA",
+    "Effusion",
+    "Synovitis",
+    "Baker's",
+    "Contusion",
+    "Fracture",
 )
+
+# Kept only so older references do not break. The earlier guess had PCL where
+# the data has MCL: the ligament pair scored is the anterior cruciate and the
+# MEDIAL COLLATERAL, not the posterior cruciate.
+INFERRED_LABELS = LABELS
+
+ID_COLUMN = "StudyInstanceUID"
+SERIES_COLUMN = "SeriesInstanceUID"
+
+# --- The shape of the supervision -----------------------------------------
+# train.csv has 4,407 studies and only 58 of them carry labels. The remaining
+# 4,349 have a free-text `Report` and twelve NaNs.
+#
+# That makes this a WEAKLY SUPERVISED problem, not an ordinary supervised one.
+# 58 studies is far too few to train twelve binary heads on directly; the
+# reports are where the other 4,349 studies' supervision has to come from.
+# See docs/DATA.md.
+N_LABELLED_STUDIES = 58
+N_TRAIN_STUDIES = 4407
 
 N_LABELS = 12
 
@@ -116,10 +137,14 @@ NON_LABEL_COLUMNS: frozenset[str] = frozenset(
         "PatientID",
         "site_id",
         "laterality",
+        "Report",
         "report",
         "report_text",
         "language",
         "fold",
+        "Fluid_Sensitive",
+        "Fat_Suppression",
+        "Anatomical_Plane",
     }
 )
 
@@ -150,7 +175,7 @@ def resolve_labels(train_df) -> list[str]:
 # --- Identifier ------------------------------------------------------------
 def resolve_id_column(df) -> str:
     """Name of the per-study identifier column, whatever RSNA called it."""
-    for candidate in ("study_id", "StudyInstanceUID", "studyinstanceuid", "id"):
+    for candidate in ("StudyInstanceUID", "study_id", "studyinstanceuid", "id"):
         if candidate in df.columns:
             return candidate
     raise ValueError(f"No recognised id column in {list(df.columns)}")
@@ -159,7 +184,10 @@ def resolve_id_column(df) -> str:
 # --- Training defaults -----------------------------------------------------
 SEED = 42
 N_FOLDS = 5
+# Source images are 640x640 with 0.28mm in-plane spacing. 256 keeps most of the
+# detail at a quarter of the compute; revisit once something is training.
 IMAGE_SIZE = 256
+# Observed series lengths: min 24, median 30, p75 31, max 160.
 SLICES_PER_SERIES = 32
 BATCH_SIZE = 8
 EPOCHS = 10

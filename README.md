@@ -22,15 +22,17 @@ it has never seen the real data.
 | Volume preprocessing | Done, unit tested |
 | Model, training loop, inference, submission writer | Runs end to end on synthetic data |
 | Checkpoint resume across sessions | Done, tested |
-| Notebooks (explore / train / submit) | Written, never executed on Kaggle |
-| **`data.load_study_volume`** | **Not implemented - this is the adapter point** |
-| Label names | **Inferred, not confirmed against train.csv** |
+| Volume loading, real layout + series selection | Done, tested |
+| Label names | Confirmed against the real train.csv |
+| Recon notebook | Run on Kaggle; findings in [`docs/DATA.md`](docs/DATA.md) |
+| Train / submit notebooks | Written, never executed on Kaggle |
+| **Supervision for 4,349 unlabelled studies** | **Open. This is the competition** |
 
-The two gaps are the same gap: kaggle.com was unreachable from the environment
-that built this, so the real data layout and schema could not be inspected.
-Everything that depends on them is isolated behind `load_study_volume` and
-`config.resolve_labels` rather than guessed at and scattered.
-`notebooks/explore_data.py` exists to close both in one run.
+**Read [`docs/DATA.md`](docs/DATA.md) before doing anything else.** The
+reconnaissance run found that `train.csv` has 4,407 studies and **only 58 carry
+labels**; the rest have a free-text multilingual `Report` and twelve NaNs. That
+makes this a weakly supervised problem, and deriving targets from those reports
+is the actual task, not a refinement of it.
 
 ## You do not need to download the data
 
@@ -68,11 +70,10 @@ python3 -m venv .venv && ./.venv/bin/pip install -r requirements.txt
 1. **Join the competition and accept the rules** before 15 October. Verify your
    phone number: code competitions will not accept notebook submissions without
    it. Entry is the hard gate; nothing else in this repo matters if it is missed.
-2. **Run `notebooks/explore_data.py` on Kaggle.** It answers the two open
-   questions - the real label names and the image layout - without downloading
-   anything, and prints a JSON summary to work from.
-3. **Fill in `load_volume` in `notebooks/train_kaggle.py`** from that output.
-   It probes one study and prints the shapes before spending any GPU quota.
+2. **Read [`docs/DATA.md`](docs/DATA.md).** 58 of 4,407 studies are labelled.
+   Everything else follows from that.
+3. **Decide how the reports become targets.** Until that is settled, training
+   on 58 studies is not worth GPU quota.
 4. **Submit something trivial end to end** - even constant 0.5 predictions - to
    confirm the notebook path, the column spelling and the runtime budget all
    work. Do this in week one, not the week of the deadline.

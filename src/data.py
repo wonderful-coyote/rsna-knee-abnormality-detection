@@ -50,29 +50,182 @@ def load_reports() -> pd.DataFrame | None:
     return None
 
 
-# --- Volume loading (ADAPTER POINT) ----------------------------------------
-def load_study_volume(study_id: str) -> np.ndarray:
+# --- Series selection ------------------------------------------------------
+def load_series_table(split: str = "train") -> pd.DataFrame:
+    """train_series.csv / test_series.csv.
+
+    Columns: StudyInstanceUID, SeriesInstanceUID, Fluid_Sensitive,
+    Fat_Suppression, Anatomical_Plane (Axial / Sagittal / Coronal).
+
+    4,407 training studies hold 24,371 series, about 5.5 each, so something has
+    to choose. Feeding every series of every study to the model is both
+    unaffordable and unhelpful: the findings are plane-specific.
+    """
+    path = config.data_dir() / f"{split}_series.csv"
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found")
+    return pd.read_csv(path)
+
+
+# Where each finding is actually visible. Sagittal fluid-sensitive fat-
+# suppressed sequences are the workhorse for meniscus, cruciate, effusion and
+# contusion; coronal shows the collateral ligaments and tibiofemoral
+# compartments; axial shows the patellofemoral joint and synovium.
+PLANE_PREFERENCE = {
+    "ACL": "Sagittal",
+    "MCL": "Coronal",
+    "Medial Meniscus": "Sagittal",
+    "Lateral Meniscus": "Sagittal",
+    "Medial OA": "Coronal",
+    "Lateral OA": "Coronal",
+    "PF OA": "Axial",
+    "Effusion": "Axial",
+    "Synovitis": "Axial",
+    "Baker's": "Axial",
+    "Contusion": "Coronal",
+    "Fracture": "Coronal",
+}
+
+
+def select_series(
+    series_table: pd.DataFrame,
+    study_id: str,
+    plane: str = "Sagittal",
+    fluid_sensitive: bool | None = True,
+    fat_suppression: bool | None = None,
+) -> str | None:
+    """Pick one SeriesInstanceUID for a study, or None if nothing matches.
+
+    Preferences are relaxed rather than enforced: a study missing a fluid-
+    sensitive sagittal series should still yield a volume. Returning None only
+    when the study has no series at all keeps the dataset from developing holes
+    that are invisible until the score is inexplicably low.
+    """
+    rows = series_table[series_table[config.ID_COLUMN] == study_id]
+    if rows.empty:
+        return None
+
+    for constraint in (
+        {"Anatomical_Plane": plane, "Fluid_Sensitive": fluid_sensitive,
+         "Fat_Suppression": fat_suppression},
+        {"Anatomical_Plane": plane, "Fluid_Sensitive": fluid_sensitive},
+        {"Anatomical_Plane": plane},
+        {},
+    ):
+        subset = rows
+        for column, wanted in constraint.items():
+            if wanted is None:
+                continue
+            value = int(wanted) if isinstance(wanted, bool) else wanted
+            subset = subset[subset[column] == value]
+        if not subset.empty:
+            return str(subset.iloc[0][config.SERIES_COLUMN])
+
+    return None
+
+
+# --- Volume loading --------------------------------------------------------
+# Real layout, confirmed 21 Sep 2026:
+#   <split>_series/<StudyInstanceUID>/<SeriesInstanceUID>/<SOPInstanceUID>.dcm
+def _dicom_paths(folder: Path) -> list[Path]:
+    """Every DICOM directly inside a series folder.
+
+    Tests the NAME, never `Path.suffix`. Every identifier here is a dotted UID
+    like 1.2.826.0.1.3680043.8.498.1004..., so `suffix` returns the last dotted
+    component of the UID rather than a file extension, and a suffix test silently
+    matches nothing. The reconnaissance run showed exactly this: it reported
+    series folders as having extensions like '.10543708582570884867685900269888836671'.
+    """
+    return sorted(p for p in folder.iterdir() if p.name.lower().endswith(".dcm"))
+
+
+def _slice_position(dataset) -> float:
+    """Position along the through-plane axis, for ordering slices.
+
+    Projects ImagePositionPatient onto the slice normal, which is the cross
+    product of the two direction cosines in ImageOrientationPatient.
+
+    Sorting by ImagePositionPatient[2] (the z coordinate) is the obvious thing
+    and is WRONG here: it only works for axial acquisitions. A sagittal series
+    advances along x and a coronal one along y, so a z-sort leaves both in
+    essentially arbitrary order. Most of this dataset is sagittal or coronal,
+    and a shuffled through-plane axis fails silently: the volume still loads,
+    the model still trains, it just cannot learn anything that depends on slice
+    adjacency.
+    """
+    import numpy as _np
+
+    try:
+        orientation = [float(v) for v in dataset.ImageOrientationPatient]
+        position = [float(v) for v in dataset.ImagePositionPatient]
+        normal = _np.cross(orientation[:3], orientation[3:])
+        return float(_np.dot(position, normal))
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return float(getattr(dataset, "InstanceNumber", 0) or 0)
+
+
+def load_series_volume(series_dir: Path) -> np.ndarray:
+    """Load one series folder as float32 (slices, height, width)."""
+    import pydicom
+
+    paths = _dicom_paths(series_dir)
+    if not paths:
+        raise FileNotFoundError(f"no DICOM files in {series_dir}")
+
+    slices = [pydicom.dcmread(str(p)) for p in paths]
+    slices.sort(key=_slice_position)
+
+    frames = []
+    for dataset in slices:
+        pixels = dataset.pixel_array.astype(np.float32)
+        # Present on some scanners, absent on others. Applying it when it is
+        # there keeps intensities comparable across the 16 contributing sites.
+        slope = float(getattr(dataset, "RescaleSlope", 1) or 1)
+        intercept = float(getattr(dataset, "RescaleIntercept", 0) or 0)
+        frames.append(pixels * slope + intercept)
+
+    shapes = {f.shape for f in frames}
+    if len(shapes) > 1:
+        # Mixed in-plane sizes inside one series happen. Keep the most common
+        # shape rather than crashing or silently padding.
+        from collections import Counter
+
+        target = Counter(f.shape for f in frames).most_common(1)[0][0]
+        frames = [f for f in frames if f.shape == target]
+
+    return np.stack(frames)
+
+
+def load_study_volume(
+    study_id: str,
+    split: str = "train",
+    series_table: pd.DataFrame | None = None,
+    plane: str = "Sagittal",
+    fluid_sensitive: bool | None = True,
+) -> np.ndarray:
     """Load one study as float32 (slices, height, width).
 
-    Fill this in against the real layout. The two most likely shapes:
-
-    DICOM series directory:
-        import pydicom
-        folder = config.data_dir() / "train_images" / str(study_id)
-        slices = [pydicom.dcmread(p) for p in sorted(folder.glob("*.dcm"))]
-        slices.sort(key=lambda s: float(s.ImagePositionPatient[2]))
-        return np.stack([s.pixel_array for s in slices]).astype(np.float32)
-
-    Pre-converted volume:
-        return np.load(config.data_dir() / "volumes" / f"{study_id}.npy").astype(np.float32)
-
-    Note the sort. DICOM filenames are not reliably in anatomical order, and a
-    shuffled z-axis costs a 3-D model most of what it could learn.
+    Chooses a series via `select_series` when a series table is supplied, and
+    otherwise falls back to the series folder with the most slices.
     """
-    raise NotImplementedError(
-        "load_study_volume is the adapter point. See docs/COMPETITION.md and "
-        "fill it in against the real data layout."
-    )
+    root = config.data_dir() / f"{split}_series" / str(study_id)
+    if not root.exists():
+        raise FileNotFoundError(f"no image folder for study {study_id} at {root}")
+
+    series_id = None
+    if series_table is not None:
+        series_id = select_series(
+            series_table, study_id, plane=plane, fluid_sensitive=fluid_sensitive
+        )
+
+    if series_id is not None and (root / series_id).exists():
+        return load_series_volume(root / series_id)
+
+    folders = [p for p in root.iterdir() if p.is_dir()]
+    if not folders:
+        raise FileNotFoundError(f"study {study_id} has no series folders")
+    richest = max(folders, key=lambda p: len(_dicom_paths(p)))
+    return load_series_volume(richest)
 
 
 # --- Volume preprocessing (pure, testable) ---------------------------------

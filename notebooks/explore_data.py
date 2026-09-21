@@ -219,16 +219,33 @@ def _():
             other.append(col)
 
     print(f"\nbinary columns ({len(binary)}):")
+    print(f"  {'label':32} {'labelled':>9} {'positive':>9} {'prevalence':>11}")
     for col in binary:
+        labelled = int(frame[col].notna().sum())
         positives = int(frame[col].sum())
-        print(f"  {col:40} {positives:>6} positive  ({positives / len(frame):.1%})")
+        rate = positives / labelled if labelled else float("nan")
+        print(f"  {col:32} {labelled:>9} {positives:>9} {rate:>10.1%}")
+
+    # THE question. A column that is mostly NaN is not a rare finding, it is an
+    # unlabelled study, and the two demand completely different approaches.
+    labelled_any = int(frame[binary].notna().any(axis=1).sum())
+    print(f"\n  rows with ANY label: {labelled_any} of {len(frame)} "
+          f"({labelled_any / len(frame):.2%})")
+    if labelled_any < len(frame) * 0.5:
+        print(
+            f"\n  >>> ONLY {labelled_any} STUDIES ARE LABELLED. The other "
+            f"{len(frame) - labelled_any} carry no ground truth.\n"
+            f"  >>> This is a WEAKLY SUPERVISED problem. The supervision for the\n"
+            f"  >>> rest has to come from somewhere else - almost certainly the\n"
+            f"  >>> free-text reports."
+        )
 
     print(f"\nnon-binary, non-identifier columns: {other}")
     print(f"\nEXPECTED 12 binary labels, FOUND {len(binary)}")
 
     # Multi-label structure matters: co-occurrence rules out a softmax head.
     if binary:
-        per_study = frame[binary].sum(axis=1)
+        per_study = frame[binary].fillna(0).sum(axis=1)
         print(f"\nfindings per study: mean {per_study.mean():.2f}, max {int(per_study.max())}")
         print(f"studies with zero findings: {(per_study == 0).sum()} ({(per_study == 0).mean():.1%})")
 
@@ -239,7 +256,10 @@ def _():
         "n_binary": len(binary),
         "other_columns": other,
         "all_columns": list(frame.columns),
-        "prevalence": {c: float(frame[c].mean()) for c in binary},
+        "n_labelled_rows": labelled_any,
+        "labelled_per_column": {c: int(frame[c].notna().sum()) for c in binary},
+        "positives": {c: int(frame[c].sum()) for c in binary},
+        "prevalence_among_labelled": {c: float(frame[c].mean()) for c in binary},
     }
 
 
@@ -259,7 +279,13 @@ def _():
         for c in frame.columns:
             if pd.api.types.is_numeric_dtype(frame[c]):
                 continue
-            if frame[c].astype(str).str.len().mean() > 40:
+            values = frame[c].dropna().astype(str)
+            if values.empty:
+                continue
+            # Length alone is not enough: a DICOM UID is 64 characters and
+            # matched, so every table with a StudyInstanceUID looked like it
+            # carried reports. Prose has spaces; identifiers do not.
+            if values.str.len().mean() > 40 and values.str.count(r"\s").mean() > 3:
                 text_cols.append(c)
         if text_cols:
             report_frames[path.name] = text_cols
