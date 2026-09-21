@@ -115,8 +115,10 @@ def _():
     """Every CSV: shape, columns, dtypes, head."""
     out = {}
     for path in sorted(COMP.glob("*.csv")):
-        frame = pd.read_csv(path, nrows=5000)
-        total = sum(1 for _ in open(path, "rb")) - 1
+        # Read fully rather than counting newlines: a report field containing a
+        # newline makes a line count wrong, and reports are the whole point here.
+        frame = pd.read_csv(path)
+        total = len(frame)
         out[path.name] = {
             "rows": total,
             "columns": list(frame.columns),
@@ -191,10 +193,15 @@ def _():
     report_frames = {}
     for path in sorted(COMP.glob("*.csv")):
         frame = pd.read_csv(path, nrows=200)
-        text_cols = [
-            c for c in frame.columns
-            if frame[c].dtype == object and frame[c].astype(str).str.len().mean() > 40
-        ]
+        # Test "not numeric", never `dtype == object`: pandas 3 gives string
+        # columns a `str` dtype, so the object test silently finds no reports
+        # and the notebook confidently reports that none exist.
+        text_cols = []
+        for c in frame.columns:
+            if pd.api.types.is_numeric_dtype(frame[c]):
+                continue
+            if frame[c].astype(str).str.len().mean() > 40:
+                text_cols.append(c)
         if text_cols:
             report_frames[path.name] = text_cols
             print(f"\n{path.name} has long-text columns: {text_cols}")
@@ -204,6 +211,7 @@ def _():
 
     train_has = any("train" in n.lower() for n in report_frames)
     test_has = any("test" in n.lower() for n in report_frames)
+    print(f"\ntables carrying long text: {list(report_frames) or 'NONE'}")
     print(f"\nreports present in a TRAIN table: {train_has}")
     print(f"reports present in a TEST table:  {test_has}")
     if train_has and not test_has:
