@@ -26,7 +26,8 @@ it has never seen the real data.
 | Label names | Confirmed against the real train.csv |
 | Recon notebook | Run on Kaggle; findings in [`docs/DATA.md`](docs/DATA.md) |
 | Train / submit notebooks | Written, never executed on Kaggle |
-| **Supervision for 4,349 unlabelled studies** | **Open. This is the competition** |
+| Report label derivation (rules + model + queue) | Built and tested; not yet run on the real reports |
+| **Consensus targets for 4,349 studies** | **Open - run `notebooks/extract_labels.py`** |
 
 **Read [`docs/DATA.md`](docs/DATA.md) before doing anything else.** The
 reconnaissance run found that `train.csv` has 4,407 studies and **only 58 carry
@@ -49,6 +50,7 @@ carrying optimiser and scheduler state. Full loop in
 | Notebook | Where | Does |
 |---|---|---|
 | `notebooks/explore_data.py` | Kaggle, CPU | Reports the real layout, labels and prevalences. Self-contained - nothing to upload first |
+| `notebooks/extract_labels.py` | Kaggle, CPU | Derives targets from the reports; review queue of disagreements only |
 | `notebooks/train_kaggle.py` | Kaggle, GPU | Trains against the mount, resumes across sessions |
 | `notebooks/submission.py` | Kaggle, internet off | Loads checkpoints, writes `submission.csv` |
 
@@ -72,8 +74,9 @@ python3 -m venv .venv && ./.venv/bin/pip install -r requirements.txt
    it. Entry is the hard gate; nothing else in this repo matters if it is missed.
 2. **Read [`docs/DATA.md`](docs/DATA.md).** 58 of 4,407 studies are labelled.
    Everything else follows from that.
-3. **Decide how the reports become targets.** Until that is settled, training
-   on 58 studies is not worth GPU quota.
+3. **Run `notebooks/extract_labels.py`** (CPU). Two extractors, agreement
+   scored against the 58, and a review queue of only the disagreements. See
+   [`docs/LABEL_DERIVATION.md`](docs/LABEL_DERIVATION.md).
 4. **Submit something trivial end to end** - even constant 0.5 predictions - to
    confirm the notebook path, the column spelling and the runtime budget all
    work. Do this in week one, not the week of the deadline.
@@ -89,6 +92,8 @@ src/
   model.py      slice encoder -> attention pooling -> twelve sigmoid heads
   train.py      training loop, resumable checkpointing, time budget
   predict.py    ensembling, submission writing, sample alignment
+  reports/      label derivation: sections, negation, rules, model, agreement
+resources/      the multilingual finding lexicon (not competition data)
 tests/          unit tests plus synthetic end-to-end and resume tests
 notebooks/      the .py files are the source; the .ipynb are generated
 scripts/        synthetic data generator, notebook builder

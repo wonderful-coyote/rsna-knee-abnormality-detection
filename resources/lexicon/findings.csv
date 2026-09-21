@@ -1,0 +1,326 @@
+finding,lang,kind,term
+ACL,es,anatomy,ligamento cruzado anterior
+ACL,es,anatomy,lca
+ACL,pt,anatomy,ligamento cruzado anterior
+ACL,pt,anatomy,lca
+ACL,nl,anatomy,voorste kruisband
+ACL,nl,anatomy,vkb
+ACL,en,anatomy,anterior cruciate ligament
+ACL,en,anatomy,acl
+ACL,de,anatomy,vorderes kreuzband
+ACL,de,anatomy,vkb
+ACL,fr,anatomy,ligament croise anterieur
+ACL,fr,anatomy,lca
+ACL,it,anatomy,legamento crociato anteriore
+ACL,it,anatomy,lca
+ACL,es,pathology,rotura
+ACL,es,pathology,ruptura
+ACL,es,pathology,desgarro
+ACL,es,pathology,rotura completa
+ACL,es,pathology,rotura parcial
+ACL,es,pathology,lesion
+ACL,pt,pathology,rotura
+ACL,pt,pathology,ruptura
+ACL,pt,pathology,lesao
+ACL,nl,pathology,scheur
+ACL,nl,pathology,ruptuur
+ACL,nl,pathology,gescheurd
+ACL,nl,pathology,laesie
+ACL,nl,pathology,meniscusscheur
+ACL,en,pathology,tear
+ACL,en,pathology,rupture
+ACL,en,pathology,torn
+ACL,en,pathology,disruption
+ACL,en,pathology,lesion
+ACL,de,pathology,riss
+ACL,de,pathology,ruptur
+ACL,de,pathology,laesion
+ACL,de,pathology,rissbildung
+ACL,fr,pathology,rupture
+ACL,fr,pathology,dechirure
+ACL,fr,pathology,fissure
+ACL,fr,pathology,lesion
+ACL,it,pathology,rottura
+ACL,it,pathology,lacerazione
+ACL,it,pathology,lesione
+MCL,es,anatomy,ligamento colateral medial
+MCL,es,anatomy,ligamento lateral interno
+MCL,es,anatomy,lli
+MCL,es,anatomy,ligamento colateral interno
+MCL,pt,anatomy,ligamento colateral medial
+MCL,nl,anatomy,mediale collaterale band
+MCL,nl,anatomy,mediale band
+MCL,nl,anatomy,mcl
+MCL,en,anatomy,medial collateral ligament
+MCL,en,anatomy,mcl
+MCL,de,anatomy,innenband
+MCL,de,anatomy,mediales kollateralband
+MCL,fr,anatomy,ligament collateral medial
+MCL,fr,anatomy,ligament lateral interne
+MCL,it,anatomy,legamento collaterale mediale
+MCL,es,pathology,rotura
+MCL,es,pathology,ruptura
+MCL,es,pathology,desgarro
+MCL,es,pathology,rotura completa
+MCL,es,pathology,rotura parcial
+MCL,es,pathology,lesion
+MCL,pt,pathology,rotura
+MCL,pt,pathology,ruptura
+MCL,pt,pathology,lesao
+MCL,nl,pathology,scheur
+MCL,nl,pathology,ruptuur
+MCL,nl,pathology,gescheurd
+MCL,nl,pathology,laesie
+MCL,nl,pathology,meniscusscheur
+MCL,en,pathology,tear
+MCL,en,pathology,rupture
+MCL,en,pathology,torn
+MCL,en,pathology,disruption
+MCL,en,pathology,lesion
+MCL,de,pathology,riss
+MCL,de,pathology,ruptur
+MCL,de,pathology,laesion
+MCL,de,pathology,rissbildung
+MCL,fr,pathology,rupture
+MCL,fr,pathology,dechirure
+MCL,fr,pathology,fissure
+MCL,fr,pathology,lesion
+MCL,it,pathology,rottura
+MCL,it,pathology,lacerazione
+MCL,it,pathology,lesione
+Medial Meniscus,es,anatomy,menisco medial
+Medial Meniscus,es,anatomy,menisco interno
+Medial Meniscus,es,anatomy,cuerno posterior del menisco medial
+Medial Meniscus,es,anatomy,cuerno posterior del menisco interno
+Medial Meniscus,pt,anatomy,menisco medial
+Medial Meniscus,pt,anatomy,menisco interno
+Medial Meniscus,nl,anatomy,mediale meniscus
+Medial Meniscus,nl,anatomy,binnenmeniscus
+Medial Meniscus,en,anatomy,medial meniscus
+Medial Meniscus,de,anatomy,innenmeniskus
+Medial Meniscus,de,anatomy,medialer meniskus
+Medial Meniscus,fr,anatomy,menisque interne
+Medial Meniscus,fr,anatomy,menisque medial
+Medial Meniscus,it,anatomy,menisco mediale
+Medial Meniscus,it,anatomy,menisco interno
+Medial Meniscus,es,pathology,rotura
+Medial Meniscus,es,pathology,ruptura
+Medial Meniscus,es,pathology,desgarro
+Medial Meniscus,es,pathology,rotura completa
+Medial Meniscus,es,pathology,rotura parcial
+Medial Meniscus,es,pathology,lesion
+Medial Meniscus,pt,pathology,rotura
+Medial Meniscus,pt,pathology,ruptura
+Medial Meniscus,pt,pathology,lesao
+Medial Meniscus,nl,pathology,scheur
+Medial Meniscus,nl,pathology,ruptuur
+Medial Meniscus,nl,pathology,gescheurd
+Medial Meniscus,nl,pathology,laesie
+Medial Meniscus,nl,pathology,meniscusscheur
+Medial Meniscus,en,pathology,tear
+Medial Meniscus,en,pathology,rupture
+Medial Meniscus,en,pathology,torn
+Medial Meniscus,en,pathology,disruption
+Medial Meniscus,en,pathology,lesion
+Medial Meniscus,de,pathology,riss
+Medial Meniscus,de,pathology,ruptur
+Medial Meniscus,de,pathology,laesion
+Medial Meniscus,de,pathology,rissbildung
+Medial Meniscus,fr,pathology,rupture
+Medial Meniscus,fr,pathology,dechirure
+Medial Meniscus,fr,pathology,fissure
+Medial Meniscus,fr,pathology,lesion
+Medial Meniscus,it,pathology,rottura
+Medial Meniscus,it,pathology,lacerazione
+Medial Meniscus,it,pathology,lesione
+Lateral Meniscus,es,anatomy,menisco lateral
+Lateral Meniscus,es,anatomy,menisco externo
+Lateral Meniscus,pt,anatomy,menisco lateral
+Lateral Meniscus,pt,anatomy,menisco externo
+Lateral Meniscus,nl,anatomy,laterale meniscus
+Lateral Meniscus,nl,anatomy,buitenmeniscus
+Lateral Meniscus,en,anatomy,lateral meniscus
+Lateral Meniscus,de,anatomy,aussenmeniskus
+Lateral Meniscus,de,anatomy,lateraler meniskus
+Lateral Meniscus,fr,anatomy,menisque externe
+Lateral Meniscus,fr,anatomy,menisque lateral
+Lateral Meniscus,it,anatomy,menisco laterale
+Lateral Meniscus,it,anatomy,menisco esterno
+Lateral Meniscus,es,pathology,rotura
+Lateral Meniscus,es,pathology,ruptura
+Lateral Meniscus,es,pathology,desgarro
+Lateral Meniscus,es,pathology,rotura completa
+Lateral Meniscus,es,pathology,rotura parcial
+Lateral Meniscus,es,pathology,lesion
+Lateral Meniscus,pt,pathology,rotura
+Lateral Meniscus,pt,pathology,ruptura
+Lateral Meniscus,pt,pathology,lesao
+Lateral Meniscus,nl,pathology,scheur
+Lateral Meniscus,nl,pathology,ruptuur
+Lateral Meniscus,nl,pathology,gescheurd
+Lateral Meniscus,nl,pathology,laesie
+Lateral Meniscus,nl,pathology,meniscusscheur
+Lateral Meniscus,en,pathology,tear
+Lateral Meniscus,en,pathology,rupture
+Lateral Meniscus,en,pathology,torn
+Lateral Meniscus,en,pathology,disruption
+Lateral Meniscus,en,pathology,lesion
+Lateral Meniscus,de,pathology,riss
+Lateral Meniscus,de,pathology,ruptur
+Lateral Meniscus,de,pathology,laesion
+Lateral Meniscus,de,pathology,rissbildung
+Lateral Meniscus,fr,pathology,rupture
+Lateral Meniscus,fr,pathology,dechirure
+Lateral Meniscus,fr,pathology,fissure
+Lateral Meniscus,fr,pathology,lesion
+Lateral Meniscus,it,pathology,rottura
+Lateral Meniscus,it,pathology,lacerazione
+Lateral Meniscus,it,pathology,lesione
+Medial OA,es,direct,artrosis femorotibial medial
+Medial OA,es,direct,artrosis femorotibial interna
+Medial OA,es,direct,gonartrosis medial
+Medial OA,es,direct,artrosis del compartimento medial
+Medial OA,es,direct,artrosis compartimental medial
+Medial OA,pt,direct,artrose femorotibial medial
+Medial OA,nl,direct,mediale gonartrose
+Medial OA,nl,direct,mediale artrose
+Medial OA,nl,direct,artrose mediaal compartiment
+Medial OA,en,direct,medial compartment osteoarthritis
+Medial OA,en,direct,medial femorotibial osteoarthritis
+Medial OA,en,direct,medial compartment degenerative change
+Medial OA,de,direct,mediale gonarthrose
+Medial OA,de,direct,innere gonarthrose
+Medial OA,fr,direct,arthrose femoro-tibiale interne
+Medial OA,fr,direct,gonarthrose interne
+Medial OA,it,direct,artrosi femoro-tibiale mediale
+Medial OA,it,direct,gonartrosi mediale
+Lateral OA,es,direct,artrosis femorotibial lateral
+Lateral OA,es,direct,artrosis femorotibial externa
+Lateral OA,es,direct,gonartrosis lateral
+Lateral OA,es,direct,artrosis del compartimento lateral
+Lateral OA,es,direct,artrosis compartimental lateral
+Lateral OA,pt,direct,artrose femorotibial lateral
+Lateral OA,nl,direct,laterale gonartrose
+Lateral OA,nl,direct,laterale artrose
+Lateral OA,nl,direct,artrose lateraal compartiment
+Lateral OA,en,direct,lateral compartment osteoarthritis
+Lateral OA,en,direct,lateral femorotibial osteoarthritis
+Lateral OA,en,direct,lateral compartment degenerative change
+Lateral OA,de,direct,laterale gonarthrose
+Lateral OA,de,direct,aussere gonarthrose
+Lateral OA,fr,direct,arthrose femoro-tibiale externe
+Lateral OA,fr,direct,gonarthrose externe
+Lateral OA,it,direct,artrosi femoro-tibiale laterale
+Lateral OA,it,direct,gonartrosi laterale
+PF OA,es,direct,artrosis femoropatelar
+PF OA,es,direct,artrosis femoro-patelar
+PF OA,es,direct,condropatia rotuliana
+PF OA,es,direct,condropatia patelar
+PF OA,es,direct,sindrome femoropatelar
+PF OA,pt,direct,artrose femoropatelar
+PF OA,pt,direct,condropatia patelar
+PF OA,nl,direct,patellofemorale artrose
+PF OA,nl,direct,retropatellaire artrose
+PF OA,nl,direct,chondropathie patellae
+PF OA,en,direct,patellofemoral osteoarthritis
+PF OA,en,direct,patellofemoral degenerative change
+PF OA,en,direct,retropatellar osteoarthritis
+PF OA,en,direct,chondromalacia patellae
+PF OA,de,direct,retropatellararthrose
+PF OA,de,direct,femoropatellararthrose
+PF OA,de,direct,chondropathia patellae
+PF OA,fr,direct,arthrose femoro-patellaire
+PF OA,fr,direct,chondropathie rotulienne
+PF OA,it,direct,artrosi femoro-rotulea
+PF OA,it,direct,condropatia rotulea
+Effusion,es,direct,derrame articular
+Effusion,es,direct,derrame
+Effusion,es,direct,hidrartros
+Effusion,pt,direct,derrame articular
+Effusion,pt,direct,derrame
+Effusion,nl,direct,gewrichtsvocht
+Effusion,nl,direct,vocht in het gewricht
+Effusion,nl,direct,hydrops
+Effusion,nl,direct,gewrichtseffusie
+Effusion,en,direct,joint effusion
+Effusion,en,direct,effusion
+Effusion,en,direct,joint fluid
+Effusion,de,direct,gelenkerguss
+Effusion,de,direct,erguss
+Effusion,de,direct,kniegelenkserguss
+Effusion,fr,direct,epanchement articulaire
+Effusion,fr,direct,epanchement
+Effusion,fr,direct,hydarthrose
+Effusion,it,direct,versamento articolare
+Effusion,it,direct,versamento
+Synovitis,es,direct,sinovitis
+Synovitis,es,direct,engrosamiento sinovial
+Synovitis,es,direct,proliferacion sinovial
+Synovitis,pt,direct,sinovite
+Synovitis,pt,direct,espessamento sinovial
+Synovitis,nl,direct,synovitis
+Synovitis,nl,direct,synoviale verdikking
+Synovitis,en,direct,synovitis
+Synovitis,en,direct,synovial thickening
+Synovitis,en,direct,synovial proliferation
+Synovitis,de,direct,synovitis
+Synovitis,de,direct,synovialisverdickung
+Synovitis,fr,direct,synovite
+Synovitis,fr,direct,epaississement synovial
+Synovitis,it,direct,sinovite
+Synovitis,it,direct,ispessimento sinoviale
+Baker's,es,direct,quiste de baker
+Baker's,es,direct,quiste poplíteo
+Baker's,es,direct,quiste popliteo
+Baker's,es,direct,quistes popliteos
+Baker's,pt,direct,cisto de baker
+Baker's,pt,direct,cisto poplíteo
+Baker's,nl,direct,bakercyste
+Baker's,nl,direct,baker cyste
+Baker's,nl,direct,popliteale cyste
+Baker's,en,direct,baker cyst
+Baker's,en,direct,bakers cyst
+Baker's,en,direct,popliteal cyst
+Baker's,de,direct,bakerzyste
+Baker's,de,direct,poplitealzyste
+Baker's,de,direct,baker-zyste
+Baker's,fr,direct,kyste de baker
+Baker's,fr,direct,kyste poplite
+Baker's,it,direct,cisti di baker
+Baker's,it,direct,cisti poplitea
+Contusion,es,direct,contusion osea
+Contusion,es,direct,edema oseo
+Contusion,es,direct,edema medular oseo
+Contusion,es,direct,edema de medula osea
+Contusion,pt,direct,contusao ossea
+Contusion,pt,direct,edema osseo
+Contusion,nl,direct,botcontusie
+Contusion,nl,direct,beenmergoedeem
+Contusion,nl,direct,botoedeem
+Contusion,en,direct,bone contusion
+Contusion,en,direct,bone bruise
+Contusion,en,direct,bone marrow edema
+Contusion,en,direct,bone marrow oedema
+Contusion,en,direct,marrow contusion
+Contusion,de,direct,knochenkontusion
+Contusion,de,direct,knochenmarkodem
+Contusion,de,direct,bone bruise
+Contusion,fr,direct,contusion osseuse
+Contusion,fr,direct,oedeme osseux
+Contusion,fr,direct,oedeme medullaire
+Contusion,it,direct,contusione ossea
+Contusion,it,direct,edema midollare
+Contusion,it,direct,edema osseo
+Fracture,es,direct,fractura
+Fracture,es,direct,trazo de fractura
+Fracture,es,direct,fractura por insuficiencia
+Fracture,pt,direct,fratura
+Fracture,nl,direct,fractuur
+Fracture,nl,direct,breuk
+Fracture,en,direct,fracture
+Fracture,en,direct,fracture line
+Fracture,de,direct,fraktur
+Fracture,de,direct,frakturlinie
+Fracture,fr,direct,fracture
+Fracture,fr,direct,trait de fracture
+Fracture,it,direct,frattura
