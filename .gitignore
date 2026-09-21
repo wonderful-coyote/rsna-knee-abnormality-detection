@@ -1,0 +1,30 @@
+# Competition data is huge and is redistributed under Kaggle's rules. Never commit it.
+data/
+*.dcm
+*.nii
+*.nii.gz
+*.npy
+*.npz
+
+# Model artefacts
+outputs/
+checkpoints/
+*.pt
+*.pth
+*.onnx
+wandb/
+
+# Generated notebooks (built from notebooks/submission.py)
+notebooks/*.ipynb
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Local
+.env
+.DS_Store

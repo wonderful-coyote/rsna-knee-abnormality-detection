@@ -1,0 +1,11 @@
+# Local development. The Kaggle runtime already provides these, so the
+# submission notebook must not pip install anything (internet is disabled).
+numpy>=1.26
+pandas>=2.0
+scikit-learn>=1.3
+torch>=2.0
+pydicom>=2.4
+tqdm>=4.66
+
+# Optional, for the report branch of the multimodal model.
+# transformers>=4.40
