@@ -56,26 +56,85 @@ def section(name):
 
 
 # %%
-# Which competition directory is actually mounted. The repo assumes the
-# singular slug; the rules document gives a plural one. This settles it.
+# Where the competition data actually is. Kaggle does NOT always mount it at
+# /kaggle/input/<slug>: it can also land at /kaggle/input/competitions/<slug>.
+# So search one level deep and RANK the candidates, because a notebook usually
+# has several inputs attached and picking the wrong one fails later and more
+# confusingly than picking none.
+EXCLUDE_HINTS = ("code", "checkpoint", "weight", "model", "output", "src")
+
+
+def find_competition_dir(root=Path("/kaggle/input"), keyword="knee"):
+    if not root.exists():
+        return None
+
+    candidates = []
+    for entry in root.iterdir():
+        if not entry.is_dir():
+            continue
+        candidates.append(entry)
+        try:
+            candidates.extend(child for child in entry.iterdir() if child.is_dir())
+        except (PermissionError, OSError):
+            pass
+
+    def rank(path):
+        name = path.name.lower()
+        score = 0
+        if any(hint in name for hint in EXCLUDE_HINTS):
+            score -= 10
+        if keyword in name:
+            score += 2
+        if (path / "train.csv").exists():   # the decisive signal
+            score += 4
+        elif any(path.glob("*.csv")):
+            score += 1
+        return score
+
+    if not candidates:
+        return None
+    best = max(candidates, key=rank)
+    return best if rank(best) > 0 else None
+
+
 @section("mount")
 def _():
     root = Path("/kaggle/input")
-    mounts = sorted(p.name for p in root.iterdir()) if root.exists() else []
-    print("mounted under /kaggle/input:", mounts)
+    if not root.exists():
+        raise FileNotFoundError("/kaggle/input does not exist - are you on Kaggle?")
 
-    candidates = [m for m in mounts if "knee" in m.lower()]
-    if not candidates:
+    # Print the tree two levels down regardless, so a failure here is
+    # diagnosable from the output rather than needing another run.
+    print("tree under /kaggle/input:")
+    for entry in sorted(root.iterdir()):
+        print(f"  {entry.name}{'/' if entry.is_dir() else ''}")
+        if entry.is_dir():
+            try:
+                for child in sorted(entry.iterdir())[:10]:
+                    print(f"      {child.name}{'/' if child.is_dir() else ''}")
+            except (PermissionError, OSError) as exc:
+                print(f"      (unreadable: {exc})")
+
+    found = find_competition_dir()
+    if found is None:
         raise FileNotFoundError(
-            "No knee competition mounted. Add the competition data to this "
-            "notebook via '+ Add Input' before running."
+            "Could not identify the competition directory in the tree above. "
+            "Add the competition via '+ Add Input' if it is missing. If it IS "
+            "there, paste this tree back and the detection can be widened."
         )
-    comp = candidates[0]
-    print("using:", comp)
-    return {"mounts": mounts, "competition_dir": comp}
+
+    print(f"\nusing: {found}")
+    return {"competition_dir": str(found), "name": found.name}
 
 
-COMP = Path("/kaggle/input") / findings["mount"]["competition_dir"]
+# Fail with the reason rather than a KeyError three lines later.
+if "competition_dir" not in (findings.get("mount") or {}):
+    raise SystemExit(
+        "Competition data was not located - see the tree printed above. "
+        "Everything below depends on it, so stopping here."
+    )
+
+COMP = Path(findings["mount"]["competition_dir"])
 
 
 # %%

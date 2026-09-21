@@ -23,9 +23,66 @@ KAGGLE_INPUT = Path("/kaggle/input") / COMPETITION
 LOCAL_INPUT = Path(__file__).resolve().parent.parent / "data" / COMPETITION
 
 
+# Kaggle does not mount every competition at the same depth. Some land at
+# /kaggle/input/<slug>, others at /kaggle/input/competitions/<slug>. Hardcoding
+# either one fails on the other, so the directory is discovered instead.
+_EXCLUDE_HINTS = ("code", "checkpoint", "weight", "model", "output", "src")
+
+
+def find_competition_dir(
+    root: Path = Path("/kaggle/input"),
+    keyword: str = "knee",
+) -> Path | None:
+    """Locate the mounted competition directory, searching one level deep.
+
+    Ranks candidates rather than taking the first match, because a notebook
+    typically has several inputs attached (the data, the code dataset, the
+    checkpoint dataset) and picking the wrong one fails much later and much
+    more confusingly than picking none.
+    """
+    if not root.exists():
+        return None
+
+    candidates: list[Path] = []
+    for entry in root.iterdir():
+        if not entry.is_dir():
+            continue
+        candidates.append(entry)
+        try:
+            candidates.extend(child for child in entry.iterdir() if child.is_dir())
+        except (PermissionError, OSError):
+            pass
+
+    def rank(path: Path) -> int:
+        name = path.name.lower()
+        score = 0
+        if any(hint in name for hint in _EXCLUDE_HINTS):
+            score -= 10
+        if keyword in name:
+            score += 2
+        # The decisive signal: the competition directory is the one holding
+        # the training table.
+        if (path / "train.csv").exists():
+            score += 4
+        elif any(path.glob("*.csv")):
+            score += 1
+        return score
+
+    if not candidates:
+        return None
+
+    best = max(candidates, key=rank)
+    return best if rank(best) > 0 else None
+
+
 def data_dir() -> Path:
     """Competition data root, whichever environment we are running in."""
-    return KAGGLE_INPUT if KAGGLE_INPUT.exists() else LOCAL_INPUT
+    found = find_competition_dir()
+    if found is not None:
+        return found
+    if KAGGLE_INPUT.exists():
+        return KAGGLE_INPUT
+    return LOCAL_INPUT
 
 
 # --- Labels ----------------------------------------------------------------

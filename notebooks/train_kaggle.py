@@ -54,15 +54,6 @@ WORKING = Path("/kaggle/working")
 print("GPU:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "NONE - fix this")
 
 # %%
-# The competition mount. Resolved rather than hardcoded, because the slug in
-# the rules document and the slug on the site disagree.
-COMP = next(
-    p for p in Path("/kaggle/input").iterdir() if "knee" in p.name.lower() and "code" not in p.name
-)
-print("competition data:", COMP)
-print("nothing here is downloaded - it is a read-only mount")
-
-# %%
 if CODE_DIR.exists():
     sys.path.insert(0, str(CODE_DIR))
 else:
@@ -73,6 +64,21 @@ else:
 
 from src import config, data  # noqa: E402
 from src.train import train_fold  # noqa: E402
+
+# %%
+# The competition mount. Discovered, never hardcoded: Kaggle mounts some
+# competitions at /kaggle/input/<slug> and others at
+# /kaggle/input/competitions/<slug>, and the slug in the rules document does
+# not match the one on the site either.
+COMP = config.find_competition_dir()
+if COMP is None:
+    raise FileNotFoundError(
+        "Competition data not found under /kaggle/input. Attach it via "
+        "'+ Add Input', and run notebooks/explore_data.py if it is attached "
+        "but still not detected - that prints the full tree."
+    )
+print("competition data:", COMP)
+print("nothing here is downloaded - it is a read-only mount")
 
 # %%
 # --- The adapter ----------------------------------------------------------

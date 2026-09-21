@@ -43,11 +43,20 @@ from src import config  # noqa: E402
 from src.predict import align_to_sample, load_checkpoint, predict_frame, write_submission  # noqa: E402
 
 # %%
-COMPETITION_DIR = Path("/kaggle/input") / config.COMPETITION
+# Discovered, not hardcoded: the mount depth varies by competition and the
+# slug in the rules document disagrees with the one on the site. Getting this
+# wrong fails at submission time, where it is most expensive.
+COMPETITION_DIR = config.find_competition_dir()
+if COMPETITION_DIR is None:
+    raise FileNotFoundError(
+        "Competition data not found under /kaggle/input. Attach it to this "
+        "notebook before submitting."
+    )
 WEIGHTS_DIR = Path("/kaggle/input/rsna-knee-weights")
 OUTPUT = Path("/kaggle/working/submission.csv")
 
-print("competition files:", sorted(os.listdir(COMPETITION_DIR))[:20])
+print("competition data:", COMPETITION_DIR)
+print("files:", sorted(os.listdir(COMPETITION_DIR))[:20])
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print("device:", device)
