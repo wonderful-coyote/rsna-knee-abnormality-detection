@@ -1,19 +1,23 @@
-"""Build notebooks/submission.ipynb from notebooks/submission.py.
+"""Build notebooks/*.ipynb from their .py sources.
 
-Cells split on `# %%`. `# %% [markdown]` makes a markdown cell, with the leading
-`# ` stripped from each line.
+    python scripts/build_notebook.py              # build all
+    python scripts/build_notebook.py explore_data # build one
 
-The .py is the version control artefact and the .ipynb is generated, so diffs
-stay readable and the notebook JSON never has to be merged by hand.
+Cells split on `# %%`. `# %% [markdown]` makes a markdown cell, with the
+leading `# ` stripped from each line.
+
+The .py files are the version-controlled artefacts and the .ipynb are
+generated, so diffs stay readable and notebook JSON never has to be merged by
+hand. Edit the .py, never the .ipynb.
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parent.parent / "notebooks" / "submission.py"
-TARGET = SOURCE.with_suffix(".ipynb")
+NOTEBOOKS = Path(__file__).resolve().parent.parent / "notebooks"
 
 
 def build_cells(text: str) -> list[dict]:
@@ -29,7 +33,9 @@ def build_cells(text: str) -> list[dict]:
                 line[2:] if line.startswith("# ") else line.lstrip("#")
                 for line in body.splitlines()
             )
-            cells.append({"cell_type": "markdown", "metadata": {}, "source": body.splitlines(True)})
+            cells.append(
+                {"cell_type": "markdown", "metadata": {}, "source": body.splitlines(True)}
+            )
         else:
             cells.append(
                 {
@@ -52,9 +58,10 @@ def build_cells(text: str) -> list[dict]:
     return cells
 
 
-def main() -> None:
+def build(source: Path) -> Path:
+    target = source.with_suffix(".ipynb")
     notebook = {
-        "cells": build_cells(SOURCE.read_text()),
+        "cells": build_cells(source.read_text()),
         "metadata": {
             "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
             "language_info": {"name": "python", "version": "3.11"},
@@ -62,8 +69,23 @@ def main() -> None:
         "nbformat": 4,
         "nbformat_minor": 5,
     }
-    TARGET.write_text(json.dumps(notebook, indent=1))
-    print(f"wrote {TARGET} ({len(notebook['cells'])} cells)")
+    target.write_text(json.dumps(notebook, indent=1))
+    print(f"wrote {target.name} ({len(notebook['cells'])} cells)")
+    return target
+
+
+def main() -> None:
+    names = sys.argv[1:]
+    if names:
+        sources = [NOTEBOOKS / f"{name.removesuffix('.py')}.py" for name in names]
+        missing = [s for s in sources if not s.exists()]
+        if missing:
+            raise SystemExit(f"no such notebook source: {[str(m) for m in missing]}")
+    else:
+        sources = sorted(NOTEBOOKS.glob("*.py"))
+
+    for source in sources:
+        build(source)
 
 
 if __name__ == "__main__":

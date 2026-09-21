@@ -21,7 +21,8 @@ it has never seen the real data.
 | Fold assignment (grouped, stratified) | Done, unit tested |
 | Volume preprocessing | Done, unit tested |
 | Model, training loop, inference, submission writer | Runs end to end on synthetic data |
-| Submission notebook | Template written, never executed on Kaggle |
+| Checkpoint resume across sessions | Done, tested |
+| Notebooks (explore / train / submit) | Written, never executed on Kaggle |
 | **`data.load_study_volume`** | **Not implemented - this is the adapter point** |
 | Label names | **Inferred, not confirmed against train.csv** |
 
@@ -29,21 +30,36 @@ The two gaps are the same gap: kaggle.com was unreachable from the environment
 that built this, so the real data layout and schema could not be inspected.
 Everything that depends on them is isolated behind `load_study_volume` and
 `config.resolve_labels` rather than guessed at and scattered.
+`notebooks/explore_data.py` exists to close both in one run.
 
-## Quickstart
+## You do not need to download the data
+
+Kaggle mounts the competition data read-only at `/kaggle/input/<slug>`, on the
+same machine as the free GPU. The bytes never cross your connection and never
+touch your disk. This repo is built for that workflow, not around it.
+
+The cost is the **9-hour GPU session cap** (weekly quota around 30 hours), so
+training is resumable by design: `train_fold` takes `resume_from` and
+`time_budget_s`, stops cleanly before the cap, and writes `last_fold<N>.pt`
+carrying optimiser and scheduler state. Full loop in
+[`docs/SETUP.md`](docs/SETUP.md).
+
+| Notebook | Where | Does |
+|---|---|---|
+| `notebooks/explore_data.py` | Kaggle, CPU | Reports the real layout, labels and prevalences. Self-contained - nothing to upload first |
+| `notebooks/train_kaggle.py` | Kaggle, GPU | Trains against the mount, resumes across sessions |
+| `notebooks/submission.py` | Kaggle, internet off | Loads checkpoints, writes `submission.csv` |
+
+## Quickstart (local, no data needed)
 
 ```bash
 python3 -m venv .venv && ./.venv/bin/pip install -r requirements.txt
 
-# Generate synthetic data and prove the pipeline runs, before any download
+# Prove the pipeline runs on synthetic data - no competition data required
 ./.venv/bin/python scripts/make_synthetic_data.py
 ./.venv/bin/python -m pytest tests/ -q
 
-# Once the real data is in data/rsna-knee-abnormality-detection/
-./.venv/bin/python -m src.train --fold 0
-./.venv/bin/python -m src.predict
-
-# Rebuild the Kaggle notebook after editing notebooks/submission.py
+# Rebuild the Kaggle notebooks after editing their .py sources
 ./.venv/bin/python scripts/build_notebook.py
 ```
 
@@ -52,12 +68,11 @@ python3 -m venv .venv && ./.venv/bin/pip install -r requirements.txt
 1. **Join the competition and accept the rules** before 15 October. Verify your
    phone number: code competitions will not accept notebook submissions without
    it. Entry is the hard gate; nothing else in this repo matters if it is missed.
-2. **Open the Data tab and write `load_study_volume`** (`src/data.py`). It is
-   the only function that needs the real layout. Everything downstream takes a
-   plain `(slices, height, width)` float32 array.
-3. **Run `config.resolve_labels(train_df)`** and replace `INFERRED_LABELS` with
-   what it returns. It raises if the count is not twelve, which is the failure
-   you want early rather than after a training run.
+2. **Run `notebooks/explore_data.py` on Kaggle.** It answers the two open
+   questions - the real label names and the image layout - without downloading
+   anything, and prints a JSON summary to work from.
+3. **Fill in `load_volume` in `notebooks/train_kaggle.py`** from that output.
+   It probes one study and prints the shapes before spending any GPU quota.
 4. **Submit something trivial end to end** - even constant 0.5 predictions - to
    confirm the notebook path, the column spelling and the runtime budget all
    work. Do this in week one, not the week of the deadline.
@@ -71,10 +86,10 @@ src/
   data.py       tables, the volume adapter, preprocessing, fold assignment
   dataset.py    torch Dataset, positive-class weighting
   model.py      slice encoder -> attention pooling -> twelve sigmoid heads
-  train.py      training loop, checkpointing
+  train.py      training loop, resumable checkpointing, time budget
   predict.py    ensembling, submission writing, sample alignment
-tests/          unit tests plus a synthetic end-to-end smoke test
-notebooks/      submission.py is the source; the .ipynb is generated
+tests/          unit tests plus synthetic end-to-end and resume tests
+notebooks/      the .py files are the source; the .ipynb are generated
 scripts/        synthetic data generator, notebook builder
 docs/           competition facts and rules that constrain the build
 ```

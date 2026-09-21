@@ -98,8 +98,37 @@ def train_fold(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     best = -1.0
+    start_epoch = 0
 
-    for epoch in range(epochs):
+    # --- Resume -----------------------------------------------------------
+    # Kaggle caps a GPU session at 9 hours. Training that needs more than that
+    # must be resumable, or a session ending is a session wasted. `last.pt`
+    # carries optimiser and scheduler state as well as weights: resuming from
+    # weights alone restarts Adam's moments and the LR schedule, which shows up
+    # as a loss spike and a worse model than an uninterrupted run.
+    resume_from = overrides.get("resume_from")
+    if resume_from:
+        resume_path = Path(resume_from)
+        if resume_path.is_dir():
+            resume_path = resume_path / f"last_fold{fold}.pt"
+        if resume_path.exists():
+            state = torch.load(resume_path, map_location=device, weights_only=False)
+            model.load_state_dict(state["model"])
+            optimiser.load_state_dict(state["optimiser"])
+            scheduler.load_state_dict(state["scheduler"])
+            start_epoch = state["epoch"] + 1
+            best = state.get("best", -1.0)
+            print(f"resumed from {resume_path} at epoch {start_epoch} (best {best:.4f})")
+        else:
+            print(f"no checkpoint at {resume_path}; starting fresh")
+
+    # Stop cleanly before the session is killed, rather than losing the epoch.
+    time_budget_s = overrides.get("time_budget_s")
+    began = time.time()
+
+    predictions = targets = None
+
+    for epoch in range(start_epoch, epochs):
         started = time.time()
         train_loss, _, _ = run_epoch(model, train_loader, criterion, optimiser, device, True)
         valid_loss, predictions, targets = run_epoch(
@@ -111,6 +140,23 @@ def train_fold(
         print(
             f"  epoch {epoch:2d}  train {train_loss:.4f}  valid {valid_loss:.4f}  "
             f"macroAUC {score:.4f}  ({time.time() - started:.0f}s)"
+        )
+
+        # Always write `last` so the next session can pick up, even if this
+        # epoch was not an improvement.
+        torch.save(
+            {
+                "model": model.state_dict(),
+                "optimiser": optimiser.state_dict(),
+                "scheduler": scheduler.state_dict(),
+                "hparams": model.hparams,
+                "preprocess": {"n_slices": n_slices, "image_size": image_size},
+                "labels": labels,
+                "fold": fold,
+                "epoch": epoch,
+                "best": max(best, score),
+            },
+            output_dir / f"last_fold{fold}.pt",
         )
 
         if score > best:
@@ -130,6 +176,22 @@ def train_fold(
                 output_dir / f"fold{fold}.pt",
             )
 
+        if time_budget_s is not None:
+            elapsed = time.time() - began
+            per_epoch = elapsed / (epoch - start_epoch + 1)
+            if elapsed + per_epoch > time_budget_s:
+                print(
+                    f"  stopping at epoch {epoch}: {elapsed / 60:.0f} min used, "
+                    f"another epoch (~{per_epoch / 60:.0f} min) would exceed the "
+                    f"{time_budget_s / 60:.0f} min budget. Resume from "
+                    f"last_fold{fold}.pt."
+                )
+                break
+
+    if predictions is None:
+        print(f"fold {fold}: nothing to do, already trained through epoch {epochs - 1}")
+        return best
+
     print(metrics.score_report(targets, predictions, labels))
     print(f"fold {fold} best macro AUC: {best:.4f}")
     return best
@@ -140,8 +202,26 @@ def main() -> None:
     parser.add_argument("--fold", type=int, default=0)
     parser.add_argument("--epochs", type=int, default=config.EPOCHS)
     parser.add_argument("--output", type=Path, default=Path("outputs"))
+    parser.add_argument(
+        "--resume-from",
+        type=Path,
+        default=None,
+        help="checkpoint file, or a directory holding last_fold<N>.pt",
+    )
+    parser.add_argument(
+        "--time-budget-min",
+        type=float,
+        default=None,
+        help="stop cleanly before this many minutes elapse (Kaggle caps GPU sessions at 9h)",
+    )
     args = parser.parse_args()
-    train_fold(args.fold, args.epochs, args.output)
+    train_fold(
+        args.fold,
+        args.epochs,
+        args.output,
+        resume_from=args.resume_from,
+        time_budget_s=args.time_budget_min * 60 if args.time_budget_min else None,
+    )
 
 
 if __name__ == "__main__":

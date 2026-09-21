@@ -119,3 +119,64 @@ def test_align_to_sample_fills_missing_studies(tmp_path):
     assert list(aligned.columns) == list(sample.columns)
     assert aligned.loc[aligned["study_id"] == "B", labels[0]].iloc[0] == 0.5
     assert not aligned.isna().any().any()
+
+
+@pytest.mark.slow
+def test_resume_continues_instead_of_restarting(synthetic_frame, tmp_path, capsys):
+    """Kaggle kills a GPU session at 9h, so resume has to actually resume.
+
+    Checks the two things that break silently: that the second run picks up at
+    the right epoch rather than restarting from zero, and that optimiser and
+    scheduler state travel with the weights. Restoring weights alone resets
+    Adam's moments and the LR schedule, which costs real score and looks like a
+    modelling problem rather than a bug.
+    """
+    common = dict(
+        volume_loader=_loader,
+        frame=synthetic_frame,
+        n_slices=12,
+        image_size=32,
+        batch_size=8,
+        width=8,
+        num_workers=0,
+    )
+
+    train_fold(fold=0, epochs=2, output_dir=tmp_path, **common)
+    last = tmp_path / "last_fold0.pt"
+    assert last.exists(), "no resumable checkpoint written"
+
+    state = torch.load(last, map_location="cpu", weights_only=False)
+    assert state["epoch"] == 1
+    assert "optimiser" in state and "scheduler" in state
+    assert state["optimiser"]["state"], "optimiser moments were not saved"
+
+    capsys.readouterr()
+    train_fold(fold=0, epochs=4, output_dir=tmp_path, resume_from=tmp_path, **common)
+    out = capsys.readouterr().out
+
+    assert "resumed from" in out
+    assert "at epoch 2" in out
+    assert "epoch  0" not in out, "resume restarted from scratch"
+
+    assert torch.load(last, map_location="cpu", weights_only=False)["epoch"] == 3
+
+
+@pytest.mark.slow
+def test_time_budget_stops_early_and_leaves_a_resume_point(synthetic_frame, tmp_path, capsys):
+    """A budget of zero must stop after one epoch, not run all of them."""
+    train_fold(
+        fold=0,
+        epochs=20,
+        output_dir=tmp_path,
+        volume_loader=_loader,
+        frame=synthetic_frame,
+        n_slices=12,
+        image_size=32,
+        batch_size=8,
+        width=8,
+        num_workers=0,
+        time_budget_s=0.001,
+    )
+    out = capsys.readouterr().out
+    assert "stopping at epoch 0" in out
+    assert torch.load(tmp_path / "last_fold0.pt", map_location="cpu", weights_only=False)["epoch"] == 0
