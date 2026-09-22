@@ -69,7 +69,13 @@ def fold(text):
     decomposed = unicodedata.normalize("NFD", str(text).lower())
     stripped = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
     # Turkish dotless i does not decompose, so map it explicitly.
-    return stripped.replace("\u0131", "i").replace("\u0130", "i")
+    stripped = stripped.replace("\u0131", "i").replace("\u0130", "i")
+    # GREEK. Some of these reports are typed with the MICRO SIGN (U+00B5)
+    # instead of Greek mu (U+03BC): "\u03b4\u03b9\u03b1\u00b5\u03b5\u03c1\u03b9\u03c3\u00b5\u03b1" rather than
+    # "\u03b4\u03b9\u03b1\u03bc\u03b5\u03c1\u03b9\u03c3\u03bc\u03b1". They look identical and are different strings, so a
+    # pattern written with real mu matches neither the other. Final sigma is
+    # the same problem: "\u03c2" at a word end, "\u03c3" everywhere else.
+    return stripped.replace("\u00b5", "\u03bc").replace("\u03c2", "\u03c3")
 
 
 # =============================================================================
@@ -105,6 +111,12 @@ PREPOSITIVE = [
     "assenza di", "non si osserva", "non si evidenzia", "senza",
     "brak", "nie stwierdza sie", "bez",
 ]
+# Greek. Two Synovitis misses were Greek reports - the "empty" bucket in the
+# language survey was never empty, it was non-Latin script that no pattern
+# could touch.
+PREPOSITIVE = PREPOSITIVE + [
+    "\u03b4\u03b5\u03bd", "\u03c7\u03c9\u03c1\u03b9\u03c3", "\u03bf\u03c5\u03b4\u03b5\u03bd", "\u03b1\u03c0\u03bf\u03c5\u03c3\u03b9\u03b1",
+]
 PREPOSITIVE = PREPOSITIVE + [
     "not", "is not", "are not", "was not", "were not", "no definite evidence",
     "rather than", "instead of", "no acute", "no gross", "no focal",
@@ -126,6 +138,10 @@ NORMALITY = [
     "niet afwijkend", "onbeschadigd",
     "integre", "d'aspect normal",
     "nei limiti", "integro",
+]
+NORMALITY = NORMALITY + [
+    "\u03c6\u03c5\u03c3\u03b9\u03bf\u03bb\u03bf\u03b3\u03b9\u03ba\u03b1", "\u03c6\u03c5\u03c3\u03b9\u03bf\u03bb\u03bf\u03b3\u03b9\u03ba\u03bf\u03c3", "\u03c6\u03c5\u03c3\u03b9\u03bf\u03bb\u03bf\u03b3\u03b9\u03ba\u03b7", "\u03c6\u03c5\u03c3\u03b9\u03bf\u03bb\u03bf\u03b3\u03b9\u03ba\u03bf",
+    "\u03c6\u03c5\u03c3\u03b9\u03bf\u03bb\u03bf\u03b3\u03b9\u03ba\u03bf\u03b9", "\u03b1\u03be\u03b9\u03bf\u03bb\u03bf\u03b3\u03b1 \u03b5\u03c5\u03c1\u03b7\u03bc\u03b1\u03c4\u03b1",
 ]
 NORMALITY = NORMALITY + [
     "not torn", "no tear", "unruptured", "in continuity", "continuous",
@@ -272,7 +288,8 @@ def is_hedged(sentence):
 # sentence cannot attach to a structure the next sentence calls normal.
 # =============================================================================
 
-TEAR = ["tear", "torn", "rupture", "ruptured", "disruption",
+TEAR = ["\u03c1\u03b7\u03be\u03b7", "\u03c1\u03b7\u03be\u03b7\u03c3", "\u03c1\u03b7\u03be\u03b5\u03b9\u03c3",          # Greek
+        "tear", "torn", "rupture", "ruptured", "disruption",
         "rotura", "ruptura", "desgarro", "lesion",
         "yirtik", "yirtigi", "rupturu", "ruptur",
         "riss", "rissbildung", "laesion",
@@ -330,6 +347,13 @@ CARTILAGE = [
     "condropatia", "osteofita", "artrosi",
 ]
 CARTILAGE = CARTILAGE + [
+    # Greek
+    "\u03bf\u03c3\u03c4\u03b5\u03bf\u03c6\u03c5\u03c4\u03b1", "\u03bf\u03c3\u03c4\u03b5\u03bf\u03c6\u03c5\u03c4\u03bf", "\u03b5\u03c0\u03b9\u03c7\u03b5\u03b9\u03bb\u03b9\u03b1 \u03bf\u03c3\u03c4\u03b5\u03bf\u03c6\u03c5\u03c4\u03b1",
+    "\u03b1\u03c1\u03b8\u03c1\u03b9\u03ba\u03bf\u03c5 \u03c7\u03bf\u03bd\u03b4\u03c1\u03bf\u03c5", "\u03b5\u03be\u03b1\u03bb\u03b5\u03b9\u03c8\u03b7 \u03c4\u03bf\u03c5 \u03b1\u03c1\u03b8\u03c1\u03b9\u03ba\u03bf\u03c5 \u03c7\u03bf\u03bd\u03b4\u03c1\u03bf\u03c5",
+    "\u03b4\u03b9\u03b1\u03b2\u03c1\u03c9\u03c3\u03b7 \u03c4\u03bf\u03c5 \u03b1\u03c1\u03b8\u03c1\u03b9\u03ba\u03bf\u03c5 \u03c7\u03bf\u03bd\u03b4\u03c1\u03bf\u03c5", "\u03b5\u03ba\u03c6\u03c5\u03bb\u03b9\u03c3\u03c4\u03b9\u03ba\u03b7", "\u03b5\u03ba\u03c6\u03c5\u03bb\u03b9\u03c3\u03b7",
+    # English terms the misses named
+    "chondrosis", "chondral injury", "chondral lesion", "cartilage signal",
+    "cartilage fibrillation", "incipient oa", "early degenerative",
     "kraakbeenlijden", "kraakbeenschade", "kraakbeenverdunning",
     "chondraal defect", "gewrichtsspleetversmalling",
     "fissuren", "deep fissures", "fissuring", "fibrillation",
@@ -347,6 +371,8 @@ MEDIAL_SITE = [
     "condyle femoral interne", "compartiment interne",
 ]
 MEDIAL_SITE = MEDIAL_SITE + [
+    "\u03b5\u03c3\u03c9 \u03b4\u03b9\u03b1\u03bc\u03b5\u03c1\u03b9\u03c3\u03bc\u03b1", "\u03b5\u03c3\u03c9 \u03bc\u03b7\u03c1\u03b9\u03b1\u03b9\u03bf \u03ba\u03bf\u03bd\u03b4\u03c5\u03bb\u03bf", "\u03b5\u03c3\u03c9 \u03ba\u03bd\u03b7\u03bc\u03b9\u03b1\u03b9\u03bf \u03ba\u03bf\u03bd\u03b4\u03c5\u03bb\u03bf",
+    "\u03b5\u03c3\u03c9 \u03bc\u03b7\u03c1\u03b9\u03b1\u03b9\u03bf\u03c5 \u03ba\u03bf\u03bd\u03b4\u03c5\u03bb\u03bf\u03c5", "\u03b5\u03c3\u03c9 \u03ba\u03bd\u03b7\u03bc\u03b9\u03b1\u03b9\u03bf \u03ba\u03bf\u03bd\u03b4\u03c5\u03bb\u03bf",
     "platillo tibial medial", "platillo tibial interno",
     "zona de carga del condilo femoral medial", "condilo femoral interno",
     # "matig mediaal femorotibiaal kraakbeenlijden" - Dutch compartment naming
@@ -366,6 +392,7 @@ LATERAL_SITE = [
     "condyle femoral externe", "compartiment externe",
 ]
 LATERAL_SITE = LATERAL_SITE + [
+    "\u03b5\u03be\u03c9 \u03b4\u03b9\u03b1\u03bc\u03b5\u03c1\u03b9\u03c3\u03bc\u03b1", "\u03b5\u03be\u03c9 \u03bc\u03b7\u03c1\u03b9\u03b1\u03b9\u03bf \u03ba\u03bf\u03bd\u03b4\u03c5\u03bb\u03bf", "\u03b5\u03be\u03c9 \u03ba\u03bd\u03b7\u03bc\u03b9\u03b1\u03b9\u03bf \u03ba\u03bf\u03bd\u03b4\u03c5\u03bb\u03bf",
     "platillo tibial lateral", "platillo tibial externo",
     "zona de carga del condilo femoral lateral",
     "lateraal femorotibiaal", "laterale femorotibiaal", "laterale femorale condyl",
@@ -383,6 +410,7 @@ PATELLAR_SITE = [
     "patellofemoraal", "retropatellair",
 ]
 PATELLAR_SITE = PATELLAR_SITE + [
+    "\u03b5\u03c0\u03b9\u03b3\u03bf\u03bd\u03b1\u03c4\u03b9\u03b4\u03b1", "\u03b5\u03c0\u03b9\u03b3\u03bf\u03bd\u03b1\u03c4\u03b9\u03b4\u03b9\u03ba\u03bf\u03bc\u03b7\u03c1\u03b9\u03b1\u03b9\u03b1", "\u03c0\u03c1\u03bf\u03c3\u03b8\u03b9\u03bf \u03b4\u03b9\u03b1\u03bc\u03b5\u03c1\u03b9\u03c3\u03bc\u03b1",
     "de la rotula", "region central de la rotula", "faceta rotuliana",
     "retropatellaire", "patellofemorale gewricht", "patellofemoraal",
     "patellofemoral compartment", "trochlear cartilage",
@@ -392,6 +420,7 @@ PATELLAR_SITE = PATELLAR_SITE + [
 # absent: it does not say WHICH two, and guessing a compartment manufactures
 # false positives.
 TRICOMPARTMENTAL = [
+    "all three compartments", "three compartments", "all 3 compartments",
     "tricompartmental", "tricompartmentaal", "tricompartimental",
     "trikompartmental", "three compartment", "global degenerative",
     "pangonarthrose", "gonartrosis tricompartimental",
@@ -404,7 +433,8 @@ VOCAB = {
                     "on capraz bag", "oca",
                     "vorderes kreuzband", "vkb", "kreuzband", "kreuzbander",
                     "voorste kruisband", "vkb",
-                    "ligament croise anterieur", "legamento crociato anteriore"],
+                    "ligament croise anterieur", "legamento crociato anteriore",
+                    "\u03c0\u03c1\u03bf\u03c3\u03b8\u03b9\u03bf \u03c7\u03b9\u03b1\u03c3\u03c4\u03bf", "\u03c0\u03c1\u03bf\u03c3\u03b8\u03b9\u03bf\u03c3 \u03c7\u03b9\u03b1\u03c3\u03c4\u03bf\u03c3", "\u03c7\u03b9\u03b1\u03c3\u03c4\u03bf\u03b9 \u03c3\u03c5\u03bd\u03b4\u03b5\u03c3\u03bc\u03bf\u03b9"],
         "pathology": TEAR + ["sprain", "esguince", "zerrung"],
     },
     "MCL": {
@@ -413,7 +443,8 @@ VOCAB = {
                     "medial kollateral ligaman", "ic yan bag",
                     "innenband", "mediales kollateralband",
                     "mediale collaterale band",
-                    "ligament collateral medial", "legamento collaterale mediale"],
+                    "ligament collateral medial", "legamento collaterale mediale",
+                    "\u03b5\u03c3\u03c9 \u03c0\u03bb\u03b1\u03b3\u03b9\u03bf \u03c3\u03c5\u03bd\u03b4\u03b5\u03c3\u03bc\u03bf", "\u03b5\u03c3\u03c9 \u03c0\u03bb\u03b1\u03b3\u03b9\u03bf\u03c3 \u03c3\u03c5\u03bd\u03b4\u03b5\u03c3\u03bc\u03bf\u03c3"],
         "pathology": TEAR + ["sprain", "esguince"],
     },
     "Medial Meniscus": {
@@ -422,7 +453,8 @@ VOCAB = {
                     "medial menisk", "medial meniskus", "ic menisk",
                     "innenmeniskus", "medialer meniskus",
                     "mediale meniscus", "binnenmeniscus",
-                    "menisque interne", "menisque medial", "menisco mediale"],
+                    "menisque interne", "menisque medial", "menisco mediale",
+                    "\u03b5\u03c3\u03c9 \u03bc\u03b7\u03bd\u03b9\u03c3\u03ba\u03bf", "\u03b5\u03c3\u03c9 \u03bc\u03b7\u03bd\u03b9\u03c3\u03ba\u03bf\u03c5", "\u03b5\u03c3\u03c9 \u03bc\u03b7\u03bd\u03b9\u03c3\u03ba\u03bf\u03c3"],
         "pathology": TEAR,
     },
     "Lateral Meniscus": {
@@ -431,7 +463,8 @@ VOCAB = {
                     "lateral menisk", "lateral meniskus", "dis menisk",
                     "aussenmeniskus", "lateraler meniskus",
                     "laterale meniscus", "buitenmeniscus",
-                    "menisque externe", "menisco laterale"],
+                    "menisque externe", "menisco laterale",
+                    "\u03b5\u03be\u03c9 \u03bc\u03b7\u03bd\u03b9\u03c3\u03ba\u03bf", "\u03b5\u03be\u03c9 \u03bc\u03b7\u03bd\u03b9\u03c3\u03ba\u03bf\u03c5", "\u03b5\u03be\u03c9 \u03bc\u03b7\u03bd\u03b9\u03c3\u03ba\u03bf\u03c3"],
         "pathology": TEAR,
     },
     "Medial OA": {
@@ -471,7 +504,8 @@ VOCAB = {
                    "eklem efuzyonu", "efuzyon",
                    "gelenkerguss", "erguss", "kniegelenkserguss",
                    "gewrichtsvocht", "hydrops", "gewrichtseffusie",
-                   "epanchement articulaire", "epanchement", "versamento articolare"],
+                   "epanchement articulaire", "epanchement", "versamento articolare",
+                   "\u03c3\u03c5\u03bb\u03bb\u03bf\u03b3\u03b7 \u03c5\u03b3\u03c1\u03bf\u03c5", "\u03b1\u03c1\u03b8\u03c1\u03b9\u03ba\u03bf \u03c5\u03b3\u03c1\u03bf", "\u03c5\u03b4\u03c1\u03b1\u03c1\u03b8\u03c1\u03c9\u03c3\u03b7"],
     },
     "Synovitis": {
         "direct": ["synovitis", "synovial thickening", "synovial proliferation",
@@ -479,7 +513,18 @@ VOCAB = {
                    "sinovit", "sinoviyal kalinlasma",
                    "synovialitis", "synovialisverdickung",
                    "synovitis", "synoviale verdikking",
-                   "synovite", "sinovite"],
+                   "synovite", "sinovite", "\u03c5\u03bc\u03b5\u03bd\u03b9\u03c4\u03b9\u03b4\u03b1",
+                   # Not one of the missed reports used the word "synovitis".
+                   # They described Hoffa fat pad impingement, plicae and
+                   # capsular change instead.
+                   "hoffa", "hoffa fat pad", "fat pad impingement",
+                   "infrapatellar fat pad edema", "fat pad oedema",
+                   "almohadilla grasa", "pinzamiento de la almohadilla grasa",
+                   "sindrome de hoffa", "hoffitis",
+                   "synovial plica", "plica sinovial", "medial plica",
+                   "capsular thickening", "joint capsule thickening",
+                   "engrosamiento capsular", "synovial reaction",
+                   "hoffa-kastert", "kapselverdickung"],
     },
     "Baker's": {
         "direct": ["baker cyst", "bakers cyst", "baker's cyst", "popliteal cyst",
@@ -496,7 +541,8 @@ VOCAB = {
                    "kemik kontuzyonu", "kemik ilisi odemi", "kemik odemi",
                    "knochenkontusion", "knochenmarkodem", "knochenodem", "bone bruise",
                    "botcontusie", "beenmergoedeem", "botoedeem",
-                   "contusion osseuse", "oedeme osseux", "contusione ossea"],
+                   "contusion osseuse", "oedeme osseux", "contusione ossea",
+                   "\u03bf\u03c3\u03c4\u03b5\u03bf\u03bc\u03c5\u03b5\u03bb\u03b9\u03ba\u03bf \u03bf\u03b9\u03b4\u03b7\u03bc\u03b1", "\u03bf\u03b9\u03b4\u03b7\u03bc\u03b1 \u03bc\u03c5\u03b5\u03bb\u03bf\u03c5"],
     },
     "Fracture": {
         "direct": ["fracture", "fracture line", "fractured",
@@ -504,7 +550,9 @@ VOCAB = {
                    "kirik", "fraktur", "kirik hatti",
                    "frakturlinie",
                    "fractuur", "breuk",
-                   "trait de fracture", "frattura"],
+                   "trait de fracture", "frattura", "\u03ba\u03b1\u03c4\u03b1\u03b3\u03bc\u03b1",
+                   "insufficiency fracture", "insufficient fracture",
+                   "stress fracture", "avulsion fracture"],
     },
 }
 # Osteoarthritis rebuilt as anatomy + pathology.
@@ -517,6 +565,32 @@ for _oa, _site in (("Medial OA", MEDIAL_SITE),
 
 for _meniscus in ("Medial Meniscus", "Lateral Meniscus"):
     VOCAB[_meniscus]["pathology"] = VOCAB[_meniscus]["pathology"] + SURFACE_SIGNAL
+
+# =============================================================================
+# CONTEXT SUPPRESSION
+#
+# Every one of the Contusion false positives had the same shape. The phrase
+# matched, but the marrow oedema belonged to something else:
+#
+#   "full thickness cartilage loss ... with subchondral cyst"   -> OA
+#   "insufficient fracture of medial femoral condyl with
+#    adjacent bone marrow oedema"                               -> fracture
+#   "bone contusion with neglected fracture line"               -> fracture
+#
+# Bone marrow oedema is a CONTUSION only when it stands alone. Beside
+# osteoarthritis or a fracture it is part of that finding, and the ground
+# truth labels it that way - even where the report says "bone contusion"
+# outright. So a match is suppressed when the same unit also asserts one of
+# those.
+#
+# This is a claim about how RSNA labelled, drawn from five of five examples.
+# If Contusion precision does not rise next run, the claim was wrong.
+# =============================================================================
+SUPPRESSED_BY = {
+    "Contusion": _boundary_re(
+        CARTILAGE + VOCAB["Fracture"]["direct"] + ["fracture line", "subchondral"]
+    ),
+}
 
 COMPILED = {}
 for _finding, _kinds in VOCAB.items():
@@ -644,11 +718,17 @@ def extract(report):
         for sentence in parts:
             normal_here = asserts_normal(sentence)
 
+            suppressor = SUPPRESSED_BY.get(finding)
+            suppressed_here = bool(suppressor and suppressor.search(sentence))
+
             for kind in ("direct", "compound"):
                 if kind not in patterns:
                     continue
                 for match in patterns[kind].finditer(sentence):
                     mentioned = True
+                    if suppressed_here:
+                        # Belongs to a co-reported finding, not this one.
+                        continue
                     if is_negated(sentence, match.start(), match.end()):
                         negative = True
                     elif normal_here and not is_hedged(sentence):

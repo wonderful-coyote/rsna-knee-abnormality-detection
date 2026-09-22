@@ -214,3 +214,108 @@ def test_word_boundaries_hold(extract):
 def test_explain_returns_the_causing_phrase(ns, extract):
     evidence = ns["explain"]("Findings: Chondral ulcer of the medial femoral condyle.", "Medial OA")
     assert any("chondral ulcer" in term for term, _, _, _ in evidence)
+
+
+# =============================================================================
+# Round six: Greek, context suppression, Hoffa
+# =============================================================================
+
+def test_greek_micro_sign_is_normalised(ns):
+    """Some Greek reports are typed with MICRO SIGN U+00B5, not Greek mu.
+
+    They render identically and are different strings, so a pattern written
+    with real mu matches neither the other. This was invisible until a Greek
+    report turned up in the Synovitis misses - the language survey had filed
+    all of them under "empty", which meant "no Latin words", not "no text".
+    """
+    fold = ns["fold"]
+    with_micro = "διαµερισµα"      # micro sign
+    with_mu = "διαμερισμα"        # Greek mu
+    assert with_micro != with_mu
+    assert fold(with_micro) == fold(with_mu)
+
+
+def test_greek_final_sigma_is_normalised(ns):
+    fold = ns["fold"]
+    assert fold("κερας") == fold("κερασ")
+
+
+def test_greek_findings_are_read(extract):
+    """A Greek report scored zero on every finding before this."""
+    report = (
+        "ΕΥΡΗΜΑΤΑ - Στο έσω διαµέρισµα ρήξη του έσω µηνίσκου. "
+        "Συλλογή υγρού παρατηρείται."
+    )
+    assert label(extract, report, "Medial Meniscus") == 1
+    assert label(extract, report, "Effusion") == 1
+
+
+def test_greek_normality_assertion(extract):
+    """'Φυσιολογικά' = 'normal in appearance'."""
+    report = "ΕΥΡΗΜΑΤΑ - Φυσιολογικά απεικονίζονται οι χιαστοί σύνδεσµοί."
+    assert label(extract, report, "ACL") == 0
+
+
+# --- context suppression ---------------------------------------------------
+@pytest.mark.parametrize(
+    "report",
+    [
+        "Full thickness cartilage loss along the medial femoral condyle with "
+        "subchondral cyst and marrow edema.",
+        "Findings: discreto edema oseo del platillo tibial lateral con condropatia.",
+        "Findings: bone contusion with neglected fracture line at fibular head.",
+        "Findings: Insufficient fracture of medial femoral condyl with adjacent "
+        "bone marrow oedema.",
+    ],
+)
+def test_marrow_oedema_beside_oa_or_fracture_is_not_a_contusion(extract, report):
+    """All five Contusion false positives had this shape.
+
+    The oedema belongs to the osteoarthritis or the fracture reported in the
+    same breath, and the ground truth labels it that way - even where the
+    report says "bone contusion" outright.
+    """
+    assert label(extract, report, "Contusion") == 0
+
+
+def test_a_contusion_standing_alone_is_still_found(extract):
+    """Suppression must not simply switch the finding off."""
+    report = "Findings: Bone marrow edema at the lateral femoral condyle after trauma."
+    assert label(extract, report, "Contusion") == 1
+
+
+# --- Synovitis: what the reports actually say ------------------------------
+@pytest.mark.parametrize(
+    "report",
+    [
+        "Resultados: Sindrome de pinzamiento de la almohadilla grasa de Hoffa.",
+        "Findings: Infrapatellar fat pad edema with synovial plica.",
+        "Findings: Joint capsule thickening.",
+    ],
+)
+def test_synovitis_without_the_word_synovitis(extract, report):
+    """Not one missed report used the word. They described Hoffa fat pad
+    impingement, plicae and capsular change instead."""
+    assert label(extract, report, "Synovitis") == 1
+
+
+# --- smaller additions the evidence named ----------------------------------
+def test_all_three_compartments_phrasing(extract):
+    report = "Findings: Incipient OA of all three compartments."
+    for finding in ("Medial OA", "Lateral OA", "PF OA"):
+        assert label(extract, report, finding) == 1, finding
+
+
+def test_chondrosis_counts_as_osteoarthritis(extract):
+    assert label(extract, "Findings: focal chondrosis of the medial femoral condyle.",
+                 "Medial OA") == 1
+
+
+def test_negated_chondrosis_does_not(extract):
+    report = "In the medial compartment there is no focal chondrosis or chondral injury."
+    assert label(extract, report, "Medial OA") == 0
+
+
+def test_insufficiency_fracture(extract):
+    assert label(extract, "Findings: Insufficient fracture of medial femoral condyl.",
+                 "Fracture") == 1
