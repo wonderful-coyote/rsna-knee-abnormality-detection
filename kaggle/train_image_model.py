@@ -1,0 +1,411 @@
+# =============================================================================
+# TRAIN IMAGE MODEL  -  step 3 of 4, one self-contained script
+#
+# Paste the WHOLE thing into ONE cell and run.
+#
+# Kaggle settings:  Accelerator GPU (T4 x2 or P100),  Internet ON
+#   + Add Input -> the competition
+#   + Add Input -> Your Work -> labels_from_reports     (step 1)
+#   + Add Input -> Your Work -> preprocess_images       (step 2)
+# Internet is needed ONCE, to download the ImageNet starting weights.
+# Runtime: roughly 3-5 minutes per epoch on a T4. It stops by itself before
+# TIME_BUDGET_MIN minutes, so it cannot overrun the 9-hour GPU session.
+#
+# -----------------------------------------------------------------------------
+# WHAT THIS DOES
+#
+# Teaches a network to look at a knee MRI and give twelve probabilities, one
+# per finding. It learns from the labels step 1 pulled out of ~4,350 reports,
+# and is MEASURED on the 58 studies with real labels, which it never sees.
+#
+# The network: a ResNet18 (a standard image network, pre-trained on ordinary
+# photos so it already knows edges and textures) looks at every slice of
+# every plane. A small attention layer then decides which slices matter, and
+# a final layer turns that into twelve scores.
+# =============================================================================
+#
+# PIPELINE - four notebooks, run in this order:
+#
+#   1  labels_from_reports.py   CPU  Internet OFF   reports        -> labels CSV
+#   2  preprocess_images.py     CPU  Internet OFF   569 GB DICOMs  -> ~1 GB image cache 
+#   3  train_image_model.py     GPU  Internet ON    labels + cache -> model checkpoint
+#   4  make_submission.py       GPU  Internet OFF   model + test   -> submission.csv
+#
+# Steps 1 and 2 do not depend on each other: run them at the same time.
+#
+# Each later step reads an earlier step's SAVED OUTPUT. To make output
+# available: in the finished notebook click  Save Version -> Save & Run All.
+# It runs in the background and you can close the tab. Then in the next
+# notebook:  + Add Input -> Your Work -> pick that notebook.
+# Nothing is downloaded and nothing is uploaded.
+
+# =============================================================================
+# SETTINGS - the only lines you should normally change
+# =============================================================================
+SCRIPT_VERSION = "train_image_model.py  v1  (2026-09-22)"
+
+EPOCHS = 12
+BATCH = 4                 # studies per step; each is 72 images, so 288 per step
+LR = 3e-4                 # learning rate: how big each correction is
+PRETRAINED = True         # start from ImageNet weights (needs Internet ON)
+CANONICALISE_LATERALITY = True   # mirror left knees onto right ones
+TIME_BUDGET_MIN = 480     # stop before this many minutes (GPU sessions allow 540)
+VALID_FRACTION = 0.1      # share of report-labelled studies held back to pick the best epoch
+SEED = 42                 # fixes the random choices, so a re-run is comparable
+WORKERS = 2
+
+# ==== SHARED BLOCK: model ====================================================
+# IDENTICAL in train_image_model.py and make_submission.py, enforced by a test.
+# The submission must rebuild exactly the network that was trained and feed it
+# exactly the same kind of input.
+import numpy as np
+import torch
+import torch.nn as nn
+import torchvision
+
+LABELS = ["ACL", "MCL", "Medial Meniscus", "Lateral Meniscus",
+          "Medial OA", "Lateral OA", "PF OA",
+          "Effusion", "Synovitis", "Baker's", "Contusion", "Fracture"]
+
+# ImageNet statistics collapsed to one grey channel. The backbone learned on
+# ImageNet expects inputs scaled like its training photos.
+GREY_MEAN, GREY_STD = 0.449, 0.226
+
+
+def canonicalise(volume, laterality):
+    """Mirror LEFT knees so every knee looks like a right knee.
+
+    Medial and lateral are on opposite sides of the image for left and right
+    knees. Without this the model has to learn every finding twice, once per
+    side - and "Medial Meniscus" vs "Lateral Meniscus" is exactly the kind of
+    distinction that depends on which side is which.
+
+    After preprocessing, sagittal slices run along the patient's left-right
+    axis, and coronal and axial image rows run left-right too. So mirroring is
+    one reversal per plane. Unknown laterality is left untouched.
+    """
+    if laterality != "L":
+        return volume
+    mirrored = volume.copy()
+    mirrored[0] = mirrored[0][::-1]         # sagittal: reverse slice order
+    mirrored[1] = mirrored[1][:, :, ::-1]   # coronal: flip each image left-right
+    mirrored[2] = mirrored[2][:, :, ::-1]   # axial: flip each image left-right
+    return np.ascontiguousarray(mirrored)
+
+
+def plane_mask(planes_bits):
+    return np.array([bool(planes_bits & (1 << k)) for k in range(3)])
+
+
+class KneeNet(nn.Module):
+    """Every slice of all three planes -> one shared 2-D network -> attention.
+
+    A finding may be visible on two or three slices out of seventy. Averaging
+    over all slices would dilute it seventy-fold, so a small attention layer
+    learns WHICH slices matter. The plane embedding tells the network which
+    view a slice came from, since the same pixel pattern means different
+    things in a sagittal and an axial image.
+    """
+
+    def __init__(self, n_labels=12, pretrained=False):
+        super().__init__()
+        weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
+        backbone = torchvision.models.resnet18(weights=weights)
+        backbone.fc = nn.Identity()
+        self.encoder = backbone
+        self.plane_embed = nn.Parameter(torch.zeros(3, 512))
+        self.attend = nn.Linear(512, 128)
+        self.gate = nn.Linear(512, 128)
+        self.score = nn.Linear(128, 1)
+        self.head = nn.Sequential(nn.LayerNorm(512), nn.Dropout(0.2), nn.Linear(512, n_labels))
+
+    def forward(self, x, mask):
+        # x: (batch, 3 planes, slices, H, W) uint8.  mask: (batch, 3) bool.
+        b, p, s, h, w = x.shape
+        images = (x.float() / 255.0 - GREY_MEAN) / GREY_STD
+        images = images.reshape(b * p * s, 1, h, w).expand(-1, 3, -1, -1)
+        features = self.encoder(images).reshape(b, p, s, -1)
+        features = features + self.plane_embed[None, :, None, :]
+        features = features.reshape(b, p * s, -1)
+
+        logits = self.score(torch.tanh(self.attend(features)) * torch.sigmoid(self.gate(features)))
+        logits = logits.squeeze(-1).float()
+        keep = mask[:, :, None].expand(b, p, s).reshape(b, p * s)
+        logits = logits.masked_fill(~keep, float("-inf"))
+        # A study with no readable plane at all: attend uniformly instead of
+        # producing NaN from a softmax over nothing.
+        logits = logits.masked_fill(~keep.any(dim=1, keepdim=True), 0.0)
+        weights = torch.softmax(logits, dim=1).to(features.dtype)
+        return self.head((weights[..., None] * features).sum(dim=1))
+# ==== END SHARED BLOCK: model ================================================
+
+
+
+# =============================================================================
+# RUN
+# =============================================================================
+import json
+import os
+import random
+import time
+from pathlib import Path
+
+import pandas as pd
+import torch.nn.functional as F
+from sklearn.metrics import roc_auc_score
+from torch.utils.data import DataLoader, Dataset
+
+print(SCRIPT_VERSION)
+INPUT_ROOT = Path(os.environ.get("KNEE_INPUT_ROOT", "/kaggle/input"))
+WORKING = Path(os.environ.get("KNEE_WORKING", "/kaggle/working"))
+ID = "StudyInstanceUID"
+random.seed(SEED)
+np.random.seed(SEED)
+torch.manual_seed(SEED)
+
+
+def find_file(name, attach_hint):
+    for hit in sorted(INPUT_ROOT.rglob(name)):
+        return hit
+    raise FileNotFoundError(f"{name} not found. Attach it: + Add Input -> {attach_hint}.")
+
+
+COMP = find_file("train_series.csv", "the competition").parent
+IMAGES = find_file("cache_images.npy", "Your Work -> the preprocess_images notebook")
+INDEX = pd.read_csv(find_file("cache_index.csv", "the preprocess_images notebook"), dtype={ID: str})
+CONFIG = json.loads(find_file("cache_config.json", "the preprocess_images notebook").read_text())
+REPORT_LABELS = pd.read_csv(find_file("labels_from_reports.csv",
+                                      "Your Work -> the labels_from_reports notebook"),
+                            dtype={ID: str})
+print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px")
+if CONFIG["n_studies"] < 4000:
+    print("  WARNING: this looks like a TRIAL cache (LIMIT was set). Fine for a test run only.")
+
+# -----------------------------------------------------------------------------
+# THE 58 ARE NEVER TRAINED ON
+#
+# They are the only real labels there are. Train on them and there is nothing
+# honest left to measure with - every score would be the model grading its own
+# homework. So they are held out completely, and the model trains only on the
+# labels we derived from reports.
+# -----------------------------------------------------------------------------
+TRUTH = pd.read_csv(COMP / "train.csv", dtype={ID: str})
+REAL = TRUTH[TRUTH[LABELS].notna().any(axis=1)]
+REAL_IDS = set(REAL[ID])
+print(f"{len(REAL_IDS)} studies with real labels held out for validation")
+
+# -----------------------------------------------------------------------------
+# SOFT TARGETS - how much to trust each derived label
+#
+# A label extracted from a report is not a fact. "asserted" (the report said
+# so) is much more trustworthy than "absent" (the report never mentioned it,
+# which usually but not always means normal). Instead of pretending every
+# derived label is certain, each becomes a probability. The model is then
+# pushed hard where the report was clear and gently where it was not - a
+# standard way to train on noisy labels without memorising their mistakes.
+# -----------------------------------------------------------------------------
+SOFT = {"asserted": 0.95, "hedged": 0.75, "implied_by_effusion": 0.65,
+        "denied": 0.02, "suppressed": 0.10, "absent": 0.10, "mentioned_only": 0.15}
+HARD = {"asserted": 1.0, "hedged": 1.0, "implied_by_effusion": 1.0,
+        "denied": 0.0, "suppressed": 0.0, "absent": 0.0, "mentioned_only": 0.0}
+
+
+def derived_targets(frame, table):
+    """(targets, weights) arrays from the basis columns. no_text -> weight 0."""
+    targets = np.zeros((len(frame), len(LABELS)), np.float32)
+    weights = np.zeros_like(targets)
+    for j, label in enumerate(LABELS):
+        basis = frame[f"{label}__basis"].fillna("no_text")
+        targets[:, j] = basis.map(table).fillna(0.0).to_numpy(np.float32)
+        weights[:, j] = basis.isin(table.keys()).to_numpy(np.float32)
+    return targets, weights
+
+
+pool = INDEX[(INDEX["planes"] > 0) & ~INDEX[ID].isin(REAL_IDS)].merge(REPORT_LABELS, on=ID)
+pool = pool.sample(frac=1.0, random_state=SEED).reset_index(drop=True)
+n_valid = int(len(pool) * VALID_FRACTION)
+valid_derived, train_rows = pool.iloc[:n_valid], pool.iloc[n_valid:]
+real_rows = INDEX[INDEX[ID].isin(REAL_IDS)].merge(REAL[[ID] + LABELS], on=ID)
+
+train_t, train_w = derived_targets(train_rows, SOFT)
+valid_t, valid_w = derived_targets(valid_derived, HARD)
+valid_t[valid_w == 0] = np.nan
+real_t = real_rows[LABELS].to_numpy(np.float32)
+print(f"train {len(train_rows)}   validate on derived {len(valid_derived)}"
+      f"   validate on REAL {len(real_rows)}")
+
+
+class Knees(Dataset):
+    def __init__(self, frame, targets, weights):
+        self.frame = frame.reset_index(drop=True)
+        self.targets, self.weights = targets, weights
+        self.images = None      # opened lazily, once per loader worker
+
+    def __len__(self):
+        return len(self.frame)
+
+    def __getitem__(self, i):
+        if self.images is None:
+            self.images = np.load(IMAGES, mmap_mode="r")
+        row = self.frame.iloc[i]
+        volume = np.array(self.images[int(row["index"])])
+        if CANONICALISE_LATERALITY:
+            volume = canonicalise(volume, row["laterality"])
+        return (torch.from_numpy(volume), torch.from_numpy(plane_mask(int(row["planes"]))),
+                torch.from_numpy(np.nan_to_num(self.targets[i])),
+                torch.from_numpy(self.weights[i]))
+
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print("device:", torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU - enable a GPU")
+use_amp = device.type == "cuda"
+
+
+def loader(frame, targets, weights, shuffle):
+    return DataLoader(Knees(frame, targets, weights), batch_size=BATCH, shuffle=shuffle,
+                      num_workers=WORKERS, pin_memory=use_amp, drop_last=shuffle)
+
+
+train_loader = loader(train_rows, train_t, train_w, True)
+valid_loader = loader(valid_derived, valid_t, valid_w, False)
+real_loader = loader(real_rows, real_t, np.ones_like(real_t), False)
+
+try:
+    model = KneeNet(len(LABELS), pretrained=PRETRAINED).to(device)
+except Exception as exc:
+    raise RuntimeError(
+        "Could not download the ImageNet starting weights. In Kaggle: Settings -> "
+        "Internet -> On. (Only the TRAINING notebook needs internet.)") from exc
+
+# The metric weighs all twelve findings equally, and rare ones are easy for a
+# model to ignore. pos_weight pushes back, capped because these labels are
+# noisy and a large weight would amplify the noise along with the signal.
+positives = (train_t * train_w).sum(0)
+negatives = ((1 - train_t) * train_w).sum(0)
+pos_weight = torch.tensor(np.clip(negatives / np.maximum(positives, 1), 1.0, 10.0),
+                          device=device)
+
+optimiser = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
+steps = max(1, EPOCHS * len(train_loader))
+schedule = torch.optim.lr_scheduler.OneCycleLR(optimiser, max_lr=LR, total_steps=steps,
+                                               pct_start=0.1)
+scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+
+
+@torch.no_grad()
+def predict(data):
+    model.eval()
+    out = []
+    for volume, mask, *_ in data:
+        with torch.autocast(device.type, enabled=use_amp):
+            logits = model(volume.to(device), mask.to(device))
+        out.append(torch.sigmoid(logits.float()).cpu().numpy())
+    return np.concatenate(out) if out else np.zeros((0, len(LABELS)))
+
+
+def aucs(truth, scores):
+    """Per-finding AUC, NaN where a finding has only one class present."""
+    result = []
+    for j in range(len(LABELS)):
+        keep = ~np.isnan(truth[:, j])
+        t = truth[keep, j]
+        result.append(roc_auc_score(t, scores[keep, j]) if len(np.unique(t)) == 2 else np.nan)
+    return np.array(result)
+
+
+def mean_auc(per_label):
+    """Average over the findings that could be scored; NaN if none could.
+
+    On a small trial run a finding often has only positives or only negatives
+    in the validation set, and AUC is undefined for it. That is expected, not
+    a bug, so it is skipped rather than allowed to crash or warn.
+    """
+    scored = per_label[~np.isnan(per_label)]
+    return float(scored.mean()) if len(scored) else float("nan")
+
+
+# -----------------------------------------------------------------------------
+# TRAIN
+#
+# Two validation scores every epoch, and they answer different questions:
+#
+#   derived  "is the model learning?"   ~430 studies, noisy report-derived labels
+#   REAL     "is it actually right?"     58 studies, real labels
+#
+# The best checkpoint is chosen on DERIVED, never on REAL. Choosing on the 58
+# would tune the model to those 58 and turn the one honest measurement into
+# another optimistic one.
+# -----------------------------------------------------------------------------
+best, started = None, time.time()
+history = []
+for epoch in range(EPOCHS):
+    model.train()
+    epoch_start, total = time.time(), 0.0
+    for volume, mask, target, weight in train_loader:
+        volume, mask = volume.to(device), mask.to(device)
+        target, weight = target.to(device), weight.to(device)
+        # Brightness jitter: 16 sites, 16 scanners, 16 ideas of "normal" contrast.
+        volume = (volume.float() * torch.empty(len(volume), 1, 1, 1, 1, device=device)
+                  .uniform_(0.85, 1.15)).clamp_(0, 255)
+        with torch.autocast(device.type, enabled=use_amp):
+            logits = model(volume, mask)
+        loss = F.binary_cross_entropy_with_logits(logits.float(), target,
+                                                  pos_weight=pos_weight, reduction="none")
+        loss = (loss * weight).sum() / weight.sum().clamp(min=1)
+        optimiser.zero_grad(set_to_none=True)
+        scaler.scale(loss).backward()
+        scaler.unscale_(optimiser)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        scaler.step(optimiser)
+        scaler.update()
+        schedule.step()
+        total += loss.item()
+
+    derived_auc = mean_auc(aucs(valid_t, predict(valid_loader)))
+    real_per_label = aucs(real_t, predict(real_loader))
+    real_auc = mean_auc(real_per_label)
+    history.append((epoch, total / max(1, len(train_loader)), derived_auc, real_auc))
+    marker = ""
+    # An unscorable epoch (NaN, trial runs only) ranks below any real score,
+    # but the first epoch is always saved so there is a checkpoint to submit.
+    current = derived_auc if derived_auc == derived_auc else -np.inf
+    if best is None or current > best:
+        best, marker = current, "  <- best so far, saved"
+        torch.save({"model": model.state_dict(), "labels": LABELS,
+                    "n_slices": CONFIG["n_slices"], "size": CONFIG["size"],
+                    "canonicalise_laterality": CANONICALISE_LATERALITY,
+                    "arch": "resnet18-attention-v1", "epoch": epoch,
+                    "derived_auc": derived_auc, "real_auc": real_auc,
+                    "real_auc_per_label": real_per_label.tolist(),
+                    "script_version": SCRIPT_VERSION}, WORKING / "knee_model_best.pt")
+    minutes = (time.time() - epoch_start) / 60
+    print(f"epoch {epoch:2d}  loss {history[-1][1]:.4f}  derived AUC {derived_auc:.3f}"
+          f"  REAL AUC {real_auc:.3f}  ({minutes:.1f} min){marker}")
+
+    elapsed = (time.time() - started) / 60
+    if elapsed + minutes * 1.2 > TIME_BUDGET_MIN:
+        print(f"stopping: another epoch would pass the {TIME_BUDGET_MIN}-minute budget")
+        break
+
+# =============================================================================
+# REPORT
+# =============================================================================
+saved = torch.load(WORKING / "knee_model_best.pt", map_location="cpu", weights_only=False)
+print("\n" + "=" * 70)
+print(f"  BEST EPOCH {saved['epoch']}   derived AUC {saved['derived_auc']:.3f}"
+      f"   REAL AUC {saved['real_auc']:.3f}")
+print("=" * 70)
+print("  Per finding, on the 58 real labels (the honest number):")
+for label, value in zip(LABELS, saved["real_auc_per_label"]):
+    bar = "#" * int(max(0.0, value - 0.5) * 40) if value == value else ""
+    shown = "  n/a" if value != value else f"{value:.3f}"
+    print(f"    {label:18} {shown}  {bar}")
+print("""
+  How to read these: 0.5 is a coin flip, 1.0 is perfect ranking. The
+  competition score is the average of these twelve on the hidden test set.
+  With only 58 studies each number moves a lot between runs - look at the
+  overall pattern, not the third decimal place.
+
+Next: Save Version -> Save & Run All so knee_model_best.pt is kept, then
+attach this notebook to make_submission.py.
+""")

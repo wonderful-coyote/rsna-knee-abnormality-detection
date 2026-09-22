@@ -25,6 +25,8 @@
 #     round 4   OA rebuilt, "not"          macro F1 0.577   TP 127  FP 55  FN 113
 #     round 6   headings, morphology       macro F1 0.606   TP 132  FP 58  FN 108
 #     round 7   Greek, context suppression macro F1 0.644   TP 143  FP 57  FN  97
+#     round 8   Hoffa suffixes, hypotheses macro F1 0.650   TP 147  FP 60  FN  93
+#               three labelling hypotheses tested: all CONTRADICTED, all left off
 #
 # -----------------------------------------------------------------------------
 # HOW TO READ THE SCORE
@@ -52,6 +54,8 @@ import numpy as np
 import pandas as pd
 
 pd.set_option("display.width", 220)
+
+SCRIPT_VERSION = "labels_from_reports.py  v8  (2026-09-22)"
 
 LABELS = ["ACL", "MCL", "Medial Meniscus", "Lateral Meniscus",
           "Medial OA", "Lateral OA", "PF OA",
@@ -868,6 +872,7 @@ def explain(report, finding):
 # RUN
 # =============================================================================
 
+print(SCRIPT_VERSION)   # if this is not the version you expect, reload github.dev
 COMP = find_competition_dir()
 train = pd.read_csv(COMP / "train.csv")
 print(f"reading {len(train)} reports...\n")
