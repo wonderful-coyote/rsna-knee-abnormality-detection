@@ -50,7 +50,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "preprocess_images.py  v1  (2026-09-22)"
+SCRIPT_VERSION = "preprocess_images.py  v2  (2026-09-23)"
 
 LIMIT = 50        # TRIAL: first 50 studies only. Set to None for the real run.
 N_SLICES = 24     # slices kept per plane
@@ -139,6 +139,33 @@ LATERALITY_WORDS = {
 # universal abbreviation for SAGITTAL in series descriptions.
 
 
+# Which knee, from WHERE it sits. DICOM's x axis runs towards the patient's
+# LEFT, and scanners place the imaged knee off the body's midline, so right
+# knees sit at negative x and left knees at positive x. Measured on 202
+# training knees whose side a report or tag confirmed (03_which_knee.py):
+# right median -76 mm, left median +78 mm, about 98% on the expected side.
+# Within this margin of zero the evidence is too weak to act on.
+POSITION_MARGIN_MM = 20.0
+
+
+def _centre_x(ds):
+    """x (mm) of the image's centre in patient coordinates, or None."""
+    row, col = _orientation(ds)
+    try:
+        corner = float(ds.ImagePositionPatient[0])
+        row_spacing, col_spacing = (float(v) for v in ds.PixelSpacing)
+        return (corner + row[0] * (int(ds.Columns) - 1) / 2 * col_spacing
+                + col[0] * (int(ds.Rows) - 1) / 2 * row_spacing)
+    except Exception:
+        return None
+
+
+def side_from_position(centre_x):
+    if centre_x is None or not np.isfinite(centre_x) or abs(centre_x) < POSITION_MARGIN_MM:
+        return "U"
+    return "R" if centre_x < 0 else "L"
+
+
 def detect_laterality(ds):
     """('R' | 'L' | 'U', where the answer came from). Tags first, text second."""
     for tag in ("Laterality", "ImageLaterality", "FrameLaterality"):
@@ -171,7 +198,7 @@ def candidate_series(series_rows, plane):
 
 
 def load_series(series_dir, n_slices, size):
-    """One series -> uint8 array (n_slices, size, size) in a canonical orientation."""
+    """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm)."""
     paths = _dicom_files(series_dir)
     if not paths:
         raise FileNotFoundError(f"no .dcm files in {series_dir}")
@@ -182,6 +209,9 @@ def load_series(series_dir, n_slices, size):
     shape = Counter((int(h.Rows), int(h.Columns)) for h, _ in headers).most_common(1)[0][0]
     headers = [(h, p) for h, p in headers if (int(h.Rows), int(h.Columns)) == shape]
     headers.sort(key=lambda hp: _stack_position(hp[0]))
+
+    centres = [c for c in (_centre_x(h) for h, _ in headers) if c is not None]
+    centre_x = float(np.median(centres)) if centres else None
 
     keep = np.linspace(0, len(headers) - 1, n_slices).round().astype(int)
     frames, first = [], None
@@ -211,9 +241,9 @@ def load_series(series_dir, n_slices, size):
     # MRI has no absolute intensity scale, and this data spans 16 sites.
     low, high = np.percentile(volume, [0.5, 99.5])
     if high <= low:
-        return np.zeros((n_slices, size, size), np.uint8), first
+        return np.zeros((n_slices, size, size), np.uint8), first, centre_x
     volume = np.clip((volume - low) / (high - low), 0, 1)
-    return np.ascontiguousarray((volume * 255).astype(np.uint8)), first
+    return np.ascontiguousarray((volume * 255).astype(np.uint8)), first, centre_x
 
 
 def prepare_study(comp_dir, split, study_id, series_table, n_slices, size):
@@ -223,9 +253,10 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size):
     and its bit is left unset in meta['planes'], so the model can ignore it.
     """
     volume = np.zeros((3, n_slices, size, size), np.uint8)
-    meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": ""}
+    meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
+            "centre_x": np.nan, "position_side": "U"}
     rows = series_table[series_table[ID] == study_id]
-    votes = []
+    votes, centres = [], []
 
     for k, plane in enumerate(PLANES):
         for series_id in candidate_series(rows, plane):
@@ -233,19 +264,32 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size):
             if not folder.exists():
                 continue
             try:
-                volume[k], ds = load_series(folder, n_slices, size)
+                volume[k], ds, centre_x = load_series(folder, n_slices, size)
             except Exception as exc:
                 meta["error"] += f"{plane}:{type(exc).__name__};"
                 continue
             meta["planes"] |= 1 << k
+            if centre_x is not None:
+                centres.append(centre_x)
             side, source = detect_laterality(ds)
             if side != "U":
                 votes.append((side, source))
             break
 
+    # All planes image the same knee, so their centres agree to a few mm. The
+    # first loaded plane (sagittal, when present) is the one that was measured.
+    if centres:
+        meta["centre_x"] = centres[0]
+        meta["position_side"] = side_from_position(centres[0])
+
+    # Order of trust: what the scanner or technologist wrote down, then where
+    # the knee sits. Both are kept in meta so the report can check one
+    # against the other on every study that has both.
     sides = {side for side, _ in votes}
     if len(sides) == 1:
         meta["laterality"], meta["laterality_source"] = votes[0]
+    elif meta["position_side"] != "U":
+        meta["laterality"], meta["laterality_source"] = meta["position_side"], "position"
     elif len(sides) > 1:
         meta["laterality_source"] = "conflict"
     return volume, meta
@@ -280,7 +324,7 @@ def work(study_id):
     except Exception as exc:    # one bad study must never stop the other 4,406
         volume = np.zeros((3, N_SLICES, SIZE, SIZE), np.uint8)
         meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown",
-                "error": f"study:{type(exc).__name__}"}
+                "error": f"study:{type(exc).__name__}", "centre_x": np.nan, "position_side": "U"}
     meta["seconds"] = round(time.time() - started, 2)
     return volume, meta
 
@@ -328,6 +372,16 @@ print("\n  LATERALITY (which knee) - used to mirror left knees onto right ones:"
 for side, count in index["laterality"].value_counts().items():
     print(f"    {side}  {count:>5}  ({count / n:.1%})")
 print("    sources:", {k: int(v) for k, v in index["laterality_source"].value_counts().items()})
+# The position rule was measured on 202 knees. This checks it on every study
+# where the scanner ALSO wrote the side down - thousands, not hundreds.
+both = index[(index["laterality_source"] != "position") & index["laterality"].isin(["R", "L"])
+             & index["position_side"].isin(["R", "L"])]
+if len(both):
+    agree = int((both["laterality"] == both["position_side"]).sum())
+    print(f"    position rule vs written side: {agree}/{len(both)} agree ({agree / len(both):.1%})"
+          + ("   <- lower than the 98% measured; paste this back" if agree / len(both) < 0.95 else ""))
+near = int((index["centre_x"].abs() < POSITION_MARGIN_MM).sum())
+print(f"    too close to the centre to call by position: {near}")
 unknown = (index["laterality"] == "U").mean()
 if unknown > 0.5:
     print(f"    {unknown:.0%} unknown - mirroring will help only a minority of studies.")

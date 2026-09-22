@@ -115,6 +115,7 @@ def write_dicom(path, pixels, row, col, position, laterality="", description="",
     ds.ImageOrientationPatient = [*map(float, row), *map(float, col)]
     ds.ImagePositionPatient = [float(v) for v in position]
     ds.InstanceNumber = instance
+    ds.PixelSpacing = [0.5, 0.5]
     if laterality:
         ds.Laterality = laterality
     ds.SeriesDescription = description
@@ -132,7 +133,7 @@ PLANE_GEOMETRY = {
 
 
 def write_series(folder, plane, n=6, size=24, seed=0, laterality="", description="",
-                 bright=False, reverse_files=False, flip_row=False):
+                 bright=False, reverse_files=False, flip_row=False, offset_x=0.0):
     row, col, axis = PLANE_GEOMETRY[plane]
     if flip_row:
         row = tuple(-v for v in row)
@@ -144,6 +145,7 @@ def write_series(folder, plane, n=6, size=24, seed=0, laterality="", description
         pixels[:, :3] = 2000 if bright else pixels[:, :3]
         position = [0.0, 0.0, 0.0]
         position[axis] = 4.0 * k
+        position[0] += offset_x
         write_dicom(folder / f"1.2.3.{file_index}.dcm", pixels, row, col, position,
                     laterality=laterality, description=description, instance=file_index)
 
@@ -166,18 +168,18 @@ def test_stack_order_ignores_which_way_the_scanner_points_the_normal(vol):
 
 def test_slices_are_sorted_by_position_not_by_filename(vol, tmp_path):
     write_series(tmp_path / "s", "Axial", n=5, reverse_files=True)
-    volume, _ = vol.load_series(tmp_path / "s", n_slices=5, size=24)
+    volume, *_ = vol.load_series(tmp_path / "s", n_slices=5, size=24)
     forward_dir = tmp_path / "f"
     write_series(forward_dir, "Axial", n=5)
-    forward, _ = vol.load_series(forward_dir, n_slices=5, size=24)
+    forward, *_ = vol.load_series(forward_dir, n_slices=5, size=24)
     np.testing.assert_array_equal(volume, forward)
 
 
 def test_image_flipped_when_row_cosine_points_negative(vol, tmp_path):
     write_series(tmp_path / "pos", "Coronal", bright=True)
     write_series(tmp_path / "neg", "Coronal", bright=True, flip_row=True)
-    positive, _ = vol.load_series(tmp_path / "pos", 4, 24)
-    negative, _ = vol.load_series(tmp_path / "neg", 4, 24)
+    positive, *_ = vol.load_series(tmp_path / "pos", 4, 24)
+    negative, *_ = vol.load_series(tmp_path / "neg", 4, 24)
     assert positive[:, :, :3].mean() > 200            # bright stripe stays on the left
     assert negative[:, :, -3:].mean() > 200           # flipped onto the right
     np.testing.assert_array_equal(positive, negative[:, :, ::-1])
@@ -185,8 +187,56 @@ def test_image_flipped_when_row_cosine_points_negative(vol, tmp_path):
 
 def test_output_is_uint8_of_the_requested_shape(vol, tmp_path):
     write_series(tmp_path / "s", "Sagittal", n=9, size=30)
-    volume, _ = vol.load_series(tmp_path / "s", n_slices=4, size=16)
+    volume, *_ = vol.load_series(tmp_path / "s", n_slices=4, size=16)
     assert volume.dtype == np.uint8 and volume.shape == (4, 16, 16)
+
+
+@pytest.mark.parametrize("x,expected", [(-76.0, "R"), (78.5, "L"), (5.0, "U"), (-19.9, "U"),
+                                        (None, "U"), (float("nan"), "U")])
+def test_side_from_position(vol, x, expected):
+    # DICOM x runs towards the patient's LEFT; right knees sit at negative x.
+    assert vol.side_from_position(x) == expected
+
+
+def test_centre_x_is_the_image_centre_not_its_corner(vol, tmp_path):
+    # An axial image whose rows run along x: the corner is at x = -100, the
+    # image is 24 px of 0.5 mm, so its centre is 11.5 px * 0.5 mm further on.
+    write_series(tmp_path / "s", "Axial", n=3, offset_x=-100.0)
+    _, _, centre_x = vol.load_series(tmp_path / "s", 3, 24)
+    assert centre_x == pytest.approx(-100.0 + 11.5 * 0.5)
+
+
+def _study(root, study, laterality, offset_x):
+    comp = root / "comp"
+    rows = []
+    for p, plane in enumerate(("Sagittal", "Coronal", "Axial")):
+        series = f"{study}.{p}"
+        write_series(comp / "train_series" / study / series, plane, n=3,
+                     laterality=laterality, offset_x=offset_x)
+        rows.append({ID: study, "SeriesInstanceUID": series, "Fluid_Sensitive": 1,
+                     "Anatomical_Plane": plane})
+    return comp, pd.DataFrame(rows)
+
+
+def test_position_decides_when_nothing_is_written(vol, tmp_path):
+    comp, table = _study(tmp_path, "9.1", "", -80.0)
+    _, meta = vol.prepare_study(comp, "train", "9.1", table, 3, 24)
+    assert (meta["laterality"], meta["laterality_source"]) == ("R", "position")
+
+
+def test_written_side_beats_position_and_both_are_kept(vol, tmp_path):
+    # When they disagree the written side wins, and the position verdict is
+    # still recorded so the preprocess report can count disagreements.
+    comp, table = _study(tmp_path, "9.2", "L", -80.0)
+    _, meta = vol.prepare_study(comp, "train", "9.2", table, 3, 24)
+    assert (meta["laterality"], meta["laterality_source"]) == ("L", "Laterality")
+    assert meta["position_side"] == "R"
+
+
+def test_near_the_centre_stays_unknown(vol, tmp_path):
+    comp, table = _study(tmp_path, "9.3", "", -3.0)
+    _, meta = vol.prepare_study(comp, "train", "9.3", table, 3, 24)
+    assert meta["laterality"] == "U"
 
 
 @pytest.mark.parametrize(
@@ -263,7 +313,10 @@ def make_competition(root, n_train=12, n_test=3):
                 for fluid in (0, 1):
                     series = f"{study}.{p}.{fluid}"
                     write_series(comp / f"{split}_series" / study / series, plane, n=5,
-                                 seed=s * 10 + p, laterality="L" if s % 2 else "R")
+                                 seed=s * 10 + p,
+                                 # study 3 has no side tag: its side must come from position
+                                 laterality="" if s == 3 else ("L" if s % 2 else "R"),
+                                 offset_x=-80.0 if s == 3 else 0.0)
                     series_rows[split].append({ID: study, "SeriesInstanceUID": series,
                                                "Fluid_Sensitive": fluid, "Fat_Suppression": fluid,
                                                "Anatomical_Plane": plane})
@@ -318,13 +371,14 @@ def test_three_notebooks_run_end_to_end(tmp_path):
         "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 24 ": "N_SLICES = 4 ",
         "SIZE = 160 ": "SIZE = 32 ", "WORKERS = 4 ": "WORKERS = 2 "}),
         {**env, "KNEE_WORKING": str(pre_out)}, tmp_path)
-    assert "preprocess_images.py  v1" in out.splitlines()[0]
+    assert out.splitlines()[0].startswith("preprocess_images.py  v")
     index = pd.read_csv(pre_out / "cache_index.csv")
     cache = np.load(pre_out / "cache_images.npy", mmap_mode="r")
     assert cache.shape == (12, 3, 4, 32, 32)
     assert index.loc[1, "planes"] == 1                         # sagittal only
     assert set(index["planes"]) == {1, 7}
     assert set(index["laterality"]) == {"L", "R"}
+    assert index.loc[3, "laterality"] == "R" and index.loc[3, "laterality_source"] == "position"
     assert (index["error"].fillna("") == "").all()
 
     # step 3

@@ -42,7 +42,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_image_model.py  v1  (2026-09-22)"
+SCRIPT_VERSION = "train_image_model.py  v2  (2026-09-23)"
 
 EPOCHS = 12
 BATCH = 4                 # studies per step; each is 72 images, so 288 per step
@@ -178,6 +178,10 @@ REPORT_LABELS = pd.read_csv(find_file("labels_from_reports.csv",
                                       "Your Work -> the labels_from_reports notebook"),
                             dtype={ID: str})
 print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px")
+print(f"  made by: {CONFIG.get('script_version', 'unknown version')}")
+if " v1 " in CONFIG.get("script_version", ""):
+    print("  WARNING: this cache was made by preprocess v1, which found the knee's side for")
+    print("  only about half the studies. Re-run preprocess_images.py v2 and re-attach it.")
 if CONFIG["n_studies"] < 4000:
     print("  WARNING: this looks like a TRIAL cache (LIMIT was set). Fine for a test run only.")
 
