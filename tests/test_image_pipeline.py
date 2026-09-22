@@ -367,3 +367,50 @@ def test_submission_matches_training_preprocessing(tmp_path, vol):
     b, meta_b = sub.prepare_study(comp, "train", "1.9.False.0", series, 4, 32)
     np.testing.assert_array_equal(a, b)
     assert meta_a == meta_b and meta_a["planes"] == 7
+
+
+# --- 03_which_knee.py diagnostic ------------------------------------------------------
+WHICH_KNEE = KAGGLE / "03_which_knee.py"
+
+
+@pytest.fixture(scope="module")
+def knee():
+    source = WHICH_KNEE.read_text().split("# RUN\n")[0]
+    namespace: dict = {}
+    exec(compile(source, str(WHICH_KNEE), "exec"), namespace)
+    return SimpleNamespace(**namespace)
+
+
+@pytest.mark.parametrize(
+    "report,expected",
+    [
+        ("MRI of the RIGHT knee. Menisci intact.", "R"),
+        ("Left knee MRI: small effusion.", "L"),
+        ("MRT Kniegelenk links: kein Erguss.", "L"),
+        ("Resonancia de rodilla derecha.", "R"),
+        ("Sağ diz MR incelemesi.", "R"),               # accent folded: sağ -> sag
+        ("Sol diz MR incelemesi.", "L"),
+        ("Right knee compared with the left knee.", "both"),
+        ("Menisci intact. No effusion.", "not stated"),
+        ("", "no report"),
+    ],
+)
+def test_report_side(knee, report, expected):
+    assert knee.report_side(report) == expected
+
+
+def test_sagittal_abbreviation_is_not_a_side(knee):
+    ds = pydicom.Dataset()
+    ds.SeriesDescription = "SAG PD FS"
+    ds.StudyDescription = "MR KNEE"
+    assert knee.header_hits(ds) == {}
+
+
+@pytest.mark.slow
+def test_which_knee_runs_on_a_competition_mount(tmp_path):
+    inputs = tmp_path / "input"
+    make_competition(inputs, n_train=4, n_test=2)
+    result = subprocess.run([sys.executable, str(WHICH_KNEE)], capture_output=True, text=True,
+                            env={**os.environ, "KNEE_INPUT_ROOT": str(inputs)}, timeout=300)
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert "PUBLIC TEST STUDIES" in result.stdout
