@@ -21,8 +21,10 @@
 #
 # Measured progress so far, on the same twelve findings each time:
 #
-#     first version   macro F1 0.476     TP 108   FP 45   FN 132
-#     after fixes     macro F1 0.577     TP 127   FP 55   FN 113
+#     round 3   first version              macro F1 0.476   TP 108  FP 45  FN 132
+#     round 4   OA rebuilt, "not"          macro F1 0.577   TP 127  FP 55  FN 113
+#     round 6   headings, morphology       macro F1 0.606   TP 132  FP 58  FN 108
+#     round 7   Greek, context suppression macro F1 0.644   TP 143  FP 57  FN  97
 #
 # -----------------------------------------------------------------------------
 # HOW TO READ THE SCORE
@@ -505,7 +507,9 @@ VOCAB = {
                    "gelenkerguss", "erguss", "kniegelenkserguss",
                    "gewrichtsvocht", "hydrops", "gewrichtseffusie",
                    "epanchement articulaire", "epanchement", "versamento articolare",
-                   "\u03c3\u03c5\u03bb\u03bb\u03bf\u03b3\u03b7 \u03c5\u03b3\u03c1\u03bf\u03c5", "\u03b1\u03c1\u03b8\u03c1\u03b9\u03ba\u03bf \u03c5\u03b3\u03c1\u03bf", "\u03c5\u03b4\u03c1\u03b1\u03c1\u03b8\u03c1\u03c9\u03c3\u03b7"],
+                   "\u03c3\u03c5\u03bb\u03bb\u03bf\u03b3\u03b7 \u03c5\u03b3\u03c1\u03bf\u03c5", "\u03b1\u03c1\u03b8\u03c1\u03b9\u03ba\u03bf \u03c5\u03b3\u03c1\u03bf", "\u03c5\u03b4\u03c1\u03b1\u03c1\u03b8\u03c1\u03c9\u03c3\u03b7",
+                   # "diz eklemi icerisinde yaygin sivi artisi"
+                   "sivi artisi", "yaygin sivi", "eklem ici sivi"],
     },
     "Synovitis": {
         "direct": ["synovitis", "synovial thickening", "synovial proliferation",
@@ -524,7 +528,9 @@ VOCAB = {
                    "synovial plica", "plica sinovial", "medial plica",
                    "capsular thickening", "joint capsule thickening",
                    "engrosamiento capsular", "synovial reaction",
-                   "hoffa-kastert", "kapselverdickung"],
+                   "hoffa-kastert", "kapselverdickung",
+                   # "infrapatellar yag yastikciginda odematoz gorunum"
+                   "infrapatellar yag yastikcigi", "yag yastikcigi", "hoffa yag"],
     },
     "Baker's": {
         "direct": ["baker cyst", "bakers cyst", "baker's cyst", "popliteal cyst",
@@ -592,13 +598,70 @@ SUPPRESSED_BY = {
     ),
 }
 
+# =============================================================================
+# HYPOTHESES ABOUT HOW THE LABELS WERE MADE
+#
+# Each is a claim about RSNA's labelling convention, suggested by a handful of
+# examples. A handful is not enough to change 4,407 labels on, so each one is
+# OFF by default and gets TESTED against all 58 labelled studies at the end of
+# the run. Only the ones the data supports get switched on next round.
+#
+#   synovitis_from_effusion    radiologists describe the fluid, not the
+#                              inflammation: every readable Synovitis miss
+#                              mentions an effusion and none says "synovitis"
+#
+#   mild_contusion_suppressed  "discreto edema oseo", "tiny bone bruise",
+#                              "ήπιο οστεομυελικό οίδημα": trace oedema was in
+#                              3 of 5 Contusion false positives
+#
+#   trace_effusion_suppressed  a small "physiologic" amount of joint fluid is
+#                              normal. Raised rounds ago and never tested.
+# =============================================================================
+FLAGS = {
+    "synovitis_from_effusion": False,
+    "mild_contusion_suppressed": False,
+    "trace_effusion_suppressed": False,
+}
+
+MILD = _boundary_re([
+    "tiny", "small", "mild", "minimal", "minor", "trace", "subtle", "slight",
+    "physiologic", "physiological", "discrete",
+    "discreto", "discreta", "leve", "minimo", "minima", "pequeno", "pequena",
+    "fisiologico", "fisiologica",
+    "hafif", "minimal", "az miktarda", "fizyolojik",
+    "gering", "geringer", "geringes", "diskret", "diskreter", "minimaler",
+    "gering", "physiologisch", "physiologischer",
+    "gering", "klein", "kleine", "beperkt", "fysiologisch",
+    "\u03b7\u03c0\u03b9\u03bf", "\u03b7\u03c0\u03b9\u03b1", "\u03bc\u03bf\u03bb\u03b9\u03c3", "\u03bc\u03b9\u03ba\u03c1\u03bf", "\u03bc\u03b9\u03ba\u03c1\u03b7",
+])
+QUALIFIER_FLAG = {
+    "Contusion": "mild_contusion_suppressed",
+    "Effusion": "trace_effusion_suppressed",
+}
+QUALIFIER_REACH = 40  # characters before the match in which a size word counts
+
+
+def _qualified_as_mild(sentence, start):
+    return bool(MILD.search(sentence, max(0, start - QUALIFIER_REACH), start))
+
+
 COMPILED = {}
 for _finding, _kinds in VOCAB.items():
     COMPILED[_finding] = {}
     for _kind, _terms in _kinds.items():
-        # Anatomy tolerates suffixes; damage words stay strict.
+        # Anatomy AND direct terms tolerate suffixes; damage words stay strict.
+        #
+        # Direct terms were strict until round 7, when the Turkish
+        # "yag yastikciginda" (in the fat pad) failed to match "yag yastikcigi"
+        # (fat pad). It was the THIRD time Turkish morphology broke a pattern -
+        # after the condyle suffix and the German adjective - each time in a
+        # different kind of term. The fix belongs in one place, applied to every
+        # kind of term that names a thing, rather than patched phrase by phrase.
+        #
+        # Damage words stay strict on purpose: "tear" must not become "tearing".
         COMPILED[_finding][_kind] = (
-            _suffix_tolerant_re(_terms) if _kind == "anatomy" else _boundary_re(_terms)
+            _suffix_tolerant_re(_terms) if _kind in ("anatomy", "direct")
+            else _boundary_re(_terms)
         )
     if "anatomy" in _kinds:
         COMPILED[_finding]["compound"] = _compound_re(_kinds["anatomy"])
@@ -713,7 +776,8 @@ def extract(report):
     out = {}
     for finding in LABELS:
         patterns = COMPILED[finding]
-        positive = negative = mentioned = hedged = False
+        positive = negative = mentioned = hedged = suppressed = False
+        qualifier_on = FLAGS.get(QUALIFIER_FLAG.get(finding, ""), False)
 
         for sentence in parts:
             normal_here = asserts_normal(sentence)
@@ -728,6 +792,10 @@ def extract(report):
                     mentioned = True
                     if suppressed_here:
                         # Belongs to a co-reported finding, not this one.
+                        suppressed = True
+                        continue
+                    if qualifier_on and _qualified_as_mild(sentence, match.start()):
+                        suppressed = True
                         continue
                     if is_negated(sentence, match.start(), match.end()):
                         negative = True
@@ -762,10 +830,20 @@ def extract(report):
             out[finding] = (1, "hedged" if hedged else "asserted")
         elif negative:
             out[finding] = (0, "denied")
+        elif suppressed:
+            # Kept apart from mentioned_only on purpose. mentioned_only means
+            # "vocabulary gap"; a suppressed match is the opposite - the words
+            # were found and deliberately set aside. Mixing them made last
+            # round's gap count report 500 Contusion "gaps" that were not.
+            out[finding] = (0, "suppressed")
         elif mentioned:
             out[finding] = (0, "mentioned_only")
         else:
             out[finding] = (0, "absent")
+
+    if (FLAGS["synovitis_from_effusion"]
+            and out["Effusion"][0] == 1 and out["Synovitis"][0] != 1):
+        out["Synovitis"] = (1, "implied_by_effusion")
     return out
 
 
@@ -902,17 +980,139 @@ def show_false_positives(finding, limit=5):
     print()
 
 
-# Synovitis is the biggest single miss and has never been touched: found in
-# ~10% of studies where the truth says 47%. Contusion has the worst precision.
-# Both get read rather than guessed at.
-show_misses("Synovitis")
-show_false_positives("Contusion")
+# =============================================================================
+# TEST THE HYPOTHESES - against all 58, not against the handful that suggested them
+#
+# A hypothesis drawn from six examples, then checked against the same six, will
+# always look right. So each one is checked against every labelled study, and
+# the verdict is printed with the raw counts beside it.
+#
+# One caution that applies to everything in this file: the 58 labelled studies
+# are BOTH what we tune against AND what we measure with. After seven rounds of
+# tuning, the score above is optimistic. That is acceptable here because the 58
+# are the only statement of how RSNA defined each finding - but it means a rule
+# should be adopted only when it has a clinical reason, not merely a higher
+# number. A rule that fits three examples and has no mechanism is noise.
+# =============================================================================
+
+labelled = train[train[LABELS].notna().any(axis=1)].reset_index(drop=True)
+
+
+def evaluate(finding):
+    """TP/FP/FN/F1 for one finding on the labelled studies, current FLAGS."""
+    tp = fp = fn = 0
+    for _, row in labelled.iterrows():
+        truth = row[finding]
+        predicted = extract(row["Report"])[finding][0]
+        if pd.isna(truth) or predicted is None:
+            continue
+        tp += int(truth == 1 and predicted == 1)
+        fp += int(truth == 0 and predicted == 1)
+        fn += int(truth == 1 and predicted == 0)
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {"tp": tp, "fp": fp, "fn": fn, "f1": f1}
+
+
+# --- the direct evidence for synovitis_from_effusion ------------------------
+# If Synovitis really rides on Effusion in RSNA's labels, it shows up here in
+# the ground truth itself, before any extractor is involved.
+eff = labelled["Effusion"]
+syn = labelled["Synovitis"]
+both = int(((eff == 1) & (syn == 1)).sum())
+eff_only = int(((eff == 1) & (syn == 0)).sum())
+syn_only = int(((eff == 0) & (syn == 1)).sum())
+neither = int(((eff == 0) & (syn == 0)).sum())
+
+print("=" * 82)
+print("  GROUND TRUTH: how often do Effusion and Synovitis appear together?")
+print("=" * 82)
+print(f"                     Synovitis=1   Synovitis=0")
+print(f"    Effusion=1      {both:>10}   {eff_only:>11}")
+print(f"    Effusion=0      {syn_only:>10}   {neither:>11}")
+if both + eff_only:
+    print(f"\n    P(Synovitis | Effusion)    = {both / (both + eff_only):.2f}")
+if syn_only + neither:
+    print(f"    P(Synovitis | no Effusion) = {syn_only / (syn_only + neither):.2f}")
+print("    A large gap between those two means one label is strongly tied to the other.")
+print()
+
+# --- which labels travel together, in general -------------------------------
+pairs = []
+for i, a in enumerate(LABELS):
+    for b in LABELS[i + 1:]:
+        x = labelled[a].to_numpy(dtype=float)
+        y = labelled[b].to_numpy(dtype=float)
+        mask = ~(np.isnan(x) | np.isnan(y))
+        if mask.sum() > 5 and x[mask].std() > 0 and y[mask].std() > 0:
+            pairs.append((np.corrcoef(x[mask], y[mask])[0, 1], a, b))
+print("  Labels that travel together most in the ground truth (correlation):")
+for r, a, b in sorted(pairs, reverse=True)[:6]:
+    print(f"    {r:+.2f}   {a} & {b}")
+print()
+
+# --- the A/B test ------------------------------------------------------------
+HYPOTHESES = [
+    ("synovitis_from_effusion", "Synovitis"),
+    ("mild_contusion_suppressed", "Contusion"),
+    ("trace_effusion_suppressed", "Effusion"),
+]
+
+print("=" * 82)
+print("  HYPOTHESIS TESTS  (each switched on alone, scored on all 58)")
+print("=" * 82)
+print(f"  {'hypothesis':28} {'finding':10} {'TP':>7} {'FP':>7} {'FN':>7} {'F1':>13}  verdict")
+for flag, finding in HYPOTHESES:
+    base = evaluate(finding)
+    FLAGS[flag] = True
+    test = evaluate(finding)
+    FLAGS[flag] = False
+
+    # The verdict is driven by NET STUDIES CORRECTED: true positives gained
+    # plus false positives removed. It was driven by F1 at first, and that was
+    # wrong - F1 is 0 whenever TP is 0, so a hypothesis that removed fourteen
+    # false positives and touched no true ones scored 0.00 -> 0.00 and was
+    # called "inconclusive". A test that cannot see an obvious improvement is
+    # not a test. F1 stays as a guard against a gain that costs more than it
+    # buys.
+    net = (test["tp"] - base["tp"]) - (test["fp"] - base["fp"])
+    delta = test["f1"] - base["f1"]
+    if net >= 2 and delta > -0.01:
+        verdict = f"SUPPORTED   (+{net} studies)"
+    elif net <= -2 or delta <= -0.03:
+        verdict = f"CONTRADICTED ({net:+d} studies)"
+    else:
+        verdict = f"inconclusive ({net:+d})"
+    print(f"  {flag:28} {finding:10} "
+          f"{base['tp']:>3}->{test['tp']:<3} {base['fp']:>3}->{test['fp']:<3} "
+          f"{base['fn']:>3}->{test['fn']:<3} {base['f1']:>5.2f} -> {test['f1']:.2f}  {verdict}")
+print("""
+  SUPPORTED     at least two more studies come out right, and F1 does not fall
+  CONTRADICTED  at least two more studies come out WRONG - not what I guessed
+  inconclusive  a difference of one study either way is noise at n=58
+
+  Nothing here changes the saved labels. Paste this table back and we switch
+  on only what is supported AND makes clinical sense.
+""")
+
+
+# =============================================================================
+# READ NEXT
+#
+# Effusion has 12 false positives and they have never once been read. The
+# trace-effusion hypothesis above is a guess about them; this is the evidence.
+# Medial Meniscus has 11 misses, also never read - it is the most common knee
+# finding there is, so every miss there costs a lot of training signal.
+# =============================================================================
+
+show_false_positives("Effusion")
+show_misses("Medial Meniscus")
 
 print("=" * 82)
 print("""
 Labels saved to /kaggle/working/labels_from_reports.csv
 
-Paste back the agreement table, the Synovitis misses and the Contusion false
-positives. The report text is what matters - it is the difference between
-adding the right words and adding plausible-sounding ones.
+Paste back: the agreement table, the GROUND TRUTH box, the HYPOTHESIS TESTS
+table, and the two evidence sections.
 """)

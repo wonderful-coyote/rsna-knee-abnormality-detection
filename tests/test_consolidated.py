@@ -319,3 +319,113 @@ def test_negated_chondrosis_does_not(extract):
 def test_insufficiency_fracture(extract):
     assert label(extract, "Findings: Insufficient fracture of medial femoral condyl.",
                  "Fracture") == 1
+
+
+# =============================================================================
+# Round seven: labelling-convention hypotheses, tested rather than assumed
+# =============================================================================
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def flag(ns, name):
+    """Switch one hypothesis on for the duration of a test, always restore."""
+    ns["FLAGS"][name] = True
+    try:
+        yield
+    finally:
+        ns["FLAGS"][name] = False
+
+
+def test_every_hypothesis_is_off_by_default(ns):
+    """A guess drawn from six examples must not silently change 4,407 labels.
+
+    Each one is tested against all 58 first and switched on only when the data
+    supports it.
+    """
+    assert not any(ns["FLAGS"].values())
+
+
+def test_synovitis_from_effusion(ns, extract):
+    report = "Findings: Large joint effusion."
+    assert extract(report)["Synovitis"][0] == 0
+    with flag(ns, "synovitis_from_effusion"):
+        value, basis = extract(report)["Synovitis"]
+        assert value == 1
+        assert basis == "implied_by_effusion"
+
+
+def test_synovitis_implication_needs_an_effusion(ns, extract):
+    with flag(ns, "synovitis_from_effusion"):
+        assert extract("Findings: No joint effusion.")["Synovitis"][0] == 0
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "Findings: Tiny bone bruise of the lateral tibial plateau.",
+        "Findings: discreto edema oseo del platillo tibial lateral.",
+        "ΕΥΡΗΜΑΤΑ - ήπιο οστεοµυελικό οίδηµα στον έξω κόνδυλο.",
+    ],
+)
+def test_mild_contusion_suppression(ns, extract, report):
+    """Trace oedema was in three of five Contusion false positives."""
+    assert extract(report)["Contusion"][0] == 1
+    with flag(ns, "mild_contusion_suppressed"):
+        assert extract(report)["Contusion"] == (0, "suppressed")
+
+
+def test_unqualified_contusion_survives_mild_suppression(ns, extract):
+    with flag(ns, "mild_contusion_suppressed"):
+        report = "Findings: Extensive bone contusion of the lateral femoral condyle."
+        assert extract(report)["Contusion"][0] == 1
+
+
+def test_trace_effusion_suppression(ns, extract):
+    with flag(ns, "trace_effusion_suppressed"):
+        assert extract("Findings: Small physiologic joint effusion.")["Effusion"][0] == 0
+        assert extract("Findings: Large joint effusion.")["Effusion"][0] == 1
+
+
+def test_size_word_far_from_the_finding_does_not_count(ns, extract):
+    """The qualifier must sit just before the match, not anywhere in the sentence."""
+    report = ("Findings: A small ganglion is noted posterior to the ACL and separately "
+              "there is a large joint effusion.")
+    with flag(ns, "trace_effusion_suppressed"):
+        assert extract(report)["Effusion"][0] == 1
+
+
+def test_suppressed_is_not_reported_as_a_vocabulary_gap(extract):
+    """mentioned_only means the words were NOT found. A suppressed match means
+    they were found and set aside. Merging the two produced 500 phantom
+    Contusion 'gaps' in the round-7 report."""
+    report = "Findings: Insufficient fracture of medial femoral condyl with adjacent bone marrow oedema."
+    assert extract(report)["Contusion"] == (0, "suppressed")
+
+
+def test_turkish_hoffa_and_fluid(extract):
+    report = ("Bulgular: Infrapatellar yag yastikciginda odematoz gorunum izlenmistir. "
+              "Diz eklemi icerisinde yaygin sivi artisi izlenmistir.")
+    assert extract(report)["Synovitis"][0] == 1
+    assert extract(report)["Effusion"][0] == 1
+
+
+def test_verdict_sees_false_positives_removed_when_tp_is_zero():
+    """The harness first judged by F1, which is 0 whenever TP is 0.
+
+    A hypothesis that removed fourteen false positives and changed no true
+    positives scored 0.00 -> 0.00 and was called 'inconclusive'. Judging by
+    net studies corrected fixes that. This reproduces the verdict arithmetic
+    from the script so the rule cannot drift back.
+    """
+    source = SCRIPT.read_text()
+    block = source[source.index("    net = (test[\"tp\"]"):source.index("    print(f\"  {flag:28}")]
+    for base, test, expected in [
+        ({"tp": 0, "fp": 14, "f1": 0.0}, {"tp": 0, "fp": 0, "f1": 0.0}, "SUPPORTED"),
+        ({"tp": 26, "fp": 0, "f1": 1.0}, {"tp": 17, "fp": 0, "f1": 0.79}, "CONTRADICTED"),
+        ({"tp": 10, "fp": 5, "f1": 0.6}, {"tp": 11, "fp": 5, "f1": 0.62}, "inconclusive"),
+    ]:
+        scope = {"base": base, "test": test}
+        exec(block.replace("    ", "", 1).replace("\n    ", "\n"), scope)
+        assert scope["verdict"].startswith(expected), (base, test, scope["verdict"])
