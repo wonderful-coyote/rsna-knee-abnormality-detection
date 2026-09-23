@@ -24,7 +24,9 @@
 #         turn every image the same way round (scanners disagree)
 #         rescale brightness to 0-255 (MRI has no absolute brightness scale)
 #
-# Result: one array of 4,407 x 3 x 24 x 160 x 160 bytes, about 1 GB.
+# Result: one array of 4,407 x 3 x 24 x 160 x 160 bytes, about 8 GB (1.8 MB
+# per study). Kaggle keeps up to 20 GB of notebook output, which is the ceiling
+# on how far slices and pixels can be raised later.
 #
 # Why these sizes: 24 slices and 160 px are a deliberate first choice, small
 # enough to train quickly. A tear can be thin, so a later version may need
@@ -35,7 +37,7 @@
 # PIPELINE - four notebooks, run in this order:
 #
 #   1  labels_from_reports.py   CPU  Internet OFF   reports        -> labels CSV
-#   2  preprocess_images.py     CPU  Internet OFF   569 GB DICOMs  -> ~1 GB image cache 
+#   2  preprocess_images.py     CPU  Internet OFF   569 GB DICOMs  -> ~8 GB image cache 
 #   3  train_image_model.py     GPU  Internet ON    labels + cache -> model checkpoint
 #   4  make_submission.py       GPU  Internet OFF   model + test   -> submission.csv
 #
