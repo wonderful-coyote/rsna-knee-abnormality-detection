@@ -1252,6 +1252,19 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p>The cause was how the scripts <strong>looked for their input files</strong>: <code>sorted(root.rglob(name))</code>. <code>rglob</code> walks every folder under the inputs, and <code>sorted</code> makes it finish the whole walk before returning the first hit. The inputs include about 29,000 DICOM folders. On a laptop that walk takes 0.2 seconds (measured on 150,000 files). On Kaggle the inputs are <strong>network storage</strong>, where listing one folder is a round trip, so three walks at roughly 10 ms a folder is about 14 minutes. That per-folder cost was an estimate that fitted the timing, so version 3 was made to print how long its search takes.</p>
 <p><strong>Measured on the next run (v3):</strong> <code>inputs found in 1.4 s</code>, and the whole run took <strong>0.1 minutes</strong> instead of 14.1. The predictions were identical to v2 to the last digit, which confirms the fix changed only the speed.</p>
 <div class="caveat"><b>Internet must be off, and Kaggle checks</b>The first attempt to submit was refused because the notebook had been saved with Internet on; the training notebook needs it on, so the setting is easy to carry over. With Internet off, a notebook can only use what is attached to it, so the result must come from the model, not from anything fetched during the hidden run. Ours needs nothing online: the weights come from the training notebook's saved output and the network is built with <code>pretrained=False</code>. Saved again with Internet off, it produced the same output, with inputs found in 0.8 s.</div>
+<h3>The first leaderboard score</h3>
+<p>Submitted with the description <em>"Baseline v1: ResNet18 + gated attention over 3 planes x 24 slices (160px), left knees mirrored. Trained on report-derived labels (reader v8, F1 0.650), 12 epochs, best epoch 4. REAL AUC 0.749 on 58 held-out. Scripts: preprocess v2, train v2, submit v3."</em> Descriptions carry what changed, our own score and the script versions, so any submission can be traced and rebuilt.</p>
+<div class="tbl"><table>
+<tr><th>Measurement</th><th class="r">Macro AUC</th></tr>
+<tr><td>Our REAL AUC, 58 held-out studies</td><td class="r">0.749</td></tr>
+<tr><td class="hl">Public leaderboard, about 30% of the hidden test</td><td class="r hl">0.754</td></tr>
+<tr><td>Leading teams on the same day (64 to 206 submissions each)</td><td class="r">0.956 to 0.959</td></tr>
+</table></div>
+<ul>
+<li><strong>Our yardstick works.</strong> Two independent measurements agree to within 0.005, closer than either one's noise, so some luck is involved; but the REAL AUC can be trusted to judge changes without spending a daily submission on each. The public board uses only about 30% of the test; the final ranking uses the other 70%.</li>
+<li><strong>We are far from the top.</strong> A gap of about 0.2 AUC is not closed by fewer epochs or averaging a few models, which add a few hundredths. The approach has a limit somewhere much more basic.</li>
+</ul>
+<div class="caveat"><b>Where the gap most likely is</b>An inference from our own numbers, not knowledge of what the leaders did: the <strong>labels</strong>. Our reader agrees with the expert labels at F1 0.650, and the image model can only be as good as what it learns from. The findings with the weakest labels (Synovitis, Medial Meniscus) are also the model's weakest. Leading teams very probably read the reports far more accurately, and possibly add higher-resolution images and bigger models.</div>
 <div class="why"><b>The fix, v3</b>Search the shallowest folders first, stop at the first hit, and never enter <code>train_series/</code> or <code>test_series/</code>. Tests plant a file only inside a DICOM folder and check the search cannot find it. Nothing needs re-running: the same files are found, so every output is the same. It matters for the hidden test run and for the efficiency track, which rewards runtime.</div>
 </section>
 
@@ -1329,31 +1342,30 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Labels from reports (v8)</td><td>saved on Kaggle</td><td>macro F1 0.650 on the 58</td></tr>
 <tr><td>Preprocessing (v2)</td><td>saved on Kaggle</td><td>4,407 studies, 0 errors, side known for 98.3%</td></tr>
 <tr><td>Training (v2)</td><td>done</td><td>best epoch 4: derived AUC 0.800, <strong>REAL AUC 0.749</strong></td></tr>
-<tr><td>Submission (v3)</td><td>ran on the public 3 studies</td><td>correct output in 0.1 min (v2 took 14.1); leaderboard score pending</td></tr>
+<tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 </table></div>
-<p>The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline landed at 0.749. It proves the pipeline works end to end and sets the number every later change must beat. The run also showed overfitting after epoch 4.</p>
+<p>The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline works end to end and our own measurement predicts the leaderboard. The distance to the top, about 0.2, is the problem the next weeks have to solve.</p>
 </section>
 
 <section class="ch col" id="c19">
 <h2 class="ch-title"><span class="n">19</span>What to try next, roughly in order of value</h2>
-<p>Judge each change by the REAL AUC and the leaderboard, one change at a time, so we know what caused what.</p>
+<p><strong>Re-ranked after the first leaderboard score.</strong> Each change is judged by the REAL AUC first, since it tracks the leaderboard, then confirmed by a submission. One change at a time.</p>
 <ol class="steps">
-<li><strong>Submit the baseline</strong> and compare the leaderboard score with the REAL AUC of 0.749. If close, the 58 are a trustworthy guide.</li>
-<li><strong>Stop overfitting cheaply.</strong> Derived AUC peaked at epoch 4 of 12, so about 6 epochs do the same job in half the GPU time, and stronger augmentation or more dropout may let the peak go higher. One change at a time.</li>
-<li><strong>Average several models (an ensemble).</strong> A 6-epoch model costs about 20 minutes, so 3 to 5 models with different random seeds, averaged, is affordable and one of the most reliable gains.</li>
-<li><strong>Better labels where the model is weakest:</strong> the meniscal-degeneration hypothesis, then the largest <code>mentioned_only</code> gaps (PF OA, Medial Meniscus).</li>
+<li><strong>Read what the community has published.</strong> Public Kaggle notebooks and the discussion forum are allowed reading; teams at 0.95+ often describe their approach in outline. An hour of reading costs no GPU and may reveal the biggest idea we are missing.</li>
+<li><strong>Much better labels: a language model reading the reports.</strong> Run an openly available model <strong>inside a Kaggle notebook</strong> on its GPU, so no report leaves Kaggle: rule 2.4.b forbids transmitting the data outside the competition, which makes an outside paid service a risk not worth taking. Measure it against the 58 as the rule reader was measured; the goal is well above F1 0.650. Keep the rule reader as a cross-check.</li>
+<li><strong>Retrain on the better labels,</strong> with the overfitting fix: about 6 epochs instead of 12.</li>
 <li><strong>More image detail:</strong> more slices, larger images (224 px), which may help Medial Meniscus most; within the 20 GB cap and GPU time.</li>
-<li><strong>Plane-aware reading:</strong> check what the attention attends to; findings have preferred planes.</li>
-<li><strong>Bigger or better backbones.</strong></li>
+<li><strong>Bigger or better backbones,</strong> then <strong>ensembles</strong>: reliable late gains of a few hundredths each.</li>
+<li><strong>Plane-aware reading:</strong> check what the attention attends to.</li>
 <li><strong>Soft targets estimated from data</strong> rather than by judgement.</li>
-<li><strong>The language-model label reader</strong> as a second opinion, with rule compliance documented.</li>
-<li><strong>Efficiency track:</strong> time the submission notebook; our light model may compete there. The first run showed how much plumbing matters: 14 of its 14 minutes went on looking for files.</li>
+<li><strong>Efficiency track:</strong> the submission now runs in 0.1 minutes on the public studies; the plumbing matters.</li>
 </ol>
 </section>
 
 <section class="ch col" id="c20">
 <h2 class="ch-title"><span class="n">20</span>Risks and honest limits</h2>
 <ul>
+<li><strong>We are about 0.2 AUC behind the leaders</strong> (0.754 against 0.959 on the public board). With four weeks left, only large changes are worth our limited GPU time.</li>
 <li><strong>Label noise is the ceiling.</strong> The model learns from labels right about 65% of the time by F1. It averages away random errors, not systematic ones.</li>
 <li><strong>The 58 are a small, noisy yardstick.</strong> A few hundredths on one finding is usually not real.</li>
 <li><strong>The 58 have been looked at a lot.</strong> Reader scores on them are optimistic. For the image model they have stayed out of every decision, and that must stay true.</li>

@@ -1487,6 +1487,34 @@ saved output and the network is built with `pretrained=False`. Saved again with
 Internet off (the owner's Version 3), it produced the same output, with inputs
 found in 0.8 s.
 
+### 15.4 The first leaderboard score
+
+Submitted as *"Baseline v1: ResNet18 + gated attention over 3 planes x 24 slices
+(160px), left knees mirrored. Trained on report-derived labels (reader v8, F1
+0.650), 12 epochs, best epoch 4. REAL AUC 0.749 on 58 held-out. Scripts:
+preprocess v2, train v2, submit v3."* Descriptions carry what changed, our own
+score and the script versions, so any submission can be traced and rebuilt.
+
+**Public leaderboard: 0.754.** Our own measurement on the 58 was 0.749.
+
+- **Our yardstick works.** Two independent measurements, 58 studies we held out
+  and about 30% of the hidden test, agree to within 0.005. That is closer than
+  either one's noise, so some luck is involved, but it means the REAL AUC can be
+  trusted to judge changes without spending one of the five daily submissions on
+  each. (The public board uses only about 30% of the test; the final ranking uses
+  the other 70%, so the public score is itself an estimate.)
+- **We are far from the top.** On the same day the leading teams scored 0.956 to
+  0.959, after 64 to 206 submissions each. A gap of about 0.2 AUC is not closed by
+  fewer epochs or averaging a few models, which typically add a few hundredths.
+  It says the approach has a limit somewhere much more basic.
+
+**Where the gap most likely is** (an inference from our own numbers, not
+knowledge of what the leaders did): the **labels**. Our report reader agrees with
+the expert labels at F1 0.650, and the image model can only be as good as what it
+learns from. Findings with the weakest labels (Synovitis, Medial Meniscus) are
+also the model's weakest. Leading teams very probably read the reports far more
+accurately, and possibly use higher-resolution images and bigger models on top.
+
 **The fix (v3 of preprocess, train and submission):** search the shallowest
 folders first, stop at the first hit, and never enter `train_series/` or
 `test_series/`. Tests plant a file only inside a DICOM folder and check the
@@ -1592,45 +1620,49 @@ you will meet again.
 | Labels from reports (v8) | saved on Kaggle | macro F1 **0.650** on the 58 |
 | Preprocessing (v2) | saved on Kaggle | 4,407 studies, 0 errors, side known for 98.3% |
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
-| Submission (v3) | ran on the public 3 studies | correct output in 0.1 min (v2 took 14.1; Section 15.3); leaderboard score pending |
+| Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
-landed at 0.749. It proves the pipeline works end to end and sets the number
-every later change must beat. The run also showed overfitting after epoch 4
-(Section 14.9).
+landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
+works end to end and our own measurement predicts the leaderboard. The distance
+to the top, about 0.2, is the problem the next weeks have to solve.
 
 ## Chapter 19. What to try next, roughly in order of value
 
-Each change must be judged by the **REAL AUC** (and the leaderboard), one change
-at a time, so we know what caused what.
+**Re-ranked after the first leaderboard score (Section 15.4).** Each change is
+judged by the REAL AUC first, since it tracks the leaderboard, then confirmed by a
+submission. One change at a time, so we know what caused what.
 
-1. **Submit the baseline** and compare the leaderboard score with the REAL AUC of
-   0.749. If they are close, the 58 are a trustworthy guide.
-2. **Stop overfitting cheaply.** Derived AUC peaked at epoch 4 of 12, so about 6
-   epochs do the same job in half the GPU time, and stronger augmentation or more
-   dropout may let the peak go higher. Cheap to test, one change at a time.
-3. **Average several models (an ensemble).** A 6-epoch model costs about 20
-   minutes, so training 3 to 5 with different random seeds and averaging their
-   predictions is affordable and one of the most reliable gains in practice.
-4. **Better labels where the model is weakest:** the meniscal-degeneration
-   hypothesis, then the largest `mentioned_only` gaps (PF OA, Medial Meniscus).
-   Better targets raise the ceiling for everything downstream.
-5. **More image detail:** more slices (or all of them) and larger images (224
-   pixels), which may help Medial Meniscus most. This is limited by the 20 GB
-   output cap and by GPU time.
-6. **Plane-aware reading:** findings have preferred planes (ACL on sagittal, MCL
-   on coronal, Baker's on axial). The attention can learn this itself; checking
-   what it attends to is a useful diagnostic.
-7. **Bigger or better backbones.**
-8. **Soft targets estimated from data** rather than set by judgement.
-9. **The language-model label reader,** as a second opinion on the reports, with
-   rule compliance documented (rules 2.6 and 2.8).
-10. **Efficiency track:** time the submission notebook; our light model may
-   compete there. The first run showed how much the plumbing matters: 14 of its
-   14 minutes were spent looking for files (Section 15.3).
+1. **Read what the community has published.** Public Kaggle notebooks and the
+   competition's discussion forum are allowed reading (rule 3.6 permits public
+   sharing there). Teams at 0.95+ often describe their approach in outline. An
+   hour of reading costs no GPU and may reveal the single biggest idea we are
+   missing.
+2. **Much better labels: a language model reading the reports.** Labels are the
+   most likely ceiling. Run an openly available language model **inside a Kaggle
+   notebook** on its GPU, so no report leaves Kaggle. That matters: rule 2.4.b
+   forbids transmitting the data to anyone outside the competition, which makes
+   sending reports to an outside paid service a risk we should not take. Measure
+   it against the 58 exactly as the rule reader was measured (F1 per finding); the
+   goal is well above 0.650. Keep the rule reader as a cross-check: where the two
+   disagree is where to look.
+3. **Retrain on the better labels,** with the overfitting fix: about 6 epochs
+   instead of 12 (derived AUC peaked at epoch 4).
+4. **More image detail:** more slices and larger images (224 pixels), which may
+   help Medial Meniscus most. Limited by the 20 GB output cap and GPU time.
+5. **Bigger or better backbones,** then **ensembles** of several models: reliable
+   late-stage gains of a few hundredths each.
+6. **Plane-aware reading:** check what the attention attends to; findings have
+   preferred planes.
+7. **Soft targets estimated from data** rather than set by judgement.
+8. **Efficiency track:** our submission now runs in 0.1 minutes on the public
+   studies; the plumbing matters (Section 15.3).
 
 ## Chapter 20. Risks and honest limits
 
+- **We are about 0.2 AUC behind the leaders** (0.754 against 0.959 on the public
+  board, Section 15.4). With four weeks to the deadline, only large changes are
+  worth our limited GPU time.
 - **Label noise is the ceiling.** The model learns from labels that are right
   about 65% of the time by F1. It can average away random errors, not systematic
   ones.
