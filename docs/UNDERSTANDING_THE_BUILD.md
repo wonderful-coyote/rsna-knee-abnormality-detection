@@ -1,0 +1,1720 @@
+# Understanding the Build
+
+### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
+
+Written 24 September 2026, after the first training run started. Every number in
+this document was measured on the real competition data unless it is explicitly
+marked as an estimate or a design choice.
+
+---
+
+## How to read this
+
+This document is written for someone who is new to both AI and radiology and who
+wants to understand the project well enough to **defend** it, not just describe
+it. It is long on purpose. It is organised so you can read it front to back once,
+then come back to individual chapters.
+
+| Part | What it covers | Read it when |
+|---|---|---|
+| **I. The problem** | The competition, its rules, and what the data actually looks like | First |
+| **II. The medicine** | Knee anatomy, how MRI works, the twelve findings, radiology reports | Before touching the model |
+| **III. The AI** | The machine-learning ideas everything else rests on | Before reading the pipeline |
+| **IV. What we built** | Every stage of the pipeline, decision by decision | The core of the document |
+| **V. Engineering discipline** | How we test, and every mistake we made with its lesson | When you want to know why the code looks the way it does |
+| **VI. Where we are** | Current results, the roadmap, the risks | Before planning the next step |
+| **VII. Owning it** | Your thought process refined, questions you should be able to answer, glossary | Before you explain this to anyone |
+
+A convention used throughout: **Why** paragraphs explain a decision. Where there
+was a real alternative, it is named, together with the reason it lost.
+
+### The project in one paragraph
+
+> We are predicting twelve knee abnormalities from MRI scans. Only 58 of the
+> 4,407 training scans carry expert labels, but every scan comes with a
+> radiologist's free-text report in one of about a dozen languages. So we built a
+> multilingual rule-based reader that turns those reports into training labels,
+> measured it against the 58 real labels (macro F1 0.650), and used those derived
+> labels to train an image model: a ResNet18 that looks at every slice of three
+> MRI planes and uses attention to decide which slices matter. The 58 real labels
+> are never used for training. They are kept back as the one honest measurement
+> of whether the model is right.
+
+If you can say that paragraph and explain every clause in it, you understand the
+project. The rest of this document is the explanation of every clause.
+
+---
+
+# PART I. THE PROBLEM
+
+## Chapter 1. The competition
+
+### 1.1 What is being asked
+
+The Radiological Society of North America (RSNA) runs a competition on Kaggle:
+**RSNA Knee Abnormality Detection**. For each knee MRI study in a hidden test
+set, predict a probability for each of twelve findings:
+
+```
+ACL, MCL, Medial Meniscus, Lateral Meniscus, Medial OA, Lateral OA,
+PF OA, Effusion, Synovitis, Baker's, Contusion, Fracture
+```
+
+The exact column names matter, including the apostrophe in `Baker's` and the
+spaces in the others. Chapter 5 explains each finding.
+
+### 1.2 How it is scored: macro AUC-ROC
+
+The score is the **AUC-ROC** (area under the receiver operating characteristic
+curve) of each finding, **averaged equally across all twelve**. Chapter 8 explains
+AUC properly. The two things to know now:
+
+1. **AUC measures ranking, not yes/no.** It asks: if you pick one scan that has
+   the finding and one that does not, how often does your model give the first
+   one a higher score? 1.0 is a perfect ranking and 0.5 is a coin flip. You never
+   choose a threshold; you only have to put the positives above the negatives.
+2. **Macro averaging makes every finding equal.** MCL (9 positives in the labelled
+   sample) counts exactly as much as Effusion (35 positives). A model that is
+   excellent on common findings and useless on rare ones loses a large share of
+   the score. That is why the training loss up-weights rare findings (Chapter 14).
+
+### 1.3 The prize and the timeline
+
+**$77,000 total.** Main leaderboard: $9,000 / $7,000 / $6,500 / $6,000 /
+$5,500, then $5,000 for each of 6th to 10th. There is also a separate
+**efficiency track** ($7,000 / $6,000 / $5,000) that rewards good performance at
+low runtime. Our model is deliberately light (a small network on small images),
+which may make it a candidate there.
+
+| Milestone | Date |
+|---|---|
+| Entry and team-merger deadline | 15 October 2026 |
+| **Final submission deadline** | **22 October 2026** |
+| Winners' code and documentation due | 5 November 2026 |
+
+You get **five submissions per day** and choose **two final submissions** for
+judging.
+
+### 1.4 The rules that shaped how we built
+
+| Rule | What it says | What we did because of it |
+|---|---|---|
+| 3.6 Code sharing | Sharing competition code privately outside your team is grounds for disqualification | The GitHub repo is **private** |
+| 2.4.b Data | You may not redistribute competition data | No DICOM, report text or data row is ever committed. Tests use **synthetic** DICOMs |
+| 2.6 External data and models | Allowed if publicly and cheaply available | ImageNet-pretrained ResNet18 weights are allowed |
+| 3.4.b No hand labelling | No human labelling or prediction of **validation or test** records | Labels come from an automatic reader. The 58 are only measured against, never hand-edited |
+| 2.5 / winner obligations | Winners must publish training and inference code, weights, environment and documentation that reproduce the result | Every script prints its version, checkpoints carry their own settings, and this document exists |
+| Code competition | Submissions are notebooks that Kaggle re-runs on a hidden test set, with **Internet off** | The submission notebook needs no downloads and survives unreadable studies |
+
+### 1.5 The working environment: Kaggle, not your laptop
+
+The data is **569.8 GB across 819,640 files**. You cannot download it on your
+bandwidth, and you should not have to. Kaggle mounts the data read-only next to
+free CPUs and GPUs, so all computation happens there:
+
+| Resource | Limit |
+|---|---|
+| GPU (T4 or P100) | about 30 hours per week; sessions up to 9 hours |
+| CPU sessions | up to 12 hours |
+| Notebook output kept | up to 20 GB |
+
+The workflow we settled on (Chapter 10) is: code lives in a private GitHub repo,
+you open it in **github.dev** (press `.` on the repo page), copy one whole file,
+and paste it into **one cell** of a Kaggle notebook.
+
+---
+
+## Chapter 2. The data, as it actually is
+
+Everything here was measured by our first two scripts (Chapter 11), not assumed.
+
+### 2.1 The finding that changed the whole plan
+
+`train.csv` has **4,407 studies**. **Only 58 of them have labels.** The other
+4,349 have twelve empty cells and a free-text radiology report.
+
+So this is not ordinary supervised learning ("here are 4,407 labelled examples,
+learn the pattern"). It is **weakly supervised** learning: most of the supervision
+has to be **derived** from something noisier, here the reports. Fifty-eight
+examples cannot train a model to recognise twelve findings in 3-D images. The
+reports are what RSNA means by "multimodal" and by "reports in a dozen languages
+creating a more realistic test": **reading the reports is the task, not a side
+feature.**
+
+This was nearly missed. The first version of our data summary reported
+"ACL: 24 positive (0.5%)" because it summed the labels (empty cells count as 0)
+and divided by all 4,407 rows. A column that is 99% empty reads like a *rare
+finding* unless you count the empty cells separately. A rare finding and an
+unlabelled study need completely different solutions.
+
+### 2.2 The 58 labelled studies
+
+| Finding | Positives | Rate | Finding | Positives | Rate |
+|---|---|---|---|---|---|
+| Effusion | 35 | 60% | PF OA | 21 | 36% |
+| Synovitis | 27 | 47% | Contusion | 19 | 33% |
+| Medial Meniscus | 26 | 45% | Fracture | 18 | 31% |
+| ACL | 24 | 41% | Medial OA | 15 | 26% |
+| Lateral Meniscus | 23 | 40% | Baker's | 12 | 21% |
+| | | | Lateral OA | 11 | 19% |
+| | | | MCL | 9 | 16% |
+
+These rates are far higher than you would expect in the general population.
+The labelled sample is probably enriched for abnormal knees, so do not read
+these numbers as "how common is an ACL tear".
+
+### 2.3 The reports
+
+- **Every training study has one.** `test.csv` has **no** Report column, so
+  reports can only be used during training. The final model must work from
+  images alone.
+- **Languages** (approximate, detected by a simple heuristic): English 38.5%,
+  Spanish 20.6%, Turkish 12.4%, German 5.7%, Dutch 3.9%, Polish 2.3%, French 1.9%,
+  plus Greek, Croatian, Swedish and a "could not tell" group of about 12%. The top
+  three languages cover 72% of reports.
+- **Length:** median 977 characters. 5% are under 205 characters, and 15 are under
+  80 characters (too short to say anything).
+- **Structure:** only 46% carry a "Findings:" heading and 50% an "Impression:".
+  So the reader could never *require* a heading.
+- **Negation:** 69% contain a negation word. Radiologists write what is *not*
+  there ("no tear", "sin derrame", "kein Erguss") as often as what is. A plain
+  keyword search would get these exactly backwards.
+
+### 2.4 The images
+
+The folder structure has three levels:
+
+```
+train_series/<StudyInstanceUID>/<SeriesInstanceUID>/<SOPInstanceUID>.dcm
+             one knee exam       one scan sequence    one 2-D slice
+```
+
+- 4,407 studies hold **24,371 series**, about 5.5 each.
+- A series has between 24 and 160 slices (median 30).
+- A sampled slice was 640 x 640 pixels, 16-bit integers, values from -647 to
+  9,863, pixel spacing 0.28 mm, slice thickness 3.5 mm, described as `SG PD FatSat`
+  (sagittal, proton density, fat-saturated), from a Toshiba scanner.
+- Image sizes vary (400 x 400 up to 640 x 640) and brightness ranges vary widely,
+  because the data comes from **16 sites** with different scanners.
+- `train_series.csv` describes every series with `Anatomical_Plane` (Sagittal
+  9,864, Coronal 8,609, Axial 5,898), `Fluid_Sensitive` and `Fat_Suppression`.
+  The last two agree on every one of the 24,371 series.
+- The **public** test set holds only **3 studies**. The real test set is hidden
+  and appears only when Kaggle re-runs your submission notebook.
+
+Chapter 4 explains what "sagittal", "proton density" and "fat-saturated" mean.
+
+---
+
+# PART II. THE MEDICINE
+
+## Chapter 3. Knee anatomy
+
+You cannot judge whether a model or a label is sensible without knowing what it
+is looking at. This chapter covers every structure the twelve findings refer to.
+
+### 3.1 Directions: the words that locate everything
+
+Anatomy uses fixed directions, defined with the body standing, facing you, palms
+forward:
+
+| Term | Meaning | Knee example |
+|---|---|---|
+| **Medial** | towards the body's midline | the inner side of the knee (the side facing the other knee) |
+| **Lateral** | away from the midline | the outer side of the knee |
+| **Anterior** | front | the kneecap is anterior |
+| **Posterior** | back | the back of the knee (popliteal fossa) |
+| **Proximal / superior** | towards the trunk / up | the femur is proximal to the tibia |
+| **Distal / inferior** | away from the trunk / down | the tibia is distal to the femur |
+
+**Medial and lateral are relative to the body, not to the image.** On a right
+knee the medial side faces the patient's left. On a left knee it faces the
+patient's right. The two knees are mirror images, and this single fact explains
+a whole chapter of our pipeline (Section 13.6).
+
+### 3.2 The bones
+
+```
+                 FEMUR (thigh bone)
+                   |          |
+           medial  |          |  lateral
+          condyle (  )      (  ) condyle         <- two rounded knuckles
+                   \  PATELLA /                  <- kneecap, in front,
+                    \ (front)/                      slides in the trochlear groove
+          ==========================
+          medial    TIBIA   lateral              <- tibial plateau (flat top)
+          plateau           plateau    FIBULA    <- thin bone, lateral side,
+                                        (  )        below the joint
+```
+
+- **Femur**: the thigh bone. Its lower end has two rounded **condyles** (medial
+  and lateral) and, in front, a groove called the **trochlea** where the kneecap
+  slides.
+- **Tibia**: the shin bone. Its flat top is the **tibial plateau**, with a medial
+  and a lateral half.
+- **Patella**: the kneecap, embedded in the tendon of the thigh muscle. Its back
+  surface has medial and lateral **facets**.
+- **Fibula**: the thin bone on the **lateral** side of the leg. It does not form
+  part of the main knee joint. Its head is where the lateral collateral ligament
+  attaches. It is always on the outer side, which makes it an anatomical marker
+  of which knee you are looking at.
+
+### 3.3 The three compartments
+
+The knee is really three joints sharing one capsule:
+
+| Compartment | Between | Findings named after it |
+|---|---|---|
+| **Medial tibiofemoral** | medial femoral condyle and medial tibial plateau | Medial OA, Medial Meniscus |
+| **Lateral tibiofemoral** | lateral femoral condyle and lateral tibial plateau | Lateral OA, Lateral Meniscus |
+| **Patellofemoral (PF)** | back of the patella and the femoral trochlea | PF OA |
+
+The medial compartment carries more of the body's weight in most people, which
+is part of why medial osteoarthritis and medial meniscus tears are the most
+common.
+
+### 3.4 Articular cartilage
+
+Every joint surface is covered in **hyaline cartilage**, smooth and slippery,
+typically 2 to 4 mm thick. It has **no blood supply**, so it barely heals. Damage
+accumulates, and cartilage loss is the core of osteoarthritis. Radiologists
+grade cartilage damage; one common scale is ICRS grade 0 (normal) to 4 (full
+thickness loss down to bone). You met it in a Greek report: "ICRS Grade IV".
+
+### 3.5 The menisci
+
+Two C-shaped pads of tough **fibrocartilage** sit between the femur and tibia,
+one per compartment. They spread load, absorb shock and stabilise the joint.
+
+```
+      seen from above, on the tibial plateau (right knee)
+
+           anterior horn                 anterior horn
+            .---------.                  .--------.
+           /  MEDIAL   \                /LATERAL   \
+          |  meniscus   |              |  meniscus  |
+          |  (big "C")  |              | (near "O") |
+           \           /                \          /
+            '---------'                  '--------'
+           posterior horn               posterior horn
+```
+
+Each meniscus has an **anterior horn**, a **body** and a **posterior horn**, and
+is anchored to the tibia by its **roots**.
+
+- The **medial meniscus** is larger, C-shaped and less mobile: it is attached to
+  the joint capsule and the deep MCL. Less mobile means it tears more often,
+  especially at the **posterior horn**.
+- The **lateral meniscus** is more circular and more mobile.
+
+Menisci also **degenerate** with age: their internal structure breaks down
+before, or without, a clean tear. Whether RSNA counted degeneration as positive
+is an open question in our labels (Section 12.8).
+
+### 3.6 The ligaments
+
+Ligaments join bone to bone and hold the joint together.
+
+| Ligament | Where | What it stops | Scored? |
+|---|---|---|---|
+| **ACL** (anterior cruciate) | inside the joint, from the lateral femoral condyle to the front of the tibia | the tibia sliding forwards; rotational instability | **Yes** |
+| PCL (posterior cruciate) | inside the joint, crossing the ACL | the tibia sliding backwards | No |
+| **MCL** (medial collateral) | medial side, femur to tibia | the knee bending inward (valgus) | **Yes** |
+| LCL (lateral collateral) | lateral side, femur to fibular head | the knee bending outward (varus) | No |
+
+"Cruciate" means crossing: the ACL and PCL form an X in the middle of the joint.
+The ACL typically tears in a **non-contact pivot** (planting a foot and
+twisting), common in football and basketball. The MCL tears from a blow to the
+outside of the knee that forces it inward. Injuries travel together: an ACL tear
+often comes with bone bruises, a meniscal tear and sometimes an MCL injury.
+
+### 3.7 Capsule, synovium, fluid and fat pad
+
+- The **joint capsule** is a fibrous sleeve around the whole joint.
+- It is lined by the **synovium**, a thin membrane that makes **synovial fluid**,
+  the joint's lubricant. A small amount of fluid is normal.
+- The **suprapatellar recess** (or bursa) is a pouch of the joint above the
+  kneecap. Excess fluid collects there first, which is where radiologists look
+  for an effusion.
+- **Hoffa's fat pad** (the infrapatellar fat pad) sits behind the patellar
+  tendon, below the kneecap. Inflammation there ("Hoffa synovitis", "fat pad
+  oedema") is one way radiologists describe synovial disease. That turned out to
+  matter for our Synovitis labels (Section 12.5).
+
+### 3.8 The back of the knee
+
+The hollow behind the knee is the **popliteal fossa**. Between two tendons
+there, the medial head of the gastrocnemius (calf muscle) and the semimembranosus
+(a hamstring), lies a bursa that often communicates with the joint. When joint
+fluid collects in it, it swells into a **Baker's cyst** (popliteal cyst),
+usually on the **posteromedial** side.
+
+### 3.9 Bone marrow
+
+Inside the bones is **marrow**, mostly fat in adults. Injury or stress makes it
+fill with fluid (**bone marrow oedema**). On the right MRI sequence fat is dark
+and fluid is bright, so oedema shows up as a bright patch inside the bone. That
+is how both contusions and many fractures are seen (Chapter 5).
+
+---
+
+## Chapter 4. MRI from first principles
+
+### 4.1 What MRI measures
+
+Your body is mostly water and fat, and both are full of hydrogen atoms. The
+nucleus of a hydrogen atom (a proton) behaves like a tiny magnet.
+
+1. The scanner's huge magnet (1.5 or 3 tesla) lines the protons up.
+2. A radio pulse tips them over.
+3. As they relax back, they emit a faint radio signal. The scanner measures it
+   and turns it into an image.
+
+Different tissues relax at different speeds, and that is where contrast comes
+from:
+
+- **T1** is how fast protons realign with the magnet.
+- **T2** is how fast they fall out of step with each other.
+
+By choosing the timing of the pulses, the radiographer decides which effect
+dominates the image. That choice is the **sequence**, and it is why one knee
+exam contains several series.
+
+### 4.2 The sequences you will see
+
+| Sequence | Fat | Fluid | Good for |
+|---|---|---|---|
+| **T1-weighted** | bright | dark | anatomy, bone marrow, fractures |
+| **T2-weighted** | bright-ish | **bright** | fluid, oedema, cysts |
+| **PD** (proton density) | bright | intermediate-bright | menisci, cartilage (the knee workhorse) |
+| **Fat-suppressed** (FS, FatSat, SPAIR, STIR) versions of PD or T2 | **dark** | **bright** | anything involving fluid or oedema |
+
+**Fat suppression** is the key idea. Fat is bright on most sequences, and bone
+marrow is fat, so a bright patch of oedema inside bright marrow is invisible.
+Switch the fat signal off and the marrow goes dark, so oedema, effusion, cysts and
+the fluid inside a tear light up. That is why these sequences are called
+**fluid-sensitive**, and why the dataset's `Fluid_Sensitive` and
+`Fat_Suppression` columns agree on every series.
+
+Most of our twelve findings are best seen on fluid-sensitive sequences, so the
+pipeline **prefers a fat-suppressed series** in every plane (Section 13.1).
+
+A name like `SG PD FatSat` decodes as **SG**ittal, **P**roton **D**ensity,
+**Fat**-**Sat**urated.
+
+### 4.3 Planes
+
+An MRI builds a 3-D picture as a stack of 2-D slices. The **plane** is the
+direction the slices are cut in:
+
+| Plane | Like looking at the knee from | The stack moves | Best for |
+|---|---|---|---|
+| **Sagittal** | the side | left to right | ACL, PCL, meniscal horns, patellar tendon, effusion |
+| **Coronal** | the front | front to back | MCL, LCL, meniscal bodies, tibiofemoral cartilage |
+| **Axial** | above (a cross-section) | top to bottom | patellofemoral cartilage, Baker's cyst, effusion |
+
+No single plane shows everything, which is why the model looks at all three
+(Chapter 14).
+
+### 4.4 Resolution and slices
+
+The sampled slice had **0.28 mm** pixels but slices **3.5 mm** apart. So
+resolution is more than ten times finer *within* a slice than *between* slices.
+This lopsidedness (called **anisotropic voxels**) is one reason the model treats
+each slice as a 2-D image rather than the volume as a 3-D cube. The other reason
+is that excellent pretrained 2-D networks exist (Section 9.4).
+
+### 4.5 DICOM: the file format
+
+Every slice is a **DICOM** file: pixel data plus a header of tagged fields. The
+ones our pipeline uses:
+
+| Tag | What it holds | Why we use it |
+|---|---|---|
+| `StudyInstanceUID`, `SeriesInstanceUID`, `SOPInstanceUID` | globally unique IDs for exam, series, slice | matching files to rows |
+| `PixelData`, `Rows`, `Columns` | the image | the image |
+| `RescaleSlope`, `RescaleIntercept` | convert stored numbers to real values | correct intensities |
+| `PixelSpacing` | mm per pixel (row, column) | locating the image centre |
+| `ImagePositionPatient` | where the slice's top-left pixel sits, in mm | ordering slices, finding the knee's side |
+| `ImageOrientationPatient` | which way the image's rows and columns point in the body | ordering slices, making images consistent |
+| `Laterality` | "R" or "L", when filled in | which knee |
+| `SeriesDescription` | free text such as "SAG PD FS RT" | a fallback for which knee |
+
+**The patient coordinate system (LPS).** DICOM positions are in millimetres along
+three axes fixed to the patient's body, not the scanner:
+
+- **x** increases towards the patient's **L**eft
+- **y** increases towards the patient's **P**osterior (back)
+- **z** increases towards the patient's **S**uperior (head)
+
+Hold on to this. It is how we worked out which knee is which (Section 13.6).
+
+### 4.6 How a radiologist reads a knee MRI
+
+Radiologists work through a checklist so nothing is missed. Roughly:
+
+1. **Menisci**, both, all three parts, on sagittal and coronal.
+2. **Ligaments**: ACL, PCL, MCL, LCL and the corners.
+3. **Extensor mechanism**: quadriceps tendon, patella, patellar tendon.
+4. **Cartilage**, compartment by compartment.
+5. **Bone marrow**: bruises, fractures, lesions.
+6. **Joint**: effusion, synovium, loose bodies.
+7. **Soft tissues**: cysts, including a Baker's cyst.
+
+That checklist is why reports are structured the way they are, and why they state
+so many negatives. The radiologist is documenting that each item was checked.
+
+---
+
+## Chapter 5. The twelve findings
+
+For each finding: what it is, how it looks on MRI, how reports phrase it, and what
+made it hard for us.
+
+### 5.1 ACL tear
+
+- **What:** partial or complete rupture of the anterior cruciate ligament.
+- **On MRI:** a normal ACL is a dark, straight, taut band on sagittal images. A
+  torn one is discontinuous, wavy, swollen or bright. Indirect signs include bone
+  bruises in a typical pattern (lateral femoral condyle and back of the lateral
+  tibial plateau, the "pivot-shift" pattern) and the tibia sitting too far
+  forward.
+- **In reports:** "complete ACL rupture", "rotura del LCA", "on çapraz bağda
+  komplet rüptür", "VKB-Ruptur". Also "sprain" for low-grade injury.
+- **Our difficulty:** the abbreviation differs by language (ACL, LCA, VKB, OCA),
+  and short abbreviations are dangerous to match (Section 12.4).
+
+### 5.2 MCL injury
+
+- **What:** sprain or tear of the medial collateral ligament, graded 1 (fluid
+  around an intact ligament) to 3 (complete tear).
+- **On MRI:** best on coronal images: fluid around the ligament ("periligamentous
+  oedema"), thickening, or discontinuity.
+- **In reports:** "MCL sprain", "medial kollateral ligamende incelme ve
+  periligamentöz ödem" (Turkish: thinning and oedema around the ligament).
+- **Our difficulty:** the rarest finding (9 positives of 58), so every error moves
+  its score a lot.
+
+### 5.3 and 5.4 Medial and Lateral Meniscus tear
+
+- **What:** a split in the meniscus.
+- **On MRI:** radiologists grade meniscal signal. A tear is defined as abnormal
+  bright signal that **reaches the articular surface** ("grade 3"). Signal inside
+  the meniscus that does not reach the surface ("grade 1 or 2") usually means
+  **degeneration**, not a tear. Many radiologists require it on at least two
+  slices before calling a tear.
+- **In reports:** "tear of the posterior horn", "rotura del menisco interno"
+  (Spanish *interno* = medial, *externo* = lateral), "Innenmeniskusriss" (German,
+  one compound word), "grade II dejenerasyon" (Turkish: degeneration).
+- **Our difficulty:** tears are often described without the word "tear" ("signal
+  extending to the articular surface"), and degeneration may or may not have been
+  labelled positive.
+
+### 5.5 to 5.7 Medial OA, Lateral OA, PF OA (osteoarthritis)
+
+- **What:** "wear and tear" arthritis in a compartment: cartilage loss, bone spurs
+  (**osteophytes**), a narrowed joint space, and changes in the bone under the
+  cartilage (subchondral sclerosis and cysts).
+- **On MRI:** thinned or missing cartilage, osteophytes at the joint margins,
+  subchondral oedema and cysts.
+- **In reports:** rarely "medial osteoarthritis". Usually **damage plus place**:
+  "full thickness cartilage loss of the medial femoral condyle", "chondropathy
+  grade 2 of the lateral patellar facet", "Gevorderd lateraal femorotibiaal
+  kraakbeenlijden" (Dutch: advanced lateral femorotibial cartilage disease).
+- **Our difficulty:** the biggest vocabulary problem in the project. Searching
+  for whole phrases found Medial OA in **0.7%** of studies when the true rate was
+  26% (Section 12.5).
+
+### 5.8 Effusion
+
+- **What:** more fluid in the joint than normal.
+- **On MRI:** bright fluid distending the suprapatellar recess on
+  fluid-sensitive images.
+- **In reports:** "joint effusion", "derrame articular", "Gelenkerguss", "eklem
+  sıvısı artışı". Often qualified: "small", "minimal", "physiologic".
+- **Our difficulty:** a small amount is normal. Whether "small effusion" counted
+  as positive had to be tested, not assumed (Section 12.7).
+
+### 5.9 Synovitis
+
+- **What:** inflammation of the synovium.
+- **On MRI:** truly separating inflamed synovium from fluid needs an injected
+  contrast agent (gadolinium), which routine knee MRI does not use. Without it,
+  radiologists describe **synovial thickening**, **Hoffa fat-pad oedema**, or
+  simply a large effusion with debris.
+- **In reports:** the word "synovitis" is often absent. In the ground truth,
+  Synovitis is present in **63%** of studies with Effusion but only **22%** of
+  studies without, so the two are tightly linked.
+- **Our difficulty:** our weakest label (F1 0.58). Most misses never use the
+  word.
+
+### 5.10 Baker's cyst
+
+- **What:** a fluid-filled popliteal cyst (Section 3.8).
+- **On MRI:** a bright, well-defined fluid collection at the back of the knee,
+  best on axial images, between the medial gastrocnemius and semimembranosus.
+- **In reports:** "Baker cyst", "quiste de Baker", "popliteal cyst",
+  "Bakerzyste".
+- **Our difficulty:** the label is fairly easy to extract (distinctive name), but
+  the cyst sits at the image edge, so small crops or resizing could lose it.
+
+### 5.11 Contusion (bone bruise)
+
+- **What:** injury to the bone's inner lattice (trabecular micro-fractures) with
+  bleeding and oedema, but **no break in the bone's outer shell**.
+- **On MRI:** a bright, fuzzy patch in the marrow on fat-suppressed images.
+  Location tells the mechanism: pivot-shift bruises point to an ACL tear, and
+  medial patella plus lateral femoral condyle bruises point to a dislocated
+  kneecap.
+- **In reports:** "bone contusion", "bone marrow oedema", "edema óseo",
+  "Knochenmarködem".
+- **Our difficulty:** bone marrow oedema also occurs **beside osteoarthritis and
+  fractures**, where it is part of that finding and not a separate contusion. The
+  ground truth labels it that way (Section 12.6).
+
+### 5.12 Fracture
+
+- **What:** a break in the bone.
+- **On MRI:** a **dark line** crossing the bright oedema on fluid-sensitive
+  images, or a step in the cortex. Types seen in this data include tibial plateau
+  fractures, avulsions and **insufficiency fractures** (weak bone giving way under
+  normal load, common in older patients).
+- **In reports:** "fracture line", "fractura", "kırık", "Fraktur",
+  "insufficiency fracture".
+- **Our difficulty:** extracted in only 5.8% of studies against 31% in the
+  labelled sample, so either the labelled sample is fracture-heavy or we miss
+  phrasings.
+
+---
+
+## Chapter 6. Radiology reports as data
+
+### 6.1 How a report is built
+
+A typical structured report:
+
+```
+Exam / Technique:   MRI right knee, sequences ...
+Indication:         Knee pain, ? meniscal tear         <- the QUESTION asked
+Comparison:         none
+Findings:           ... structure by structure ...     <- what was SEEN
+Impression:         1. Tear of the posterior horn ...  <- the summary
+```
+
+Only Findings and Impression describe the patient. The Indication describes what
+the referring doctor *wondered about*. One Dutch report in the data asks
+"Meniscusscheur/mediaal?" (medial meniscal tear?) and then has an **empty**
+findings section. Reading the question as an answer would label a tear nobody
+saw.
+
+### 6.2 The four ways a report says "no"
+
+This was the central difficulty. Each language says "absent" differently:
+
+| Mechanism | Example | Why a keyword search fails |
+|---|---|---|
+| **Negator first** (prepositive) | "no tear", "sin rotura", "kein Erguss" | the finding's word is right there |
+| **Negator last** (postpositive, Turkish) | "Retinaküler devamsızlık **yoktur**" | scanning forward from the negator finds nothing |
+| **Normality assertion** | "LCL und MCL **intakt**", "menisküs **normaldir**", "señal conservada" | nothing is negated; the report asserts the structure is fine |
+| **Pseudo-negation** | "tear **cannot be excluded**", "no se puede descartar" | contains a negator but means the opposite |
+
+Plus **hedging** ("possible", "likely", "suggestive of", "verdacht auf"), which
+means "probably yes".
+
+### 6.3 Morphology: words that change shape
+
+- **Turkish** glues suffixes onto nouns: *kondil* (condyle) becomes *kondilde*
+  (in the condyle).
+- **German** declines adjectives: *mediale* becomes *medialen*.
+- **German and Dutch** fuse words: *Innenmeniskusriss* = *Innenmeniskus* (medial
+  meniscus) + *Riss* (tear).
+- **Greek** reports were sometimes typed with the micro sign (µ, U+00B5) instead
+  of the Greek letter mu (μ, U+03BC). They look identical and are different
+  characters to a computer.
+
+---
+
+# PART III. THE AI
+
+## Chapter 7. Core machine-learning ideas
+
+### 7.1 Learning from examples
+
+A machine-learning model is a function with millions of adjustable numbers
+(**parameters** or **weights**). Training shows it examples (**inputs**) with the
+right answers (**labels** or **targets**), measures how wrong it is (the
+**loss**), and nudges every weight slightly in the direction that reduces the
+loss. Repeat thousands of times and the function learns the pattern.
+
+### 7.2 Train, validation, test
+
+| Set | Used for | Rule |
+|---|---|---|
+| **Training** | adjusting the weights | the model sees these |
+| **Validation** | choosing between models and settings | the model never trains on these |
+| **Test** | the final, one-time measurement | nobody looks until the end |
+
+The reason: a model can **memorise** its training examples instead of learning
+the general pattern (**overfitting**). Only examples it has never seen can tell
+the difference. And if you keep choosing settings based on the validation score,
+you slowly tune to the validation set too, so its score becomes optimistic. That
+is why we keep the 58 real labels out of every decision (Section 14.1).
+
+**Data leakage** is when information from the evaluation data sneaks into
+training. It produces wonderful scores that collapse on the real test. Keeping
+the 58 out of training, and out of checkpoint selection, prevents it here.
+
+### 7.3 Weak supervision and label noise
+
+When real labels are scarce, you create approximate labels from a cheaper source.
+Ours is the report. Those labels are **noisy**: sometimes wrong. Two lossy steps
+stack:
+
+```
+report  --(our reader, F1 0.65)-->  derived label  --(image model)-->  prediction
+```
+
+The image model cannot be more right than its targets on average. It can,
+however, *average out* random errors across thousands of examples, which is why
+weak supervision works at all. Systematic errors (always missing the same
+phrasing) it learns faithfully. That makes the label reader's biases more
+dangerous than its random mistakes.
+
+### 7.4 Soft targets
+
+Instead of telling the model "this is definitely a tear (1.0)", you can say "this
+is probably a tear (0.95)" or "we are guessing it is absent (0.10)". These **soft
+targets** encode how much we trust each derived label, so the model is pushed
+hard where the report was clear and gently where it was not. Section 14.3 lists
+ours.
+
+---
+
+## Chapter 8. How we measure
+
+### 8.1 The confusion matrix
+
+For a yes/no prediction:
+
+|  | Truth: present | Truth: absent |
+|---|---|---|
+| **We said present** | **TP** true positive | **FP** false positive (invented a finding) |
+| **We said absent** | **FN** false negative (missed one) | TN true negative |
+
+### 8.2 Precision, recall, F1: for yes/no decisions
+
+- **Precision** = TP / (TP + FP). When we say "present", how often are we right?
+- **Recall** = TP / (TP + FN). Of the real findings, how many did we catch?
+- **F1** = the harmonic mean of the two: 2 x P x R / (P + R). It is high only
+  when both are high.
+
+We use these to score the **label reader**, because it outputs 0 or 1.
+
+**The trap we fell into (Section 17):** if a finding produces no positives at
+all, its precision is 0/0, undefined. Dropping undefined findings from the average
+makes a broken reader look good. It once hid a real improvement behind an
+apparent 0.006 change. **A finding that finds nothing scores F1 = 0**, and the
+macro average is always over all twelve.
+
+### 8.3 AUC-ROC: for rankings
+
+The **image model** outputs a probability, not a yes/no, and the competition
+scores the ranking. Imagine sorting all studies by predicted probability of, say,
+ACL tear:
+
+```
+highest ------------------------------------------------ lowest
+  +  +  -  +  +  -  +  -  -  -  +  -  -  -  -        (+ = real tear)
+```
+
+AUC is the probability that a randomly chosen **+** sits above a randomly chosen
+**-**. All + above all - gives 1.0. Random order gives 0.5. Below 0.5 means the
+model has it backwards.
+
+Two useful properties:
+1. **No threshold needed.** You never decide "above 0.3 means tear".
+2. **Insensitive to calibration.** Probabilities of 0.9 and 0.8 rank the same as
+   0.51 and 0.50. Only the order counts.
+
+**Macro AUC** averages the twelve per-finding AUCs equally.
+
+### 8.4 Why counts sit beside every rate
+
+With 58 studies, rates are very uncertain. 95% confidence intervals for numbers
+we actually measured:
+
+| Measurement | Value | 95% interval |
+|---|---|---|
+| MCL recall, 7 of 9 | 0.78 | roughly 0.45 to 0.94 |
+| ACL recall, 19 of 24 | 0.79 | roughly 0.60 to 0.91 |
+| An AUC of 0.70 on MCL (9 positives, 49 negatives) | 0.70 | roughly 0.50 to 0.90 |
+| An AUC of 0.70 on Effusion (35 positives, 23 negatives) | 0.70 | roughly 0.57 to 0.83 |
+
+So a change of 0.02 in one finding on the 58 is usually noise. Every table we
+print shows TP/FP/FN counts next to the rates so you can see how few studies a
+percentage rests on. The **hypothesis tests** (Section 12.7) require a change of
+at least **two studies** before calling anything real.
+
+### 8.5 Two validation sets, two questions
+
+| Set | Size | Labels | Answers |
+|---|---|---|---|
+| **Derived validation** | 434 studies | from our report reader (noisy) | "Is the model learning?" |
+| **REAL validation** | 58 studies | expert labels (true) | "Is it actually right?" |
+
+The derived set is large but noisy. The REAL set is true but small. We pick the
+best checkpoint using the **derived** score and **report** the REAL score. Using
+the REAL score to pick would make it optimistic.
+
+---
+
+## Chapter 9. Deep learning for images
+
+### 9.1 An image is a grid of numbers
+
+A 160 x 160 slice is 25,600 numbers from 0 (black) to 255 (white). The model sees
+nothing else. Everything it "knows" about knees it must learn from patterns in
+those numbers.
+
+### 9.2 Convolutional neural networks (CNNs)
+
+A **convolution** slides a small filter (say 3 x 3 numbers) across the image and
+at each position computes a weighted sum. With the right numbers, a filter
+responds to an edge, a line or a texture. A CNN stacks many layers of learned
+filters:
+
+```
+pixels -> edges -> textures -> shapes -> "ligament-like band", "bright blob in bone"
+```
+
+Early layers learn generic features. Later layers combine them into
+task-specific ones. Between layers, the image is gradually shrunk (downsampled),
+so later filters see a larger area.
+
+### 9.3 ResNet18
+
+**ResNet** (residual network) adds **skip connections**: each block learns a
+correction to its input rather than a whole new output. This made deep networks
+trainable. **ResNet18** has 18 layers and **11.7 million parameters**, small by
+modern standards. It turns a 2-D image into a **512-number summary** (a
+**feature vector**).
+
+**Why ResNet18:** small enough to train in minutes per epoch on a free T4 GPU,
+well understood, and pretrained weights are freely available (allowed under rule
+2.6). Bigger networks are an obvious later experiment once the pipeline is
+proven.
+
+### 9.4 Pretraining and transfer learning
+
+Training 11.7 million weights from random numbers needs enormous data. Instead we
+start from weights **pretrained on ImageNet**: 1.2 million everyday photos. Those
+weights already detect edges, textures and shapes. Fine-tuning them on knees is
+far faster and more data-efficient than starting from scratch. That is **transfer
+learning**, and the reason the training notebook needs Internet once: to download
+those weights.
+
+Two adaptations:
+- MRI is **greyscale**; ImageNet is colour. We copy the single channel into all
+  three colour channels.
+- Pixel values are scaled to the brightness statistics ImageNet networks expect
+  (mean 0.449, standard deviation 0.226 on a 0 to 1 scale).
+
+### 9.5 From one image to a whole study: attention
+
+A study is not one image. It is 3 planes x 24 slices = **72 images**. A meniscal
+tear might be visible on 2 of them. How do you combine 72 feature vectors into one
+prediction?
+
+- **Average them:** a finding on 2 slices is diluted 36-fold. Poor.
+- **Take the maximum:** sensitive, but brittle to one noisy slice.
+- **Learn which slices matter:** this is **attention**. A small network gives
+  each slice a score, the scores become weights that sum to 1, and the study
+  summary is the weighted average. Slices with a finding get high weight.
+
+This is a standard technique for "a bag of images with one label" (**multiple
+instance learning**). We use the **gated** version, where two small layers
+multiply together to form the score. It is more expressive than a single layer.
+
+### 9.6 Multi-label output: sigmoid, not softmax
+
+Findings are **not** mutually exclusive: a knee can have an ACL tear, a meniscal
+tear and an effusion at once. So each of the twelve outputs gets its own
+**sigmoid** (squashing to 0 to 1 independently). A **softmax** would force the
+twelve to compete and sum to 1, which is wrong here.
+
+---
+
+# PART IV. WHAT WE BUILT
+
+## Chapter 10. The working setup
+
+### 10.1 Repository
+
+Private GitHub repo `wonderful-coyote/rsna-knee-abnormality-detection`:
+
+```
+kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle cell
+  01_look_at_the_data.py          diagnostic: what is in the data
+  02_read_the_reports.py          diagnostic: languages, headings, negation
+  03_which_knee.py                diagnostic: where is left/right recorded
+  labels_from_reports.py          STEP 1: reports -> labels
+  preprocess_images.py            STEP 2: DICOMs -> image cache
+  train_image_model.py            STEP 3: labels + cache -> model
+  make_submission.py              STEP 4: model + test -> submission.csv
+tests/                          <- 180 automated tests, run locally on synthetic data
+docs/                           <- competition facts, data facts, this document
+src/, notebooks/, resources/    <- an earlier modular library (see 10.4)
+```
+
+### 10.2 The four-notebook pipeline
+
+```
+ 1 labels_from_reports    CPU  Internet off   train.csv reports   -> labels_from_reports.csv
+ 2 preprocess_images      CPU  Internet off   569 GB of DICOMs    -> 8.1 GB image cache
+ 3 train_image_model      GPU  Internet ON    labels + cache      -> knee_model_best.pt
+ 4 make_submission        GPU  Internet OFF   model + test DICOMs -> submission.csv
+```
+
+Steps 1 and 2 are independent and can run at the same time. Each later step
+reads an earlier step's **saved output**: click **Save Version, then Save & Run
+All**, then in the next notebook use **+ Add Input, Your Work** and pick it.
+Nothing is ever downloaded or uploaded.
+
+### 10.3 The rules we work by in Kaggle
+
+1. **One notebook = one cell = one script.** An early version chained cells, each
+   patching the last. When Kaggle restarted the kernel, later cells referenced
+   variables that no longer existed (`NameError: 'before'`), and Save & Run All
+   stops at the first error. One self-contained file cannot fail that way.
+2. **Replace, never append.** To update a notebook, replace the whole cell.
+   Kaggle keeps every saved version, so nothing is lost.
+3. **Check the version line.** Every script prints its version first, for
+   example `preprocess_images.py  v2  (2026-09-23)`. This exists because an old
+   github.dev tab once served a stale copy that was run by mistake.
+4. **Trial first, then commit.** Long jobs run on a small slice interactively
+   (`LIMIT = 50`, or stopping after epoch 0). The full run is then a background
+   Save & Run All. The trial catches setup mistakes in seconds instead of hours.
+
+### 10.4 What happened to the earlier library
+
+Before the data was measured, the repo was scaffolded as a modular Python
+package (`src/`), including a second label extractor that would send every report
+to a large language model through a paid batch API, with a "disagreement queue"
+for human review of the reports where the two extractors disagreed. It is tested
+and still in the repo. We then restarted around self-contained, paste-able
+scripts (your request: only `.py` files, copy-paste, no uploads), and **the
+language-model path was never run.** The live pipeline uses the rule-based reader
+alone. Section 19 lists the language-model reader as a possible future lever for
+label quality.
+
+---
+
+## Chapter 11. Stage 0: reconnaissance
+
+**Principle: you cannot model a problem you have not looked at.** Two diagnostic
+scripts ran before any modelling.
+
+`01_look_at_the_data.py` found the mount path, listed files, counted labelled
+studies, printed a real report and drew slices. It surfaced:
+- the **58-label** fact (Section 2.1);
+- that the mount sits at `/kaggle/input/competitions/<slug>`, one level deeper
+  than usual, so every script **searches** for its files instead of hard-coding
+  a path;
+- that file and folder names are dotted UIDs, so Python's `Path.suffix` returns
+  a chunk of the UID rather than ".dcm". Files are identified by
+  `name.endswith(".dcm")` instead.
+
+`02_read_the_reports.py` measured the language mix, report lengths, how often
+headings exist, and how common negation is (Section 2.3). Its conclusions set
+the label reader's design:
+1. build vocabulary for the top languages first;
+2. handle negation before anything else (69% of reports negate);
+3. headings must be optional (54% lack a Findings heading);
+4. very short reports mean "cannot extract", not "all normal".
+
+---
+
+## Chapter 12. Stage 1: labels from reports
+
+### 12.1 The options we considered
+
+| Option | Cost | Strength | Weakness |
+|---|---|---|---|
+| **1. Rule-based reader** | free, offline, seconds | every label traceable to the words that produced it | high effort per language; recall limited by vocabulary |
+| 2. Language-model reader | about $15 in API fees, needs Internet | handles negation and languages well | errors are silent and systematic; hard to inspect |
+| 3. Hand-label a few hundred | 10 to 25 hours | best quality | cannot reach 4,349; not a primary strategy |
+
+We built Option 1, measured it against the 58 every round, and improved it round
+by round. It fits the Kaggle-only, copy-paste workflow, costs nothing, and every
+decision it makes can be explained.
+
+### 12.2 How the reader works, step by step
+
+For each report:
+
+1. **Normalise the text** (`fold`): lowercase, strip accents (so "señal" matches
+   "senal"), map Turkish dotless ı to i, and fix the Greek micro-sign and
+   final-sigma traps.
+2. **Drop sections that are not findings.** Headings such as Indication,
+   Technique, Comparison, Klinische inlichtingen and Tetkik protokolü are removed
+   with their text.
+3. **Split into units** (sentences). If a line ends with a colon and is short
+   (a heading like "Lateral compartment (meniscus, ligament, cartilage):"), it is
+   glued onto the next **three** lines. Structured reports write the place as a
+   heading and the damage below it, so without this they were invisible. The
+   three-line limit stops one heading claiming the whole report.
+4. **For each finding, look for matches** of three kinds:
+   - **direct** terms that alone mean present ("joint effusion", "Bakerzyste");
+   - **anatomy plus pathology** in the *same unit* ("medial meniscus" and
+     "tear"), so a tear in one sentence cannot attach to a structure the next
+     sentence calls normal;
+   - **compound** words (anatomy + tear stem fused, "innenmeniskusriss").
+5. **Decide the polarity** of each match: negated, asserted normal, hedged or
+   positive (Section 12.3).
+6. **Record a verdict and a basis** (Section 12.4).
+
+### 12.3 Negation, in detail
+
+- **Forward scope:** from a prepositive negator ("no", "sin", "kein", "geen",
+  Greek "δεν") the negation covers up to **120 characters** forward, stopping at a
+  full stop, semicolon, colon, newline or a contrast word ("but", "pero",
+  "aber", "maar"). 120 because "sin caracteres propios de rotura" puts four words
+  between negator and finding, and list negations ("ni ... ni ...") run long.
+- **Backward scope:** from a Turkish postpositive ("yoktur", "izlenmedi",
+  "saptanmadı") the negation covers the text *before* it.
+- **Normality assertions** ("normal", "intact", "intakt", "normaldir",
+  "conservada", Greek "φυσιολογικά") make a structure negative when no damage
+  word is present. "Abnormal" contains "normal", so anything matching
+  "abnormal/anormal" is excluded first.
+- **Pseudo-negations** ("cannot be excluded", "no se descarta", "nicht
+  auszuschließen") are matched first and cancel the negator inside them.
+- **The damage word carries the polarity, not the structure.** "Menisco
+  lateral ... sin signos de rotura" names the meniscus plainly and denies the
+  tear, so the tear decides.
+
+### 12.4 Pattern-matching safety
+
+- **Word boundaries on both sides, always.** Without them, "sin" matches inside
+  "sinovitis", "no" inside "nodular", and "normal" inside "abnormal". A rule that
+  silently stops firing looks exactly like a finding that is never present.
+- **Longest phrase first**, so "sin signos de" wins over "sin".
+- **Suffix tolerance for names, not damage.** Anatomy and direct terms of 5+
+  letters may carry up to 4 extra letters (Turkish and German grammar). Short
+  abbreviations (ACL, MCL, LCA) stay strict, or they start matching inside
+  unrelated words. Damage words stay strict too, so "tear" cannot become
+  "tearing".
+- **Tears described without the word.** For menisci, phrases that *are* the
+  radiological definition count: "extending to the articular surface", "grade 3
+  signal", "bucket handle", "parrot beak", "root tear".
+- **Osteoarthritis as damage plus place.** Cartilage damage words (chondral
+  defect, osteophyte, chondropathy, kraakbeenlijden, ...) plus a compartment site
+  (medial femoral condyle, patellar facet, trochlea, ...).
+
+### 12.5 The basis: why each label is what it is
+
+Every label is saved with a reason, so errors can be debugged and so training can
+trust each kind differently:
+
+| Basis | Meaning | Label |
+|---|---|---|
+| `asserted` | damage found and not negated | 1 |
+| `hedged` | as above, but qualified ("possible", "likely") | 1 |
+| `denied` | explicitly negated, or called normal | 0 |
+| `suppressed` | matched, but belongs to another finding (Section 12.6) | 0 |
+| `mentioned_only` | the structure was named, but no damage word matched: **the signature of a vocabulary gap** | 0 |
+| `absent` | nothing about it at all | 0 |
+| `no_text` | no readable findings | unknown |
+
+The run prints the largest `mentioned_only` counts. PF OA (656 studies), Medial
+Meniscus, ACL and Lateral OA top the list. Those are where missing vocabulary
+most likely hides.
+
+### 12.6 Context suppression: Contusion
+
+Every early Contusion false positive had the same shape: the bone marrow oedema
+belonged to something else ("full thickness cartilage loss ... with subchondral
+cyst", "insufficiency fracture ... with adjacent bone marrow oedema"). In the
+ground truth, marrow oedema beside **osteoarthritis or a fracture** is *not*
+labelled a contusion. So a Contusion match is suppressed when the same unit also
+names cartilage damage or a fracture. Contusion precision rose from 0.45 to 0.59.
+
+### 12.7 The hypothesis harness
+
+Some patterns in the errors suggested guesses about **how RSNA labelled**. A
+guess drawn from five examples must not rewrite 4,407 labels. So each guess
+became a switch, **off by default**, tested against all 58 at the end of every
+run:
+
+| Hypothesis | TP | FP | FN | Net studies | Verdict |
+|---|---|---|---|---|---|
+| Synovitis whenever there is an effusion | 13 -> 20 | 5 -> 22 | 14 -> 7 | -10 | **Contradicted** |
+| "Mild" bone oedema is not a contusion | 10 -> 8 | 7 -> 4 | 9 -> 11 | +1 | **Contradicted** (F1 fell) |
+| A "trace" effusion is not an effusion | 26 -> 16 | 13 -> 4 | 9 -> 19 | -1 | **Contradicted** |
+
+The verdict uses **net studies corrected** (fixed minus broken), requiring at
+least two before calling a change real, with F1 as a guard. An earlier version
+used F1 alone, and F1 is 0 whenever TP is 0: a test that removed 14 false
+positives while touching no true ones scored "0.00 -> 0.00, inconclusive". A test
+that cannot see an obvious improvement is not a test.
+
+**All three were contradicted, and that is a success.** Each was plausible, and
+each would have made the labels worse. Only testing caught it. All three switches
+stay off.
+
+### 12.8 The results
+
+**Progress, same twelve findings, same 58 studies:**
+
+| Round | Main change | Macro F1 | TP | FP | FN |
+|---|---|---|---|---|---|
+| 3 | first version | 0.476 | 108 | 45 | 132 |
+| 4 | OA rebuilt as damage + place; English "not" added | 0.577 | 127 | 55 | 113 |
+| 6 | headings, Turkish and German morphology | 0.606 | 132 | 58 | 108 |
+| 7 | Greek; context suppression | 0.644 | 143 | 57 | 97 |
+| 8 | direct-term suffixes (Hoffa fat pad); hypotheses tested | **0.650** | **147** | **60** | **93** |
+
+**Final per-finding agreement (v8):**
+
+| Finding | Pos | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| ACL | 24 | 19 | 2 | 5 | 0.90 | 0.79 | **0.84** |
+| Effusion | 35 | 26 | 13 | 9 | 0.67 | 0.74 | 0.70 |
+| MCL | 9 | 7 | 5 | 2 | 0.58 | 0.78 | 0.67 |
+| Medial Meniscus | 26 | 15 | 5 | 11 | 0.75 | 0.58 | 0.65 |
+| Lateral Meniscus | 23 | 13 | 4 | 10 | 0.76 | 0.57 | 0.65 |
+| Lateral OA | 11 | 7 | 4 | 4 | 0.64 | 0.64 | 0.64 |
+| Baker's | 12 | 7 | 3 | 5 | 0.70 | 0.58 | 0.64 |
+| PF OA | 21 | 12 | 5 | 9 | 0.71 | 0.57 | 0.63 |
+| Fracture | 18 | 10 | 4 | 8 | 0.71 | 0.56 | 0.63 |
+| Medial OA | 15 | 8 | 3 | 7 | 0.73 | 0.53 | 0.62 |
+| Synovitis | 27 | 13 | 5 | 14 | 0.72 | 0.48 | **0.58** |
+| Contusion | 19 | 10 | 7 | 9 | 0.59 | 0.53 | **0.56** |
+
+**How to read it:** precision is higher than recall almost everywhere. When the
+reader says "present" it is usually right. Its weakness is **missing** findings
+it has no words for. That is the expected shape for a rule-based reader.
+
+**Honest caveat:** the 58 were used both to *improve* the reader (we read its
+errors) and to *measure* it. So 0.650 is somewhat optimistic. On new reports it
+is probably a little lower.
+
+**Open lead:** several Medial Meniscus misses are reports that call the meniscus
+**degenerated** rather than torn: Turkish "grade II dejenerasyon", Croatian
+"degenerativno promijenjen", Greek "εκφύλιση". The ground truth may count
+degeneration as positive. That is the next hypothesis to test, with the same
+harness.
+
+---
+
+## Chapter 13. Stage 2: preprocessing the images
+
+**Goal:** turn 569 GB of mixed DICOMs into one small, consistent array the model
+can read quickly, identically for training and test.
+
+**Result on the real data:** 4,407 studies in **34 minutes** on 4 CPU cores, all
+three planes found in **100%** of studies, **zero** unreadable series, an **8.1
+GB** cache.
+
+### 13.1 Choosing one series per plane
+
+A study has about 5.5 series. For each plane (sagittal, coronal, axial) we take
+the first **fluid-sensitive** series, falling back to any series in that plane.
+Fluid-sensitive sequences show most of our twelve findings best (Section 4.2).
+
+### 13.2 Putting slices in anatomical order
+
+File names say nothing about order, and sorting by z only works for axial
+stacks. The pipeline:
+1. computes the **slice normal** (the cross product of the image's row and column
+   directions);
+2. finds which patient axis that normal mostly points along (x for sagittal, y
+   for coronal, z for axial);
+3. sorts slices by their raw coordinate on that axis.
+
+Sorting by position *along the normal* sounds equivalent but is not: the normal's
+sign depends on how each scanner describes the image, so the same knee could come
+out in opposite orders on two scanners. A test pins this (Section 16).
+
+### 13.3 Keeping 24 slices
+
+We keep **24 evenly spaced slices** per plane. Most series have 24 to 31, so
+little is lost. A 160-slice series (likely a 3-D acquisition) is subsampled. Only
+the headers are read for all slices, and pixels only for the 24 kept, which made
+preprocessing several times faster.
+
+**Trade-off:** a tear may show on only two adjacent slices. Keeping every slice is
+a later experiment, limited by the 20 GB output cap.
+
+### 13.4 Resizing to 160 x 160
+
+Every slice is shrunk to 160 x 160 with area averaging (`INTER_AREA`, which
+avoids jagged artefacts when shrinking). A 640-pixel slice becomes about 1.1 mm per
+pixel. That is small enough to train quickly and is a deliberate starting point.
+Thin tears may blur at this size, and raising it is a measured experiment for
+later.
+
+### 13.5 Making every image the same way round
+
+Scanners disagree about which way an image's rows and columns run. If the row
+direction points towards the negative end of its main axis, we flip the image
+horizontally; same for columns, vertically. After this, a given pixel position
+means the same place in the body on every scanner. **Consistency matters to the
+model more than any particular convention.**
+
+### 13.6 Which knee? Finding the side
+
+**The problem.** The first trial found the side for only **26 of 50** studies,
+all from the DICOM `Laterality` tag.
+
+**Why it matters.** Medial and lateral swap image sides between left and right
+knees. Medial vs Lateral Meniscus and Medial vs Lateral OA are four of the twelve
+scored findings. If the model sees a mix of orientations, it must learn every
+finding twice. So we **mirror every left knee into a right knee**, which requires
+knowing the side.
+
+**The investigation** (`03_which_knee.py`, 300 training studies) checked three
+sources against each other:
+
+| Source | Result |
+|---|---|
+| A. Every text field in the header | only `SeriesDescription`, in 3 of 144 unknown studies. Not useful. |
+| C. The report ("right knee", "sol diz", "Knie links") | states the side in 119 of 300; agrees with the tag 97 to 99%. A good **answer key**, but test has no reports. |
+| B. **The knee's x position** | right knees median **-76 mm** (only 2% above zero); left knees median **+78 mm** (99% above zero). **Decisive.** |
+
+**Why position works.** DICOM x increases towards the patient's left, and the
+coordinate origin sits near the body's midline. A knee is never on the midline:
+it is 7 to 9 cm to one side. So right knees sit at negative x and left knees at
+positive x. The explanation is plausible, but the **evidence** is what we trust:
+the report answer key confirmed it.
+
+**The rule, in order of trust:**
+1. a written side (DICOM tag or description text), if there is one;
+2. otherwise, the sign of the image centre's x coordinate;
+3. within **20 mm** of zero, unknown (evidence too weak).
+
+**Verified at full scale:** the position rule agreed with the written side on
+**2,255 of 2,282** studies that had both (**98.8%**). Final coverage: **4,334 of
+4,407 (98.3%)**. The 73 unknowns are simply not mirrored.
+
+**The mirroring itself** happens at training and submission time, not in the
+cache: for a left knee, reverse the sagittal slice order (sagittal slices step
+along x) and flip coronal and axial images horizontally (their columns run along
+x).
+
+**A consequence for augmentation:** random left-right flipping, the most common
+image augmentation in deep learning, is **forbidden** here. It would turn medial
+into lateral and corrupt four labels.
+
+### 13.7 Brightness normalisation
+
+MRI has **no absolute brightness scale**. The same tissue has different values on
+different scanners, and the data spans 16 sites. Each series is rescaled: values
+below the 0.5th percentile become 0 and values above the 99.5th percentile become
+255, linear in between. Using percentiles rather than the minimum and maximum
+ignores a few extreme pixels.
+
+### 13.8 The cache
+
+All studies go into **one file**, a NumPy array of shape (4,407, 3, 24, 160,
+160) stored as bytes (`uint8`): 1.8 MB per study, **8.1 GB** total. A single
+**memory-mapped** file is read piece by piece as needed, so it never has to fit in
+memory. A small index CSV records, per study, which planes were found, the side,
+where the side came from, the x position, and any errors.
+
+**Parallelism:** 4 worker processes read studies at once, one per CPU core. One
+bad study is caught and recorded, and never stops the other 4,406.
+
+---
+
+## Chapter 14. Stage 3: training the model
+
+### 14.1 The split
+
+```
+4,407 studies
+ |-- 58 with real labels  -> REAL validation. NEVER trained on. NEVER used to choose.
+ '-- 4,349 report-labelled
+      |-- 434 (10%)       -> derived validation: chooses the best epoch
+      '-- 3,915           -> training
+```
+
+A fixed random seed (42) makes the split identical on every run, so runs are
+comparable.
+
+### 14.2 What one training example looks like
+
+- **Input:** a (3, 24, 160, 160) block of bytes: 3 planes x 24 slices. Left knees
+  are mirrored first.
+- **Plane mask:** 3 true/false values saying which planes exist.
+- **Targets:** 12 soft targets.
+- **Weights:** 12 values, 0 where the label is unknown (`no_text`), so unknown
+  findings contribute nothing to the loss.
+
+### 14.3 Soft targets
+
+| Basis | Training target | Derived-validation target |
+|---|---|---|
+| asserted | 0.95 | 1 |
+| hedged | 0.75 | 1 |
+| denied | 0.02 | 0 |
+| suppressed | 0.10 | 0 |
+| absent | 0.10 | 0 |
+| mentioned_only | 0.15 | 0 |
+| no_text | (weight 0) | (excluded) |
+
+**These values are judgement calls, not measurements.** They encode "a clear
+statement is more trustworthy than silence". They could be estimated from the 58
+(how often is an `absent` actually absent?), at the cost of using the 58 once
+more. That is a known lever with a known price.
+
+### 14.4 The network, shape by shape
+
+```
+input  (B, 3, 24, 160, 160) bytes        B = studies per batch (4)
+  -> scale to 0..1, normalise to ImageNet statistics
+  -> reshape to (B x 72, 1, 160, 160)    every slice becomes its own image
+  -> copy grey into 3 channels
+  -> ResNet18 (pretrained)               -> (B x 72, 512)   one summary per slice
+  -> reshape to (B, 3, 24, 512)
+  -> + plane embedding                   a learned 512-number tag per plane, so the
+                                           network knows which view a slice came from
+  -> reshape to (B, 72, 512)
+  -> gated attention: score = w . (tanh(A f) x sigmoid(G f))   -> (B, 72)
+  -> missing planes' slices set to -infinity, then softmax     -> weights summing to 1
+  -> weighted sum of slice summaries     -> (B, 512)   one summary per study
+  -> LayerNorm, Dropout 0.2, Linear 512 -> 12
+  -> 12 logits -> sigmoid -> 12 probabilities
+```
+
+- The **same** ResNet18 reads all 72 slices (**shared weights**). It learns one
+  way of seeing, applied everywhere.
+- The **plane embedding** matters because the same pixel pattern means different
+  things in a sagittal and an axial view.
+- If a study has **no** readable plane, attention falls back to uniform weights
+  instead of producing an error.
+- **Dropout** randomly zeros 20% of values during training so the head cannot
+  lean on any single feature, which reduces overfitting.
+
+### 14.5 The loss
+
+**Binary cross-entropy** per finding, the standard loss for yes/no probabilities.
+It punishes confident wrong answers heavily. Two adjustments:
+
+- **pos_weight:** for each finding, the ratio of negatives to positives in the
+  training labels, **clamped between 1 and 10**. Rare findings get their
+  positives up-weighted, because the metric weights all twelve equally. The cap
+  of 10 exists because the labels are noisy: a huge weight would amplify the
+  noise along with the signal.
+- **Masking:** multiply by the per-finding weights, so unknown labels contribute
+  nothing, and average over what remains.
+
+### 14.6 The optimiser and schedule
+
+| Setting | Value | What it does |
+|---|---|---|
+| Optimiser | AdamW | adapts the step size per weight; "W" = weight decay done properly |
+| Learning rate | 3e-4 peak | how big each correction is |
+| Weight decay | 1e-4 | gently shrinks weights, discouraging over-complex solutions |
+| Schedule | OneCycle, 10% warm-up | ramps the rate up, then anneals it down; stable and fast |
+| Gradient clipping | 1.0 | caps any single update, preventing blow-ups |
+| Mixed precision (AMP) | on for GPU | does most maths in 16-bit, roughly doubling speed on a T4 |
+| Batch | 4 studies (288 slices) | fits comfortably in T4 memory |
+| Epochs | 12 | one epoch = one pass over the 3,915 training studies |
+| Seed | 42 | reproducibility |
+| Time budget | 480 minutes | stops before another epoch would pass the budget; the session limit is 540 |
+
+The harmless yellow warning, "`lr_scheduler.step()` before `optimizer.step()`",
+comes from AMP deliberately skipping a step or two at the very start while it
+calibrates its scaling.
+
+### 14.7 Augmentation
+
+The only augmentation is **brightness jitter**: each study is scaled by a random
+factor between 0.85 and 1.15, imitating the brightness differences between sites.
+Flips are deliberately excluded (Section 13.6).
+
+### 14.8 Every epoch, and the checkpoint
+
+After every epoch the script prints the loss, the **derived AUC** and the **REAL
+AUC**. If the derived AUC is the best so far, it saves `knee_model_best.pt`,
+containing the weights **and** everything needed to rebuild the model exactly:
+label order, slice count, image size, whether mirroring was used, the
+architecture name, the epoch, the scores and the script version.
+
+### 14.9 The first real numbers
+
+```
+train 3915   validate on derived 434   validate on REAL 58
+device: Tesla T4
+epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)
+```
+
+After a single pass the model already ranks better than chance on labels it has
+never seen. At 3.6 minutes per epoch, 12 epochs take about 45 minutes, a small
+share of the weekly GPU quota. The loss of 1.07 is above the textbook 0.69 because
+of the up-weighting. Loss values are only comparable within one setup, so watch
+the trend, not the level.
+
+---
+
+## Chapter 15. Stage 4: the submission
+
+### 15.1 How a code competition works
+
+You do not upload predictions. You submit a **notebook**. When you submit, Kaggle
+re-runs it with the **hidden** test set swapped in, with **Internet off**. So the
+notebook must:
+- need nothing from the Internet (the model is rebuilt from our saved checkpoint,
+  not downloaded);
+- make no assumption about which or how many studies there are;
+- survive a study it cannot read.
+
+### 15.2 What it does
+
+1. Load the checkpoint, rebuild the identical network, and check the label order
+   matches.
+2. For every test study, run **exactly the same preparation code** as training.
+   The DICOM-reading block is a copy, and a test fails if the copies differ.
+3. Mirror left knees, if the model was trained that way.
+4. Predict in batches of 8. Worker processes read DICOMs while the GPU predicts.
+5. Any study with no readable image gets **0.5** for every finding. For AUC, 0.5
+   sits in the middle of the ranking and claims nothing.
+6. Copy `sample_submission.csv`'s columns **in its order**, check there are no
+   gaps or duplicates, and write `submission.csv`.
+
+**Why copy the sample's column order:** a submission with two columns swapped
+still scores, but it scores the wrong findings, and it looks exactly like a bad
+model. Nothing crashes to warn you.
+
+**A subtle detail:** the worker processes are started **before** the model touches
+the GPU. Copying a process that already holds a GPU connection is a known cause of
+hangs.
+
+---
+
+# PART V. ENGINEERING DISCIPLINE
+
+## Chapter 16. How we test and validate
+
+### 16.1 Layers of checking
+
+| Layer | What it catches | Example |
+|---|---|---|
+| **Automated tests** (180, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
+| **Drift tests** | copies of shared code diverging | the volume block must be identical in preprocess and submission |
+| **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
+| **Built-in self-checks** | wrong assumptions at scale | the position rule re-checked on 2,282 studies |
+| **Measurement against the 58** | whether labels and model are actually right | F1 per finding; REAL AUC per finding |
+| **Hypothesis switches** | plausible guesses that are wrong | all three contradicted |
+
+### 16.2 Why synthetic data
+
+Rule 2.4.b forbids copying competition data, so the tests build **fake DICOM
+files** with known properties (a bright stripe on one side, deliberately reversed
+file order, a knee placed at x = -80 mm with no side tag) and assert the pipeline
+does the right thing. Because we built the fakes, we know the right answer.
+
+### 16.3 What the tests pin down (selection)
+
+- A sagittal stack comes out in the same order whichever way the scanner points
+  the normal.
+- Slices are ordered by position, not by file name.
+- An image whose row direction points the "wrong" way is flipped, and exactly
+  mirrored.
+- "SAG T2 FS" is **not** read as a side: Turkish *sağ* (right) loses its accent
+  and becomes "sag", the universal abbreviation for sagittal.
+- "BRIGHT" does not count as "right".
+- The position rule: -76 mm is right, +78 mm is left, 5 mm is unknown.
+- A written side beats position, and both are recorded.
+- Mirroring twice gives back the original.
+- The model's output is finite with missing planes, and **a missing plane's
+  pixels cannot change the output at all**.
+- The label reader: every negation mechanism, pseudo-negation, compound words,
+  word boundaries, Greek normalisation, context suppression.
+- The whole preprocess, then train, then submit chain runs on a synthetic mount
+  and produces a submission with the right rows and columns.
+
+### 16.4 The two bugs the end-to-end test caught before Kaggle
+
+1. The plane-coverage report used `>>` (bit shift) on a pandas column, which
+   pandas does not support. The full preprocessing run would have **crashed at
+   its final report after 34 minutes of work**.
+2. On tiny data every AUC can be undefined, so no epoch ever beat the starting
+   "best", and **no checkpoint was saved**. The first epoch is now always saved.
+
+---
+
+## Chapter 17. Every mistake so far, and what it taught
+
+The mistakes are the most educational part of the build. Each one is a pattern
+you will meet again.
+
+| # | Mistake | How it showed | Lesson |
+|---|---|---|---|
+| 1 | Summing a mostly-empty column | "ACL 0.5%" when the truth was "58 labelled studies" | Count empty cells separately. Missing data can look like rare data |
+| 2 | `Path.suffix` on dotted UIDs | files "had" extensions like `.1054370858...` | Know your data's naming before using convenience functions |
+| 3 | "Is this prose?" by length | a 64-character UID passed as a report | Prose has spaces; test the property you actually mean |
+| 4 | Hard-coded mount path | `FileNotFoundError` on the first run | Search for a file that only exists in the right place |
+| 5 | English "not" missing from negation | "is not torn" read as a tear | Test the obvious phrasings in every language, English included |
+| 6 | OA as whole phrases | Medial OA found in 0.7% vs 26% true | Model the way people actually write, not the textbook term |
+| 7 | Turkish negator at the end | every Turkish denial read as positive | Languages differ in *structure*, not just vocabulary |
+| 8 | Normality assertions ignored | "LCL und MCL intakt" not read as negative | "Normal" is also a way of saying "no" |
+| 9 | Missing word boundaries | "sin" inside "sinovitis", "normal" inside "abnormal" | Boundaries on both sides, always |
+| 10 | Turkish/German morphology, three times | suffixes broke matches in three different term types | Fix a recurring class in one place, not phrase by phrase |
+| 11 | Greek micro sign vs mu | Greek reports matched nothing | Identical-looking characters can differ; normalise text |
+| 12 | Macro F1 over 10 findings in one run and 12 in the other | an improvement of 0.10 looked like 0.006 | Compare like with like; "found nothing" scores 0 |
+| 13 | Chained notebook cells | `NameError` after a kernel restart | Self-contained scripts; one cell |
+| 14 | F1-only hypothesis verdict | a clear improvement called "inconclusive" | Check your test can detect the effect you are looking for |
+| 15 | Suppressed matches counted as vocabulary gaps | 500 fake "Contusion gaps" | Keep categories that mean different things apart |
+| 16 | Stale browser tab | an old script re-run, old numbers | Print a version line first |
+| 17 | `>>` on a pandas column | caught by the end-to-end test | Run the whole chain on fake data before the real one |
+| 18 | Undefined AUC meant no checkpoint was saved | caught by the end-to-end test | Handle the degenerate case explicitly |
+| 19 | Side known for only 52% of knees | trial laterality report | Look for the information in several places and cross-check them |
+| 20 | Cache size stated as 1 GB | the real run wrote 8.1 GB | Cross-check an estimate against the trial you already have |
+
+---
+
+# PART VI. WHERE WE ARE
+
+## Chapter 18. Status
+
+| Stage | State | Key number |
+|---|---|---|
+| Reconnaissance | done | 58 labelled of 4,407 |
+| Labels from reports (v8) | saved on Kaggle | macro F1 **0.650** on the 58 |
+| Preprocessing (v2) | saved on Kaggle | 4,407 studies, 0 errors, side known for 98.3% |
+| Training (v2) | running | epoch 0: derived AUC 0.686, REAL AUC 0.629 |
+| Submission | ready to run after training | first leaderboard score pending |
+
+The expectation for this first model (an estimate, not a promise): a REAL AUC
+somewhere between 0.60 and 0.75. Its job is to prove the pipeline end to end and
+to set a baseline that every later change must beat.
+
+## Chapter 19. What to try next, roughly in order of value
+
+Each change must be judged by the **REAL AUC** (and the leaderboard), one change
+at a time, so we know what caused what.
+
+1. **Finish the baseline:** read the per-finding REAL AUC, submit, and compare the
+   leaderboard score with the REAL AUC. If they are close, the 58 are a
+   trustworthy guide.
+2. **Better labels where the model is weakest:** the meniscal-degeneration
+   hypothesis, then the largest `mentioned_only` gaps (PF OA, Medial Meniscus).
+   Better targets raise the ceiling for everything downstream.
+3. **More image detail:** more slices (or all of them) and larger images (224
+   pixels). This is limited by the 20 GB output cap and by GPU time.
+4. **Plane-aware reading:** findings have preferred planes (ACL on sagittal, MCL
+   on coronal, Baker's on axial). The attention can learn this itself; checking
+   what it attends to is a useful diagnostic.
+5. **Bigger or better backbones,** then **ensembles** (averaging several models),
+   the most reliable late-stage gain.
+6. **Soft targets estimated from data** rather than set by judgement.
+7. **The language-model label reader,** as a second opinion on the reports, with
+   rule compliance documented (rules 2.6 and 2.8).
+8. **Efficiency track:** time the submission notebook; our light model may
+   compete there.
+
+## Chapter 20. Risks and honest limits
+
+- **Label noise is the ceiling.** The model learns from labels that are right
+  about 65% of the time by F1. It can average away random errors, not systematic
+  ones.
+- **The 58 are a small, noisy yardstick.** An AUC difference of a few hundredths
+  on one finding is usually not real (Section 8.4).
+- **The 58 have been looked at a lot.** We read their errors to improve the
+  reader, so reader scores on them are optimistic. For the image model we have
+  kept them out of every decision, and that must stay true.
+- **Site differences.** 16 sites mean different scanners, sequences and
+  languages. The hidden test may weight them differently.
+- **Resolution.** 160 pixels and 24 slices may be too coarse for small tears.
+- **Time.** Five submissions a day, a 22 October deadline, and about 30 GPU hours
+  a week. Changes should be chosen by expected value, not curiosity.
+
+---
+
+# PART VII. OWNING IT
+
+## Chapter 21. Your thought process, polished
+
+### 21.1 What you did well, in best-practice terms
+
+| Your instinct | Its name in the field | Why it matters |
+|---|---|---|
+| "How do we test, how do we see if it is accurate?" | validation-first development | you asked for measurement before code, the right order |
+| "No downloads, work where the data lives" | compute-to-data | the only viable approach at 569 GB |
+| "Only .py files, paste into one cell" | reproducible, self-contained artefacts | exactly what the winner's obligations require |
+| "Should I overwrite the cell or add one?" | single source of truth | two copies of the truth eventually disagree |
+| "Is the multi-cell labels notebook right?" | clean re-run from scratch | the only run that proves anything is one from an empty state |
+| "I don't want to look like I vibe coded this" | understanding debt | the right worry: code you cannot explain, you cannot fix |
+
+### 21.2 Your original request, refined
+
+What you asked at the start (paraphrased):
+
+> "Help me build this, beginner-friendly, with best practices, and show me how to
+> test that it is accurate."
+
+A sharper version that gets better help from any engineer or AI:
+
+> "Goal: a valid Kaggle submission for RSNA knee abnormalities by 22 October,
+> ranked by macro AUC over 12 findings. Constraints: Kaggle-only compute, no data
+> downloads, each notebook one pasteable .py file, private repo. Definition of
+> done for each step: it runs from a clean notebook, prints its version, and
+> reports a number I can compare with the last run. Before building anything,
+> tell me how we will know if it is wrong. Explain every decision for a beginner,
+> including the alternative you rejected and why."
+
+What changed: a **goal with a metric**, explicit **constraints**, a **definition
+of done**, and a request for the **failure test first**. Those four things turn
+"help me" into a specification.
+
+### 21.3 Habits to keep
+
+1. **Ask "how would we know if this is wrong?"** before accepting any result.
+2. **Change one thing at a time**, so a score change has one cause.
+3. **Paste whole outputs**, and say which number surprises you.
+4. **Distrust good news more than bad news.** A sudden jump usually means leakage
+   or a bug.
+5. **Write the reason down** when you choose something. Future you will not
+   remember it.
+
+## Chapter 22. Questions you should be able to answer
+
+**Q: Why not just train on the 58 labelled studies?**
+A: Fifty-eight is far too few to learn twelve findings from 3-D images, and it is
+the only honest yardstick we have. Train on it and nothing is left to measure
+with.
+
+**Q: Where do the training labels come from?**
+A: A multilingual rule-based reader of the radiology reports: vocabulary per
+finding and language, with negation, hedging, normality assertions, section
+filtering and context suppression. Macro F1 0.650 against the 58.
+
+**Q: Why rules and not a language model?**
+A: Free, offline, runs inside Kaggle, and every label is traceable to the words
+that produced it. A language-model reader was built but not used. It remains an
+option for label quality.
+
+**Q: How do you know the labels are good enough?**
+A: They are measured against the 58 every round, with counts shown beside rates.
+They are imperfect (F1 0.650); the image model is trained with soft targets that
+reflect how certain each label is.
+
+**Q: What does the model actually look at?**
+A: One fluid-sensitive series in each of three planes, 24 slices each, resized to
+160 x 160, all oriented consistently, with left knees mirrored to look like right
+knees.
+
+**Q: How do you know which knee it is?**
+A: The DICOM tag or description when present. Otherwise the knee's x position:
+DICOM x increases towards the patient's left and the knee sits off the midline.
+That rule agreed with the written side on 98.8% of 2,282 studies.
+
+**Q: Why no flip augmentation?**
+A: Flipping swaps medial and lateral, which would corrupt four of the twelve
+labels.
+
+**Q: Why attention?**
+A: A finding may be on 2 of 72 slices. Averaging would dilute it; attention
+learns which slices matter.
+
+**Q: Why sigmoid outputs?**
+A: The findings co-occur. Each needs its own independent probability.
+
+**Q: How do you choose the best model without leaking the 58?**
+A: Checkpoints are chosen on a 434-study split with derived labels. The 58 are
+only reported, never used to choose.
+
+**Q: What is the metric, in plain words?**
+A: For each finding: if you pick one scan with it and one without, how often does
+the model score the right one higher? Average that over the twelve findings.
+
+**Q: What is the biggest weakness?**
+A: Label noise from the report reader, especially for Synovitis and Contusion, and
+the small size of the real yardstick.
+
+## Chapter 23. Glossary
+
+| Term | Meaning |
+|---|---|
+| **ACL / PCL / MCL / LCL** | anterior cruciate / posterior cruciate / medial collateral / lateral collateral ligament |
+| **AMP** | automatic mixed precision: faster GPU maths in 16-bit where safe |
+| **Anisotropic voxels** | 3-D pixels that are longer in one direction (here 0.28 x 0.28 x 3.5 mm) |
+| **Attention (gated)** | learned weighting of many inputs by importance, with a gating factor |
+| **AUC-ROC** | the probability that a random positive is ranked above a random negative |
+| **Axial / Coronal / Sagittal** | top-down / front-on / side-on slicing planes |
+| **Baker's cyst** | fluid-filled cyst behind the knee |
+| **Basis** | our recorded reason for each derived label |
+| **Batch** | examples processed together in one step |
+| **BCE** | binary cross-entropy, the loss for yes/no probabilities |
+| **Checkpoint** | a saved copy of the model's weights and settings |
+| **Code competition** | submissions are notebooks re-run by Kaggle on hidden data |
+| **Condyle** | rounded end of a bone (femoral condyles) |
+| **Contusion** | bone bruise without a fracture line |
+| **CNN** | convolutional neural network |
+| **DICOM** | the standard medical-imaging file format: pixels plus tagged header |
+| **Derived label** | a label produced by our report reader rather than by an expert |
+| **Dropout** | randomly zeroing values during training to reduce overfitting |
+| **Effusion** | excess joint fluid |
+| **Epoch** | one pass over the training data |
+| **F1** | harmonic mean of precision and recall |
+| **Fat suppression / fluid-sensitive** | sequences where fat is dark and fluid bright |
+| **Feature vector** | a list of numbers summarising an input (512 per slice here) |
+| **Hedge** | wording that expresses uncertainty ("possible", "likely") |
+| **ImageNet** | 1.2 million labelled photos used to pretrain image networks |
+| **Leakage** | evaluation information entering training |
+| **LPS** | DICOM patient axes: x to Left, y to Posterior, z to Superior |
+| **Macro average** | the unweighted mean over categories |
+| **Memmap** | a file used as an array, read piece by piece from disk |
+| **Meniscus** | C-shaped fibrocartilage pad between femur and tibia |
+| **Negation scope** | the span of text a negator applies to |
+| **OA** | osteoarthritis |
+| **Osteophyte** | a bone spur at a joint margin, a sign of OA |
+| **Overfitting** | memorising training data instead of learning the pattern |
+| **Plane embedding** | a learned tag telling the model which plane a slice came from |
+| **pos_weight** | the up-weighting of positives for rare findings in the loss |
+| **Precision / Recall** | correctness of positive calls / coverage of true positives |
+| **Pretraining / transfer learning** | starting from weights learned on another task |
+| **Pseudo-negation** | a phrase containing a negator that asserts the opposite |
+| **ResNet18** | an 18-layer residual CNN with 11.7 million parameters |
+| **Series / Study / Instance** | one sequence / one exam / one slice, in DICOM |
+| **Sigmoid** | squashes a number to 0..1; one per finding here |
+| **Soft target** | a training target between 0 and 1 expressing confidence |
+| **Synovitis** | inflammation of the joint lining |
+| **T1 / T2 / PD** | MRI weightings that set which tissues are bright |
+| **Tibial plateau** | the flat top of the tibia |
+| **Trochlea** | the groove at the front of the femur where the patella slides |
+| **Weak supervision** | training on approximate labels from a cheaper source |
+| **Weight decay** | gently shrinking weights to discourage over-complex solutions |
+
+---
+
+## Appendix A. Kaggle settings at a glance
+
+| Notebook | Accelerator | Internet | Inputs | Runtime |
+|---|---|---|---|---|
+| labels_from_reports | None (CPU) | Off | competition | ~3 min |
+| preprocess_images | None (CPU) | Off | competition | ~34 min full (set `LIMIT = None`) |
+| train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch |
+| make_submission | GPU | **Off** | competition + training notebook | ~1 min on the public 3 studies |
+| 03_which_knee (diagnostic) | None (CPU) | Off | competition | ~5 min |
+
+## Appendix B. Commit history, as a story
+
+| Commit | What happened |
+|---|---|
+| `5101e13` | repository scaffolded |
+| `c8cb770` | made Kaggle-native: no downloads |
+| `8403b14`, `5ffceb4` | find the data instead of assuming its path; recon bugs fixed by running it |
+| `a67273d` | replaced guesses about the data with measurements (the 58-label discovery) |
+| `2fa243f` | first report-label pipeline (the earlier library) |
+| `a643ce5`, `a3e606d` | fresh start: pasteable scripts 01 and 02 |
+| `4340d0b`, `0f71a94`, `684a47b` | label reader built and improved; misleading metric corrected |
+| `71cfd45` | the three chained label cells consolidated into one script |
+| `48c14a5` | Greek, context suppression, Synovitis as radiologists write it |
+| `5fa4e7c` | labelling hypotheses tested instead of assumed |
+| `95b803c` | image pipeline: preprocess, train, submit |
+| `d6905a9` | diagnostic to find which knee |
+| `154a3f0` | side from the knee's position |
+| `5e8662e` | cache size corrected to 8 GB |
