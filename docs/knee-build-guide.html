@@ -1249,7 +1249,8 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <div class="why"><b>Why copy the sample's columns</b>Two swapped columns still score, but they score the wrong findings and look exactly like a bad model. Nothing crashes to warn you. Also: worker processes start before the model touches the GPU, because copying a process that already holds a GPU connection is a known cause of hangs.</div>
 <h3>The first submission run, and a 14-minute search</h3>
 <p>The first run (v2) on the 3 public test studies was correct: 3 rows, 13 columns, every knee's side found (2 by position, 1 by tag), no unreadable study. But it took <strong>14.1 minutes</strong>, when preparing a study takes about 1.5 seconds.</p>
-<p>The cause was how the scripts <strong>looked for their input files</strong>: <code>sorted(root.rglob(name))</code>. <code>rglob</code> walks every folder under the inputs, and <code>sorted</code> makes it finish the whole walk before returning the first hit. The inputs include about 29,000 DICOM folders. On a laptop that walk takes 0.2 seconds (measured on 150,000 files). On Kaggle the inputs are <strong>network storage</strong>, where listing one folder is a round trip, so three walks at roughly 10 ms a folder is about 14 minutes. That per-folder cost is an estimate that fits the timing; version 3 prints how long the search takes, so the next run measures it.</p>
+<p>The cause was how the scripts <strong>looked for their input files</strong>: <code>sorted(root.rglob(name))</code>. <code>rglob</code> walks every folder under the inputs, and <code>sorted</code> makes it finish the whole walk before returning the first hit. The inputs include about 29,000 DICOM folders. On a laptop that walk takes 0.2 seconds (measured on 150,000 files). On Kaggle the inputs are <strong>network storage</strong>, where listing one folder is a round trip, so three walks at roughly 10 ms a folder is about 14 minutes. That per-folder cost was an estimate that fitted the timing, so version 3 was made to print how long its search takes.</p>
+<p><strong>Measured on the next run (v3):</strong> <code>inputs found in 1.4 s</code>, and the whole run took <strong>0.1 minutes</strong> instead of 14.1. The predictions were identical to v2 to the last digit, which confirms the fix changed only the speed.</p>
 <div class="why"><b>The fix, v3</b>Search the shallowest folders first, stop at the first hit, and never enter <code>train_series/</code> or <code>test_series/</code>. Tests plant a file only inside a DICOM folder and check the search cannot find it. Nothing needs re-running: the same files are found, so every output is the same. It matters for the hidden test run and for the efficiency track, which rewards runtime.</div>
 </section>
 
@@ -1326,7 +1327,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Labels from reports (v8)</td><td>saved on Kaggle</td><td>macro F1 0.650 on the 58</td></tr>
 <tr><td>Preprocessing (v2)</td><td>saved on Kaggle</td><td>4,407 studies, 0 errors, side known for 98.3%</td></tr>
 <tr><td>Training (v2)</td><td>done</td><td>best epoch 4: derived AUC 0.800, <strong>REAL AUC 0.749</strong></td></tr>
-<tr><td>Submission (v2)</td><td>ran on the public 3 studies</td><td>correct output, but 14.1 min: file search fixed in v3; leaderboard score pending</td></tr>
+<tr><td>Submission (v3)</td><td>ran on the public 3 studies</td><td>correct output in 0.1 min (v2 took 14.1); leaderboard score pending</td></tr>
 </table></div>
 <p>The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline landed at 0.749. It proves the pipeline works end to end and sets the number every later change must beat. The run also showed overfitting after epoch 4.</p>
 </section>
@@ -1467,7 +1468,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>labels_from_reports</td><td>CPU</td><td>Off</td><td>competition</td><td>~3 min</td></tr>
 <tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>~34 min full</td></tr>
 <tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks</td><td>~3.6 min / epoch</td></tr>
-<tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook</td><td>v2: 14.1 min on 3 public studies; v3 about 1 min (estimate)</td></tr>
+<tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook</td><td>v3: 0.1 min on 3 public studies (v2 took 14.1)</td></tr>
 <tr><td>03_which_knee</td><td>CPU</td><td>Off</td><td>competition</td><td>~5 min</td></tr>
 </table></div>
 <p style="color:var(--muted);font-size:14px;margin-top:28px">The same content lives in the repo as <code>docs/UNDERSTANDING_THE_BUILD.md</code>, with the full commit history as a story in its appendix.</p>

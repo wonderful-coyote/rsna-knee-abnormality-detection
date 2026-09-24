@@ -1470,8 +1470,12 @@ inputs include the DICOM folders: about 29,000 of them (4,407 studies, 24,371
 series). On a laptop that walk takes a fraction of a second (measured: 0.2 s for
 150,000 files). On Kaggle the inputs are **network storage**, where listing one
 folder is a round trip, so three walks at roughly 10 ms per folder is about 14
-minutes. That per-folder cost is an estimate that fits the timing; version 3
-prints how long the search takes, so the next run measures it.
+minutes. That per-folder cost was an estimate that fitted the timing, so
+version 3 was made to print how long its search takes.
+
+**Measured on the next run (v3):** `inputs found in 1.4 s`, and the whole run took
+**0.1 minutes** instead of 14.1. The predictions were identical to v2 to the last
+digit, which confirms the fix changed only the speed.
 
 **The fix (v3 of preprocess, train and submission):** search the shallowest
 folders first, stop at the first hit, and never enter `train_series/` or
@@ -1577,7 +1581,7 @@ you will meet again.
 | Labels from reports (v8) | saved on Kaggle | macro F1 **0.650** on the 58 |
 | Preprocessing (v2) | saved on Kaggle | 4,407 studies, 0 errors, side known for 98.3% |
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
-| Submission (v2) | ran on the public 3 studies | correct output, but 14.1 min: file search fixed in v3 (Section 15.3); leaderboard score pending |
+| Submission (v3) | ran on the public 3 studies | correct output in 0.1 min (v2 took 14.1; Section 15.3); leaderboard score pending |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749. It proves the pipeline works end to end and sets the number
@@ -1798,7 +1802,7 @@ the small size of the real yardstick.
 | labels_from_reports | None (CPU) | Off | competition | ~3 min |
 | preprocess_images | None (CPU) | Off | competition | ~34 min full (set `LIMIT = None`) |
 | train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch |
-| make_submission | GPU | **Off** | competition + training notebook | v2: 14.1 min on the public 3 studies; v3 expected about 1 min (estimate) |
+| make_submission | GPU | **Off** | competition + training notebook | v3: 0.1 min on the public 3 studies (v2 took 14.1) |
 | 03_which_knee (diagnostic) | None (CPU) | Off | competition | ~5 min |
 
 ## Appendix B. Commit history, as a story
