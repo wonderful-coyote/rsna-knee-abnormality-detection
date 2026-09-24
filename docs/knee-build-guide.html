@@ -1,0 +1,1398 @@
+<title>Knee MRI Build Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@87,500;87,600;87,700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#f7f8f6; --surface:#ffffff; --ink:#172120; --ink-2:#44524f; --muted:#6b7876;
+  --rule:#d8dedb; --rule-2:#e8ece9;
+  --accent:#0f6b77; --accent-soft:#e0eff0; --accent-ink:#0b525b;
+  --warn:#94490c; --warn-soft:#f6eadb;
+  --s1:#2a78d6; --s2:#eb6834;
+  --display:"Archivo","Helvetica Neue",Arial,sans-serif;
+  --body:"Literata",Georgia,"Times New Roman",serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#101615; --surface:#161e1d; --ink:#e2ebe9; --ink-2:#b3c0bd; --muted:#8b9896;
+    --rule:#2b3634; --rule-2:#1f2927;
+    --accent:#5ec2ce; --accent-soft:#15302f; --accent-ink:#8fd8e0;
+    --warn:#e3a266; --warn-soft:#2d2318;
+    --s1:#3987e5; --s2:#d95926;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#101615; --surface:#161e1d; --ink:#e2ebe9; --ink-2:#b3c0bd; --muted:#8b9896;
+  --rule:#2b3634; --rule-2:#1f2927;
+  --accent:#5ec2ce; --accent-soft:#15302f; --accent-ink:#8fd8e0;
+  --warn:#e3a266; --warn-soft:#2d2318;
+  --s1:#3987e5; --s2:#d95926;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.65;padding-inline:20px;padding-block:0 64px}
+a{color:var(--accent-ink);text-underline-offset:2px}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+.layout{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:1fr;gap:40px}
+@media (min-width:1040px){.layout{grid-template-columns:240px minmax(0,1fr)}}
+
+/* table of contents */
+.toc{font-family:var(--display);font-size:14px;line-height:1.4}
+@media (min-width:1040px){
+  .toc{position:sticky;top:env(safe-area-inset-top,0px);align-self:start;max-height:100vh;overflow-y:auto;padding-block:32px 24px}
+  .toc summary{display:none}
+}
+.toc summary{cursor:pointer;font-weight:600;padding-block:14px;border-bottom:1px solid var(--rule);list-style:none}
+.toc summary::-webkit-details-marker{display:none}
+.toc summary::after{content:" +";color:var(--muted)}
+.toc details[open] summary::after{content:" -"}
+.toc .brand{font-weight:700;font-size:15px;letter-spacing:.01em;margin-bottom:18px;display:block;color:var(--ink);text-decoration:none}
+.toc ol{list-style:none;margin:0;padding:0}
+.toc .p{margin-top:14px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.toc li a{display:block;padding-block:3px;color:var(--ink-2);text-decoration:none}
+.toc li a:hover{color:var(--accent-ink)}
+.toc li a span{font-family:var(--mono);font-size:12px;color:var(--muted);display:inline-block;min-width:24px}
+
+main{min-width:0;padding-block:32px 0}
+.col{max-width:70ch}
+header.top{padding-block:8px 28px;border-bottom:1px solid var(--rule);margin-bottom:12px}
+.eyebrow{font-family:var(--display);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent-ink);font-weight:600}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(34px,5vw,50px);line-height:1.05;letter-spacing:-.01em;margin:10px 0 14px;text-wrap:balance}
+.sub{font-size:19px;color:var(--ink-2);max-width:60ch;margin:0}
+.meta{font-family:var(--mono);font-size:12.5px;color:var(--muted);margin-top:16px}
+
+.part{margin-top:72px;padding-top:18px;border-top:3px solid var(--ink)}
+.part .eyebrow{color:var(--muted)}
+.part h2.part-title{font-family:var(--display);font-size:30px;font-weight:700;margin:6px 0 0;letter-spacing:-.005em}
+section.ch{margin-top:44px}
+h2.ch-title{font-family:var(--display);font-weight:600;font-size:25px;line-height:1.2;margin:0 0 10px;text-wrap:balance;display:flex;gap:12px;align-items:baseline}
+h2.ch-title .n{font-family:var(--mono);font-size:15px;font-weight:500;color:var(--accent-ink)}
+h3{font-family:var(--display);font-weight:600;font-size:18.5px;margin:30px 0 6px;text-wrap:balance}
+h4{font-family:var(--display);font-weight:600;font-size:16px;margin:22px 0 4px}
+p{margin:0 0 14px}
+ul,ol.num{margin:0 0 14px;padding-left:22px}
+li{margin-bottom:5px}
+code,.m{font-family:var(--mono);font-size:.84em;background:var(--rule-2);padding:1px 5px;border-radius:3px}
+pre{font-family:var(--mono);font-size:13px;line-height:1.5;background:var(--surface);border:1px solid var(--rule);padding:14px 16px;overflow-x:auto;border-radius:4px;margin:0 0 16px}
+strong{font-weight:600}
+.why{border-left:3px solid var(--accent);background:var(--accent-soft);padding:12px 16px;margin:0 0 16px;border-radius:0 4px 4px 0}
+.why b{font-family:var(--display);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent-ink);display:block;margin-bottom:2px}
+.caveat{border-left:3px solid var(--warn);background:var(--warn-soft);padding:12px 16px;margin:0 0 16px;border-radius:0 4px 4px 0}
+.caveat b{font-family:var(--display);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--warn);display:block;margin-bottom:2px}
+blockquote.pitch{margin:18px 0;padding:18px 20px;background:var(--surface);border:1px solid var(--rule);border-radius:4px;font-size:18px}
+
+.tbl{overflow-x:auto;margin:0 0 18px;border:1px solid var(--rule);border-radius:4px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.45}
+th,td{padding:8px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule-2)}
+th{font-family:var(--display);font-weight:600;font-size:13px;color:var(--ink-2);background:var(--rule-2)}
+tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:13px}
+td.hl{font-weight:600}
+
+figure.fig{margin:22px 0 26px;max-width:900px}
+.figbox{background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:14px;overflow-x:auto}
+.figbox svg{display:block;width:100%;height:auto;min-width:560px;color:var(--ink);font-family:var(--display)}
+figcaption{font-size:14px;color:var(--ink-2);margin-top:8px;line-height:1.5;max-width:75ch}
+figcaption b{font-family:var(--display);font-weight:600;color:var(--ink)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-family:var(--display);font-size:13px;color:var(--ink-2);margin:0 0 8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+
+/* negation examples */
+.neg{display:grid;gap:12px;margin:0 0 6px}
+.neg .ex{background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:12px 14px}
+.neg .kind{font-family:var(--display);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.neg .txt{font-family:var(--mono);font-size:14.5px;margin-top:4px;line-height:1.9}
+.cue{color:var(--accent-ink);font-weight:500;border-bottom:2px solid var(--accent)}
+.scope{background:var(--accent-soft);box-shadow:inset 0 -2px 0 var(--accent);padding-block:2px}
+.pseudo{color:var(--warn);font-weight:500;border-bottom:2px solid var(--warn)}
+.neg .res{font-family:var(--display);font-size:13.5px;color:var(--ink-2);margin-top:2px}
+
+.qa dt{font-family:var(--display);font-weight:600;margin-top:16px}
+.qa dd{margin:4px 0 0}
+.glossary{display:grid;grid-template-columns:1fr;gap:0;border:1px solid var(--rule);border-radius:4px;background:var(--surface)}
+.glossary div{display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:12px;padding:8px 12px;border-bottom:1px solid var(--rule-2);font-size:14.5px}
+.glossary div:last-child{border-bottom:0}
+.glossary dt{font-family:var(--display);font-weight:600}
+.glossary dd{margin:0;color:var(--ink-2)}
+@media (max-width:520px){.glossary div{grid-template-columns:1fr;gap:2px}}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0 0 16px}
+.steps>li{counter-increment:s;position:relative;padding-left:34px;margin-bottom:8px}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:1px;font-family:var(--mono);font-size:12px;width:22px;height:22px;border-radius:50%;border:1px solid var(--accent);color:var(--accent-ink);display:grid;place-items:center}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+html{scroll-behavior:smooth}
+</style>
+
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+<details id="tocd">
+<summary>Contents</summary>
+<a class="brand" href="#top">Knee MRI Build Guide</a>
+<ol>
+<li class="p">I · The problem</li>
+<li><a href="#c1"><span>1</span>The competition</a></li>
+<li><a href="#c2"><span>2</span>The data, as it is</a></li>
+<li class="p">II · The medicine</li>
+<li><a href="#c3"><span>3</span>Knee anatomy</a></li>
+<li><a href="#c4"><span>4</span>MRI from first principles</a></li>
+<li><a href="#c5"><span>5</span>The twelve findings</a></li>
+<li><a href="#c6"><span>6</span>Reports as data</a></li>
+<li class="p">III · The AI</li>
+<li><a href="#c7"><span>7</span>Core ML ideas</a></li>
+<li><a href="#c8"><span>8</span>How we measure</a></li>
+<li><a href="#c9"><span>9</span>Deep learning for images</a></li>
+<li class="p">IV · What we built</li>
+<li><a href="#c10"><span>10</span>The working setup</a></li>
+<li><a href="#c11"><span>11</span>Reconnaissance</a></li>
+<li><a href="#c12"><span>12</span>Labels from reports</a></li>
+<li><a href="#c13"><span>13</span>Preprocessing images</a></li>
+<li><a href="#c14"><span>14</span>Training the model</a></li>
+<li><a href="#c15"><span>15</span>The submission</a></li>
+<li class="p">V · Discipline</li>
+<li><a href="#c16"><span>16</span>Testing and validation</a></li>
+<li><a href="#c17"><span>17</span>Every mistake so far</a></li>
+<li class="p">VI · Where we are</li>
+<li><a href="#c18"><span>18</span>Status</a></li>
+<li><a href="#c19"><span>19</span>What to try next</a></li>
+<li><a href="#c20"><span>20</span>Risks and limits</a></li>
+<li class="p">VII · Owning it</li>
+<li><a href="#c21"><span>21</span>Your thought process</a></li>
+<li><a href="#c22"><span>22</span>Questions to answer</a></li>
+<li><a href="#c23"><span>23</span>Glossary</a></li>
+</ol>
+</details>
+</nav>
+
+<main id="top">
+<header class="top col">
+<div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
+<h1>Knee MRI Build Guide</h1>
+<p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
+<div class="meta">Written 24 Sep 2026 · after the first training run started · numbers are measured on the real data unless marked as an estimate or design choice</div>
+</header>
+
+<div class="col">
+<h3>The project in one paragraph</h3>
+<blockquote class="pitch">We are predicting twelve knee abnormalities from MRI scans. Only 58 of the 4,407 training scans carry expert labels, but every scan comes with a radiologist's free-text report in one of about a dozen languages. So we built a multilingual rule-based reader that turns those reports into training labels, measured it against the 58 real labels (macro F1 0.650), and used those derived labels to train an image model: a ResNet18 that looks at every slice of three MRI planes and uses attention to decide which slices matter. The 58 real labels are never used for training. They are kept back as the one honest measurement of whether the model is right.</blockquote>
+<p>If you can say that paragraph and explain every clause in it, you understand the project. The rest of this page explains every clause. Read Parts II and III before Part IV: the pipeline makes much more sense once you know what a meniscus is and what AUC measures.</p>
+
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 940 290" role="img" aria-label="The four notebooks: reports become labels on CPU, DICOMs become an 8.1 GB cache on CPU, both feed training on GPU with Internet on, and the checkpoint plus hidden test DICOMs feed the submission notebook with Internet off.">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<g font-size="12.5" fill="currentColor">
+<rect x="20" y="30" width="150" height="44" rx="4" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="4 3"/>
+<text x="95" y="49" text-anchor="middle">train.csv reports</text><text x="95" y="65" text-anchor="middle" fill-opacity=".7">4,407 · 12 languages</text>
+<rect x="20" y="120" width="150" height="44" rx="4" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="4 3"/>
+<text x="95" y="139" text-anchor="middle">train DICOMs</text><text x="95" y="155" text-anchor="middle" fill-opacity=".7">569 GB · 24,371 series</text>
+<rect x="20" y="220" width="150" height="44" rx="4" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="4 3"/>
+<text x="95" y="239" text-anchor="middle">hidden test DICOMs</text><text x="95" y="255" text-anchor="middle" fill-opacity=".7">swapped in on submit</text>
+
+<rect x="220" y="25" width="170" height="54" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="305" y="47" text-anchor="middle" font-weight="600">1 labels_from_reports</text><text x="305" y="65" text-anchor="middle" fill-opacity=".75">CPU · Internet off</text>
+<rect x="220" y="115" width="170" height="54" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="305" y="137" text-anchor="middle" font-weight="600">2 preprocess_images</text><text x="305" y="155" text-anchor="middle" fill-opacity=".75">CPU · Internet off · 34 min</text>
+
+<rect x="430" y="35" width="130" height="34" rx="17" fill="none" stroke="currentColor"/>
+<text x="495" y="56" text-anchor="middle">labels CSV</text>
+<rect x="430" y="125" width="130" height="34" rx="17" fill="none" stroke="currentColor"/>
+<text x="495" y="146" text-anchor="middle">8.1 GB cache</text>
+
+<rect x="610" y="70" width="170" height="54" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="695" y="92" text-anchor="middle" font-weight="600">3 train_image_model</text><text x="695" y="110" text-anchor="middle" fill-opacity=".75">GPU · Internet ON</text>
+<rect x="630" y="150" width="130" height="30" rx="15" fill="none" stroke="currentColor"/>
+<text x="695" y="169" text-anchor="middle">checkpoint .pt</text>
+<rect x="610" y="210" width="170" height="54" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="695" y="232" text-anchor="middle" font-weight="600">4 make_submission</text><text x="695" y="250" text-anchor="middle" fill-opacity=".75">GPU · Internet OFF</text>
+<rect x="805" y="220" width="120" height="34" rx="17" fill="none" stroke="currentColor"/>
+<text x="865" y="241" text-anchor="middle">submission.csv</text>
+
+<g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#a1)">
+<line x1="170" y1="52" x2="218" y2="52"/><line x1="170" y1="142" x2="218" y2="142"/>
+<line x1="390" y1="52" x2="428" y2="52"/><line x1="390" y1="142" x2="428" y2="142"/>
+<path d="M560,52 C590,52 585,88 608,90"/><path d="M560,142 C590,142 585,106 608,104"/>
+<line x1="695" y1="124" x2="695" y2="148"/><line x1="695" y1="180" x2="695" y2="208"/>
+<path d="M170,242 L608,242"/><line x1="780" y1="237" x2="803" y2="237"/>
+</g>
+</g>
+</svg>
+</div>
+<figcaption><b>The pipeline.</b> Four notebooks, run in order. Steps 1 and 2 are independent and can run at once. Each later step reads an earlier step's saved output, attached with + Add Input → Your Work. Nothing is downloaded or uploaded.</figcaption>
+</figure>
+</div>
+
+<!-- PART I -->
+<div class="part col"><div class="eyebrow">Part I</div><h2 class="part-title">The problem</h2></div>
+
+<section class="ch col" id="c1">
+<h2 class="ch-title"><span class="n">01</span>The competition</h2>
+<h3>What is being asked</h3>
+<p>RSNA (the Radiological Society of North America) runs <strong>Knee Abnormality Detection</strong> on Kaggle. For each knee MRI study in a hidden test set, predict a probability for each of twelve findings:</p>
+<pre>ACL, MCL, Medial Meniscus, Lateral Meniscus, Medial OA, Lateral OA,
+PF OA, Effusion, Synovitis, Baker's, Contusion, Fracture</pre>
+<p>The exact column names matter, including the apostrophe in <code>Baker's</code> and the spaces in the others.</p>
+
+<h3>How it is scored: macro AUC-ROC</h3>
+<p>Each finding gets an AUC-ROC score, and the twelve are <strong>averaged equally</strong>. Chapter 8 explains AUC properly. Two things to know now:</p>
+<ul>
+<li><strong>AUC measures ranking, not yes/no.</strong> Pick one scan with the finding and one without: how often does the model score the first one higher? 1.0 is a perfect ranking, 0.5 a coin flip. You never choose a threshold.</li>
+<li><strong>Macro averaging makes every finding equal.</strong> MCL (9 positives in the labelled sample) counts exactly as much as Effusion (35). A model that ignores rare findings loses a large share of the score, which is why the training loss up-weights them.</li>
+</ul>
+
+<h3>Prize and timeline</h3>
+<p><strong>$77,000 total.</strong> Main leaderboard $9,000 / $7,000 / $6,500 / $6,000 / $5,500, then $5,000 for each of 6th to 10th. A separate <strong>efficiency track</strong> ($7,000 / $6,000 / $5,000) rewards good performance at low runtime. Our model is deliberately light, which may make it a candidate there. Five submissions per day; you choose two final submissions for judging.</p>
+<div class="tbl"><table>
+<tr><th>Milestone</th><th>Date</th></tr>
+<tr><td>Entry and team-merger deadline</td><td>15 October 2026</td></tr>
+<tr><td class="hl">Final submission deadline</td><td class="hl">22 October 2026</td></tr>
+<tr><td>Winners' code and documentation due</td><td>5 November 2026</td></tr>
+</table></div>
+
+<h3>The rules that shaped how we built</h3>
+<div class="tbl"><table>
+<tr><th>Rule</th><th>What it says</th><th>What we did because of it</th></tr>
+<tr><td>3.6 Code sharing</td><td>Private sharing of competition code outside your team can disqualify you</td><td>The GitHub repo is private. Share this page only with teammates.</td></tr>
+<tr><td>2.4.b Data</td><td>No redistributing competition data</td><td>No DICOM, report text or data row is ever committed. Tests use synthetic DICOMs.</td></tr>
+<tr><td>2.6 External models</td><td>Allowed if publicly and cheaply available</td><td>ImageNet-pretrained ResNet18 weights are allowed</td></tr>
+<tr><td>3.4.b No hand labelling</td><td>No human labelling or prediction of validation or test records</td><td>Labels come from an automatic reader. The 58 are only measured against.</td></tr>
+<tr><td>Winner obligations</td><td>Publish code, weights, environment and documentation that reproduce the result</td><td>Scripts print versions, checkpoints carry their own settings, and this guide exists</td></tr>
+<tr><td>Code competition</td><td>Kaggle re-runs your notebook on a hidden test set with Internet off</td><td>The submission notebook needs no downloads and survives unreadable studies</td></tr>
+</table></div>
+
+<h3>The working environment: Kaggle, not your laptop</h3>
+<p>The data is <strong>569.8 GB across 819,640 files</strong>. Kaggle mounts it read-only next to free CPUs and GPUs, so all computation happens there.</p>
+<div class="tbl"><table>
+<tr><th>Resource</th><th>Limit</th></tr>
+<tr><td>GPU (T4 or P100)</td><td>about 30 hours per week; sessions up to 9 hours</td></tr>
+<tr><td>CPU sessions</td><td>up to 12 hours</td></tr>
+<tr><td>Notebook output kept</td><td>up to 20 GB</td></tr>
+</table></div>
+</section>
+
+<section class="ch col" id="c2">
+<h2 class="ch-title"><span class="n">02</span>The data, as it actually is</h2>
+<h3>The finding that changed the whole plan</h3>
+<p><code>train.csv</code> has <strong>4,407 studies</strong>. <strong>Only 58 have labels.</strong> The other 4,349 have twelve empty cells and a free-text radiology report.</p>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 720 110" role="img" aria-label="Of 4,407 training studies, 58 (1.3 percent) carry expert labels; 4,349 have only a report. Drawn to scale.">
+<g font-size="13" fill="currentColor">
+<rect x="10" y="40" width="9.2" height="28" rx="2" fill="var(--accent)"><title>58 studies with expert labels (1.3%)</title></rect>
+<rect x="21.2" y="40" width="688.8" height="28" rx="2" fill="currentColor" fill-opacity=".18"><title>4,349 studies with a report but no label</title></rect>
+<line x1="14.6" y1="36" x2="14.6" y2="22" stroke="var(--accent)"/>
+<text x="10" y="17" font-weight="600">58 expert-labelled · 1.3%</text>
+<text x="40" y="92">4,349 with a report but no label · 98.7%</text>
+</g>
+</svg>
+</div>
+<figcaption><b>Drawn to scale.</b> The sliver on the left is all the expert supervision there is. Everything else has to be derived from the reports.</figcaption>
+</figure>
+<p>So this is not ordinary supervised learning. It is <strong>weakly supervised</strong>: most of the supervision has to be derived from something noisier, here the reports. Fifty-eight examples cannot teach twelve findings in 3-D images. Reading the reports is the task, not a side feature.</p>
+<div class="caveat"><b>Nearly missed</b>The first data summary printed "ACL: 24 positive (0.5%)" because it summed the labels, counting empty cells as 0, and divided by all 4,407 rows. A column that is 99% empty reads like a rare finding unless you count empty cells separately. A rare finding and an unlabelled study need completely different solutions.</div>
+
+<h3>The 58 labelled studies</h3>
+<div class="tbl"><table>
+<tr><th>Finding</th><th class="r">Positives</th><th class="r">Rate</th><th>Finding</th><th class="r">Positives</th><th class="r">Rate</th></tr>
+<tr><td>Effusion</td><td class="r">35</td><td class="r">60%</td><td>PF OA</td><td class="r">21</td><td class="r">36%</td></tr>
+<tr><td>Synovitis</td><td class="r">27</td><td class="r">47%</td><td>Contusion</td><td class="r">19</td><td class="r">33%</td></tr>
+<tr><td>Medial Meniscus</td><td class="r">26</td><td class="r">45%</td><td>Fracture</td><td class="r">18</td><td class="r">31%</td></tr>
+<tr><td>ACL</td><td class="r">24</td><td class="r">41%</td><td>Medial OA</td><td class="r">15</td><td class="r">26%</td></tr>
+<tr><td>Lateral Meniscus</td><td class="r">23</td><td class="r">40%</td><td>Baker's</td><td class="r">12</td><td class="r">21%</td></tr>
+<tr><td></td><td></td><td></td><td>Lateral OA</td><td class="r">11</td><td class="r">19%</td></tr>
+<tr><td></td><td></td><td></td><td>MCL</td><td class="r">9</td><td class="r">16%</td></tr>
+</table></div>
+<p>These rates are far higher than in the general population. The sample is probably enriched for abnormal knees, so do not read them as "how common is an ACL tear".</p>
+
+<h3>The reports</h3>
+<ul>
+<li><strong>Every training study has one;</strong> <code>test.csv</code> has <strong>no</strong> Report column. Reports can only be used during training. The final model works from images alone.</li>
+<li><strong>Languages</strong> (approximate): English 38.5%, Spanish 20.6%, Turkish 12.4%, German 5.7%, Dutch 3.9%, Polish 2.3%, French 1.9%, plus Greek, Croatian, Swedish and about 12% the heuristic could not name. The top three cover 72%.</li>
+<li><strong>Length:</strong> median 977 characters. 15 reports are under 80 characters, too short to say anything.</li>
+<li><strong>Structure:</strong> only 46% have a "Findings:" heading and 50% an "Impression:". A heading can never be required.</li>
+<li><strong>Negation:</strong> 69% contain a negation word. A plain keyword search would get these backwards.</li>
+</ul>
+
+<h3>The images</h3>
+<pre>train_series/&lt;StudyInstanceUID&gt;/&lt;SeriesInstanceUID&gt;/&lt;SOPInstanceUID&gt;.dcm
+             one knee exam       one scan sequence    one 2-D slice</pre>
+<ul>
+<li>4,407 studies hold <strong>24,371 series</strong>, about 5.5 each. A series has 24 to 160 slices (median 30).</li>
+<li>A sampled slice: 640 × 640 pixels, 16-bit, values from −647 to 9,863, pixels 0.28 mm, slices 3.5 mm apart, described as <code>SG PD FatSat</code>, from a Toshiba scanner.</li>
+<li>Sizes (400 to 640 pixels) and brightness ranges vary because the data comes from <strong>16 sites</strong>.</li>
+<li><code>train_series.csv</code> gives each series an <code>Anatomical_Plane</code> (Sagittal 9,864 · Coronal 8,609 · Axial 5,898) plus <code>Fluid_Sensitive</code> and <code>Fat_Suppression</code>, which agree on all 24,371 series.</li>
+<li>The public test set holds <strong>3 studies</strong>. The real one is hidden until Kaggle re-runs your notebook.</li>
+</ul>
+</section>
+
+<!-- PART II -->
+<div class="part col"><div class="eyebrow">Part II</div><h2 class="part-title">The medicine</h2></div>
+
+<section class="ch col" id="c3">
+<h2 class="ch-title"><span class="n">03</span>Knee anatomy</h2>
+<p>You cannot judge whether a label or a prediction is sensible without knowing what it refers to. This chapter covers every structure the twelve findings name.</p>
+<h3>Directions</h3>
+<div class="tbl"><table>
+<tr><th>Term</th><th>Meaning</th><th>Knee example</th></tr>
+<tr><td><strong>Medial</strong></td><td>towards the body's midline</td><td>the inner side, facing the other knee</td></tr>
+<tr><td><strong>Lateral</strong></td><td>away from the midline</td><td>the outer side</td></tr>
+<tr><td><strong>Anterior / posterior</strong></td><td>front / back</td><td>the kneecap is anterior; the popliteal fossa is posterior</td></tr>
+<tr><td><strong>Proximal / distal</strong></td><td>towards / away from the trunk</td><td>the femur is proximal to the tibia</td></tr>
+</table></div>
+<div class="why"><b>Hold on to this</b>Medial and lateral are relative to the body, not to the image. On a right knee the medial side faces the patient's left; on a left knee it faces the patient's right. The two knees are mirror images, and that single fact drives a whole section of the pipeline (13.6).</div>
+
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 520 440" role="img" aria-label="A right knee seen from the front: femur above with two condyles, tibia below, fibula on the lateral side, menisci between the bones at each side, ACL and PCL crossing in the centre, MCL on the medial side and LCL running to the fibula.">
+<g font-size="12.5" fill="currentColor">
+<text x="24" y="26" font-weight="600" letter-spacing="1.5">LATERAL</text>
+<text x="496" y="26" text-anchor="end" font-weight="600" letter-spacing="1.5">MEDIAL</text>
+<text x="496" y="44" text-anchor="end" fill-opacity=".7">towards the other knee</text>
+<path d="M218,10 L302,10 L302,130 C304,160 360,165 360,205 C360,232 340,242 318,242 C298,242 285,232 272,214 L260,200 L248,214 C235,232 222,242 202,242 C180,242 160,232 160,205 C160,165 216,160 218,130 Z" fill="currentColor" fill-opacity=".08" stroke="currentColor" stroke-width="1.5"/>
+<path d="M160,262 L360,262 C360,285 330,300 318,315 L312,430 L208,430 L202,315 C190,300 160,285 160,262 Z" fill="currentColor" fill-opacity=".08" stroke="currentColor" stroke-width="1.5"/>
+<path d="M140,300 C130,300 124,310 128,322 L138,430 L160,430 L156,322 C158,308 152,300 140,300 Z" fill="currentColor" fill-opacity=".08" stroke="currentColor" stroke-width="1.5"/>
+<line x1="166" y1="262" x2="354" y2="262" stroke="var(--accent)" stroke-width="3" stroke-opacity=".55"/>
+<polygon points="158,246 206,258 158,260" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+<polygon points="362,246 314,258 362,260" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+<line x1="248" y1="208" x2="274" y2="258" stroke="currentColor" stroke-width="3"/>
+<line x1="272" y1="208" x2="246" y2="258" stroke="currentColor" stroke-width="3" stroke-opacity=".55"/>
+<path d="M366,180 C374,220 374,280 360,330" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"/>
+<path d="M156,182 C146,220 138,260 136,302" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-opacity=".7"/>
+<ellipse cx="260" cy="150" rx="34" ry="42" fill="none" stroke="currentColor" stroke-dasharray="5 4" stroke-opacity=".7"/>
+<text x="260" y="62" text-anchor="middle" font-weight="600" letter-spacing="1">FEMUR</text>
+<text x="260" y="380" text-anchor="middle" font-weight="600" letter-spacing="1">TIBIA</text>
+<g stroke="currentColor" stroke-opacity=".5">
+<line x1="122" y1="118" x2="228" y2="142"/><line x1="122" y1="212" x2="150" y2="220"/><line x1="122" y1="254" x2="164" y2="254"/><line x1="122" y1="360" x2="138" y2="360"/>
+<line x1="398" y1="160" x2="268" y2="218"/><line x1="398" y1="214" x2="372" y2="226"/><line x1="398" y1="254" x2="356" y2="254"/><line x1="398" y1="282" x2="340" y2="264"/>
+</g>
+<text x="118" y="115" text-anchor="end">patella</text><text x="118" y="130" text-anchor="end" fill-opacity=".7">(sits in front)</text>
+<text x="118" y="216" text-anchor="end">LCL</text>
+<text x="118" y="250" text-anchor="end">lateral</text><text x="118" y="265" text-anchor="end">meniscus</text>
+<text x="118" y="364" text-anchor="end">fibula</text>
+<text x="402" y="156">ACL + PCL</text><text x="402" y="171" fill-opacity=".7">cross in the notch</text>
+<text x="402" y="218">MCL</text>
+<text x="402" y="250">medial</text><text x="402" y="265">meniscus</text>
+<text x="402" y="290">cartilage</text>
+</g>
+</svg>
+</div>
+<figcaption><b>A right knee seen from the front, schematic.</b> Because the patient faces you, their right (the lateral side of this knee) is on your left. The two tibiofemoral compartments sit either side of the notch where the cruciates cross. The patella is drawn dashed because it sits in front of the plane shown. The fibula is always on the lateral side.</figcaption>
+</figure>
+
+<h3>The bones</h3>
+<ul>
+<li><strong>Femur</strong>: the thigh bone. Its lower end has two rounded <strong>condyles</strong> (medial and lateral) and, in front, the <strong>trochlea</strong>, a groove where the kneecap slides.</li>
+<li><strong>Tibia</strong>: the shin bone. Its flat top is the <strong>tibial plateau</strong>, with medial and lateral halves.</li>
+<li><strong>Patella</strong>: the kneecap, embedded in the thigh muscle's tendon. Its back surface has medial and lateral <strong>facets</strong>.</li>
+<li><strong>Fibula</strong>: the thin bone on the lateral side of the leg, below the joint. The lateral collateral ligament attaches to its head. Because it is always on the outer side, it is an anatomical marker of which knee you are looking at.</li>
+</ul>
+
+<h3>The three compartments</h3>
+<div class="tbl"><table>
+<tr><th>Compartment</th><th>Between</th><th>Findings named after it</th></tr>
+<tr><td><strong>Medial tibiofemoral</strong></td><td>medial femoral condyle and medial tibial plateau</td><td>Medial OA, Medial Meniscus</td></tr>
+<tr><td><strong>Lateral tibiofemoral</strong></td><td>lateral femoral condyle and lateral tibial plateau</td><td>Lateral OA, Lateral Meniscus</td></tr>
+<tr><td><strong>Patellofemoral (PF)</strong></td><td>back of the patella and the femoral trochlea</td><td>PF OA</td></tr>
+</table></div>
+<p>The medial compartment carries more of the body's weight in most people, part of why medial osteoarthritis and medial meniscus tears are the most common.</p>
+
+<h3>Articular cartilage</h3>
+<p>Every joint surface is covered in <strong>hyaline cartilage</strong>, smooth and slippery, typically 2 to 4 mm thick. It has <strong>no blood supply</strong>, so it barely heals, and cartilage loss is the core of osteoarthritis. Radiologists grade it; the ICRS scale runs from 0 (normal) to 4 (full thickness loss down to bone). You met it in a Greek report: "ICRS Grade IV".</p>
+
+<h3>The menisci</h3>
+<p>Two C-shaped pads of tough <strong>fibrocartilage</strong> sit between femur and tibia, one per compartment. They spread load, absorb shock and stabilise the joint. Each has an <strong>anterior horn</strong>, a <strong>body</strong> and a <strong>posterior horn</strong>, anchored to the tibia by <strong>roots</strong>.</p>
+<ul>
+<li>The <strong>medial meniscus</strong> is larger, C-shaped and less mobile: it is attached to the capsule and the deep MCL. Less mobile means it tears more often, especially at the posterior horn.</li>
+<li>The <strong>lateral meniscus</strong> is more circular and more mobile.</li>
+</ul>
+<p>Menisci also <strong>degenerate</strong> with age. Whether RSNA counted degeneration as positive is an open question in our labels (12.8).</p>
+
+<h3>The ligaments</h3>
+<div class="tbl"><table>
+<tr><th>Ligament</th><th>Where</th><th>What it stops</th><th>Scored?</th></tr>
+<tr><td><strong>ACL</strong> anterior cruciate</td><td>inside the joint, lateral femoral condyle to the front of the tibia</td><td>tibia sliding forwards; rotational instability</td><td><strong>Yes</strong></td></tr>
+<tr><td>PCL posterior cruciate</td><td>inside the joint, crossing the ACL</td><td>tibia sliding backwards</td><td>No</td></tr>
+<tr><td><strong>MCL</strong> medial collateral</td><td>medial side, femur to tibia</td><td>the knee bending inward (valgus)</td><td><strong>Yes</strong></td></tr>
+<tr><td>LCL lateral collateral</td><td>lateral side, femur to fibular head</td><td>the knee bending outward (varus)</td><td>No</td></tr>
+</table></div>
+<p>"Cruciate" means crossing. The ACL typically tears in a <strong>non-contact pivot</strong>: planting a foot and twisting. The MCL tears from a blow to the outside of the knee. Injuries travel together: an ACL tear often comes with bone bruises, a meniscal tear and sometimes an MCL injury.</p>
+
+<h3>Capsule, synovium, fluid and fat pad</h3>
+<ul>
+<li>The <strong>joint capsule</strong> is a fibrous sleeve around the joint, lined by the <strong>synovium</strong>, a membrane that makes the lubricating <strong>synovial fluid</strong>. A small amount of fluid is normal.</li>
+<li>The <strong>suprapatellar recess</strong> is a pouch of the joint above the kneecap. Excess fluid collects there first, so radiologists look there for an effusion.</li>
+<li><strong>Hoffa's fat pad</strong> (infrapatellar fat pad) sits behind the patellar tendon. Inflammation there is one way radiologists describe synovial disease, which mattered for our Synovitis labels.</li>
+</ul>
+
+<h3>The back of the knee and the bone marrow</h3>
+<p>The hollow behind the knee is the <strong>popliteal fossa</strong>. Between the medial head of the gastrocnemius (calf muscle) and the semimembranosus (a hamstring) lies a bursa that often communicates with the joint. When joint fluid fills it, it swells into a <strong>Baker's cyst</strong>, usually posteromedial.</p>
+<p>Inside the bones is <strong>marrow</strong>, mostly fat in adults. Injury or stress fills it with fluid (<strong>bone marrow oedema</strong>). On the right MRI sequence fat is dark and fluid bright, so oedema shows as a bright patch in the bone. That is how contusions and many fractures are seen.</p>
+</section>
+
+<section class="ch col" id="c4">
+<h2 class="ch-title"><span class="n">04</span>MRI from first principles</h2>
+<h3>What MRI measures</h3>
+<p>Your body is mostly water and fat, full of hydrogen atoms whose nuclei (protons) behave like tiny magnets.</p>
+<ol class="steps">
+<li>The scanner's magnet (1.5 or 3 tesla) lines the protons up.</li>
+<li>A radio pulse tips them over.</li>
+<li>As they relax back they emit a faint radio signal, which is measured and turned into an image.</li>
+</ol>
+<p>Tissues relax at different speeds. <strong>T1</strong> is how fast protons realign with the magnet; <strong>T2</strong> is how fast they fall out of step with each other. By choosing the pulse timing, the radiographer decides which dominates. That choice is the <strong>sequence</strong>, and it is why one exam holds several series.</p>
+
+<h3>The sequences you will see</h3>
+<div class="tbl"><table>
+<tr><th>Sequence</th><th>Fat</th><th>Fluid</th><th>Good for</th></tr>
+<tr><td><strong>T1-weighted</strong></td><td>bright</td><td>dark</td><td>anatomy, marrow, fractures</td></tr>
+<tr><td><strong>T2-weighted</strong></td><td>bright-ish</td><td><strong>bright</strong></td><td>fluid, oedema, cysts</td></tr>
+<tr><td><strong>PD</strong> proton density</td><td>bright</td><td>intermediate-bright</td><td>menisci and cartilage, the knee workhorse</td></tr>
+<tr><td><strong>Fat-suppressed</strong> PD or T2 (FS, FatSat, SPAIR, STIR)</td><td><strong>dark</strong></td><td><strong>bright</strong></td><td>anything involving fluid or oedema</td></tr>
+</table></div>
+
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 640 230" role="img" aria-label="The same bone bruise on two sequences: invisible against bright fatty marrow on plain PD, clearly bright against dark marrow on fat-suppressed PD.">
+<g font-size="12.5" fill="currentColor">
+<rect x="20" y="16" width="280" height="160" rx="4" fill="#0d0f0f"/>
+<rect x="340" y="16" width="280" height="160" rx="4" fill="#0d0f0f"/>
+<rect x="40" y="36" width="240" height="96" rx="10" fill="#c9cbca"/>
+<ellipse cx="160" cy="84" rx="44" ry="26" fill="#d6d8d7"/>
+<rect x="40" y="140" width="240" height="18" rx="4" fill="#9ea09f"/>
+<rect x="360" y="36" width="240" height="96" rx="10" fill="#3a3c3b"/>
+<ellipse cx="480" cy="84" rx="44" ry="26" fill="#eceeed"/>
+<rect x="360" y="140" width="240" height="18" rx="4" fill="#f2f3f2"/>
+<text x="160" y="198" text-anchor="middle" font-weight="600">PD, no fat suppression</text>
+<text x="160" y="216" text-anchor="middle" fill-opacity=".75">fatty marrow is bright, bruise hides</text>
+<text x="480" y="198" text-anchor="middle" font-weight="600">PD fat-suppressed</text>
+<text x="480" y="216" text-anchor="middle" fill-opacity=".75">marrow goes dark, bruise and fluid light up</text>
+<text x="48" y="54" fill="#1a1c1b" font-size="11">marrow</text>
+<text x="48" y="153" fill="#1a1c1b" font-size="11">joint fluid</text>
+<text x="368" y="54" fill="#e7e9e8" font-size="11">marrow</text>
+<text x="368" y="153" fill="#1a1c1b" font-size="11">joint fluid</text>
+<text x="480" y="88" fill="#1a1c1b" font-size="11" text-anchor="middle">oedema</text>
+</g>
+</svg>
+</div>
+<figcaption><b>Why the pipeline prefers fat-suppressed series.</b> Marrow is fat, so on a plain sequence a patch of oedema sits bright on bright. Switch fat off and the marrow darkens while fluid stays bright: bruises, effusions, cysts and the fluid inside tears all stand out. That is what "fluid-sensitive" means. The name <code>SG PD FatSat</code> decodes as sagittal, proton density, fat-saturated.</figcaption>
+</figure>
+
+<h3>Planes</h3>
+<div class="tbl"><table>
+<tr><th>Plane</th><th>Like looking from</th><th>The stack moves</th><th>Best for</th></tr>
+<tr><td><strong>Sagittal</strong></td><td>the side</td><td>left to right</td><td>ACL, PCL, meniscal horns, patellar tendon, effusion</td></tr>
+<tr><td><strong>Coronal</strong></td><td>the front</td><td>front to back</td><td>MCL, LCL, meniscal bodies, tibiofemoral cartilage</td></tr>
+<tr><td><strong>Axial</strong></td><td>above, in cross-section</td><td>top to bottom</td><td>patellofemoral cartilage, Baker's cyst, effusion</td></tr>
+</table></div>
+<p>No single plane shows everything, so the model looks at all three.</p>
+
+<h3>Resolution: anisotropic voxels</h3>
+<p>The sampled slice had <strong>0.28 mm</strong> pixels but slices <strong>3.5 mm</strong> apart: detail is more than ten times finer within a slice than between slices. That lopsidedness is one reason the model reads each slice as a 2-D image instead of the volume as a 3-D cube. The other is that excellent pretrained 2-D networks exist.</p>
+
+<h3>DICOM, the file format</h3>
+<div class="tbl"><table>
+<tr><th>Tag</th><th>Holds</th><th>We use it for</th></tr>
+<tr><td><code>Study/Series/SOPInstanceUID</code></td><td>unique IDs for exam, series, slice</td><td>matching files to rows</td></tr>
+<tr><td><code>PixelData</code>, <code>Rows</code>, <code>Columns</code></td><td>the image</td><td>the image</td></tr>
+<tr><td><code>RescaleSlope/Intercept</code></td><td>convert stored numbers to real values</td><td>correct intensities</td></tr>
+<tr><td><code>PixelSpacing</code></td><td>mm per pixel</td><td>locating the image centre</td></tr>
+<tr><td><code>ImagePositionPatient</code></td><td>where the top-left pixel sits, in mm</td><td>ordering slices; finding the knee's side</td></tr>
+<tr><td><code>ImageOrientationPatient</code></td><td>which way rows and columns point in the body</td><td>ordering slices; consistent orientation</td></tr>
+<tr><td><code>Laterality</code></td><td>"R" or "L", when filled in</td><td>which knee</td></tr>
+<tr><td><code>SeriesDescription</code></td><td>free text such as "SAG PD FS RT"</td><td>fallback for which knee</td></tr>
+</table></div>
+<div class="why"><b>The patient coordinate system (LPS)</b>DICOM positions are in millimetres along axes fixed to the patient's body: <strong>x</strong> increases towards the patient's <strong>L</strong>eft, <strong>y</strong> towards the <strong>P</strong>osterior, <strong>z</strong> towards the <strong>S</strong>uperior (head). This is how we worked out which knee is which.</div>
+
+<h3>How a radiologist reads a knee MRI</h3>
+<p>A checklist, so nothing is missed: menisci on sagittal and coronal; ligaments (ACL, PCL, MCL, LCL, the corners); extensor mechanism (quadriceps tendon, patella, patellar tendon); cartilage by compartment; bone marrow; joint fluid, synovium and loose bodies; soft tissues and cysts. That checklist is why reports state so many negatives: the radiologist is documenting that each item was checked.</p>
+</section>
+
+<section class="ch col" id="c5">
+<h2 class="ch-title"><span class="n">05</span>The twelve findings</h2>
+<p>For each: what it is, how it looks on MRI, how reports phrase it, and what made it hard for us.</p>
+
+<h4>ACL tear</h4>
+<p>Partial or complete rupture of the anterior cruciate ligament. A normal ACL is a dark, straight, taut band on sagittal images; a torn one is discontinuous, wavy, swollen or bright. Indirect signs include the <strong>pivot-shift bruise pattern</strong> (lateral femoral condyle plus the back of the lateral tibial plateau). Reports: "complete ACL rupture", "rotura del LCA", "ön çapraz bağda komplet rüptür", "VKB-Ruptur", or "sprain" for low grade. <em>Our difficulty:</em> the abbreviation differs by language (ACL, LCA, VKB, OCA), and short abbreviations are dangerous to match.</p>
+
+<h4>MCL injury</h4>
+<p>Sprain or tear of the medial collateral ligament, graded 1 (fluid around an intact ligament) to 3 (complete tear). Best on coronal images. Reports: "MCL sprain", "medial kollateral ligamende incelme ve periligamentöz ödem" (thinning with oedema around it). <em>Our difficulty:</em> the rarest finding, 9 of 58, so every error moves its score a lot.</p>
+
+<h4>Medial and Lateral Meniscus tear</h4>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 660 176" role="img" aria-label="Three meniscus cross-sections: grade 1 a blob of signal inside, grade 2 a line inside that stays within the meniscus, grade 3 a line that reaches the articular surface, which defines a tear.">
+<g font-size="12.5" fill="currentColor">
+<rect x="20" y="20" width="180" height="130" rx="4" fill="#6c706f"/><rect x="240" y="20" width="180" height="130" rx="4" fill="#6c706f"/><rect x="460" y="20" width="180" height="130" rx="4" fill="#6c706f"/>
+<g>
+<polygon points="30,30 190,85 30,140" fill="#141615"/>
+<ellipse cx="78" cy="86" rx="9" ry="6" fill="#eef0ef"/>
+<text x="20" y="170" font-weight="600">Grade 1</text><text x="80" y="170" fill-opacity=".75">blob inside</text>
+</g>
+<g>
+<polygon points="250,30 410,85 250,140" fill="#141615"/>
+<line x1="270" y1="92" x2="345" y2="80" stroke="#eef0ef" stroke-width="4" stroke-linecap="round"/>
+<text x="240" y="170" font-weight="600">Grade 2</text><text x="300" y="170" fill-opacity=".75">line stays inside</text>
+</g>
+<g>
+<polygon points="470,30 630,85 470,140" fill="#141615"/>
+<line x1="500" y1="80" x2="580" y2="102.2" stroke="#eef0ef" stroke-width="4" stroke-linecap="round"/>
+<circle cx="580" cy="102.2" r="8" fill="none" stroke="#5ec2ce" stroke-width="2.5"/>
+<text x="460" y="170" font-weight="600">Grade 3 = tear</text><text x="640" y="170" fill-opacity=".75" text-anchor="end">reaches surface</text>
+</g>
+</g>
+</svg>
+</div>
+<figcaption><b>How radiologists define a meniscal tear.</b> A healthy meniscus is black on MRI. Bright signal inside it that stays inside (grades 1 and 2) usually means degeneration. Signal that reaches the joint surface (grade 3, circled) is a tear, and many radiologists want to see it on two slices. This is why "signal extending to the articular surface" counts as a tear in our reader even when the word "tear" never appears.</figcaption>
+</figure>
+<p>Reports: "tear of the posterior horn", "rotura del menisco interno" (Spanish <em>interno</em> = medial, <em>externo</em> = lateral), "Innenmeniskusriss" (German, one compound word), "grade II dejenerasyon" (Turkish: degeneration). <em>Our difficulty:</em> tears are often described without the word, and degeneration may or may not have been labelled positive.</p>
+
+<h4>Medial OA, Lateral OA, PF OA (osteoarthritis)</h4>
+<p>"Wear and tear" arthritis in a compartment: cartilage loss, bone spurs (<strong>osteophytes</strong>), a narrowed joint space, and changes in the bone under the cartilage (subchondral sclerosis and cysts). Reports rarely say "medial osteoarthritis". They write <strong>damage plus place</strong>: "full thickness cartilage loss of the medial femoral condyle", "chondropathy grade 2 of the lateral patellar facet", "Gevorderd lateraal femorotibiaal kraakbeenlijden" (Dutch). <em>Our difficulty:</em> the biggest vocabulary problem in the project. Whole-phrase search found Medial OA in <strong>0.7%</strong> of studies against 26% true.</p>
+
+<h4>Effusion</h4>
+<p>More fluid in the joint than normal: bright fluid distending the suprapatellar recess on fluid-sensitive images. Reports: "joint effusion", "derrame articular", "Gelenkerguss", "eklem sıvısı artışı", often qualified ("small", "minimal", "physiologic"). <em>Our difficulty:</em> a little fluid is normal, so whether "small effusion" counts had to be tested, not assumed.</p>
+
+<h4>Synovitis</h4>
+<p>Inflammation of the synovium. Separating inflamed synovium from fluid properly needs an injected contrast agent (gadolinium), which routine knee MRI does not use. So radiologists describe <strong>synovial thickening</strong>, <strong>Hoffa fat-pad oedema</strong>, or a large effusion with debris. In the ground truth, Synovitis is present in <strong>63%</strong> of studies with Effusion and <strong>22%</strong> without. <em>Our difficulty:</em> our weakest label (F1 0.58); most misses never use the word.</p>
+
+<h4>Baker's cyst</h4>
+<p>A fluid-filled popliteal cyst, bright and well defined at the back of the knee, best on axial images. Reports: "Baker cyst", "quiste de Baker", "popliteal cyst", "Bakerzyste". <em>Our difficulty:</em> easy to extract from text, but it sits at the image edge, where cropping or shrinking could lose it.</p>
+
+<h4>Contusion (bone bruise)</h4>
+<p>Injury to the bone's inner lattice with bleeding and oedema but <strong>no break in the outer shell</strong>: a bright, fuzzy marrow patch on fat-suppressed images. Location tells the mechanism: pivot-shift bruises point to an ACL tear; medial patella plus lateral femoral condyle point to a dislocated kneecap. Reports: "bone contusion", "bone marrow oedema", "edema óseo", "Knochenmarködem". <em>Our difficulty:</em> marrow oedema also sits beside osteoarthritis and fractures, where the ground truth does not call it a contusion.</p>
+
+<h4>Fracture</h4>
+<p>A break in the bone: a <strong>dark line</strong> crossing bright oedema on fluid-sensitive images, or a step in the cortex. Types here include tibial plateau fractures, avulsions and <strong>insufficiency fractures</strong> (weak bone giving way under normal load, common in older patients). Reports: "fracture line", "fractura", "kırık", "Fraktur". <em>Our difficulty:</em> extracted in only 5.8% of studies against 31% in the labelled sample, so either the sample is fracture-heavy or we miss phrasings.</p>
+</section>
+
+<section class="ch col" id="c6">
+<h2 class="ch-title"><span class="n">06</span>Radiology reports as data</h2>
+<h3>How a report is built</h3>
+<pre>Exam / Technique:   MRI right knee, sequences ...
+Indication:         Knee pain, ? meniscal tear         &lt;- the QUESTION asked
+Comparison:         none
+Findings:           ... structure by structure ...     &lt;- what was SEEN
+Impression:         1. Tear of the posterior horn ...  &lt;- the summary</pre>
+<p>Only Findings and Impression describe the patient. One Dutch report asks "Meniscusscheur/mediaal?" (medial meniscal tear?) and then has an <strong>empty</strong> findings section. Reading the question as an answer would label a tear nobody saw.</p>
+
+<h3>The four ways a report says "no"</h3>
+<div class="neg">
+<div class="ex"><div class="kind">Negator first · Spanish</div>
+<div class="txt">Menisco lateral de morfología conservada, <span class="cue">sin</span> <span class="scope">signos de rotura</span>.</div>
+<div class="res">Scope runs forward from the negator to the full stop. The tear is denied.</div></div>
+<div class="ex"><div class="kind">Negator last · Turkish</div>
+<div class="txt"><span class="scope">Retinaküler devamsızlık</span> <span class="cue">yoktur</span>.</div>
+<div class="res">"There is no retinacular discontinuity." Scope runs backward. A forward-only scan read every Turkish denial as positive.</div></div>
+<div class="ex"><div class="kind">Normality assertion · German</div>
+<div class="txt"><span class="scope">LCL und MCL</span> <span class="cue">intakt</span>.</div>
+<div class="res">Nothing is negated; the structure is declared fine. No list of negation words can see this.</div></div>
+<div class="ex"><div class="kind">Pseudo-negation · English</div>
+<div class="txt">A small tear <span class="pseudo">cannot be excluded</span>.</div>
+<div class="res">Contains a negator but means "possibly yes". Matched first, so its "not" never starts a scope.</div></div>
+</div>
+<p>Plus <strong>hedging</strong> ("possible", "likely", "suggestive of", "verdacht auf"), which means "probably yes".</p>
+
+<h3>Words that change shape</h3>
+<ul>
+<li><strong>Turkish</strong> glues suffixes onto nouns: <em>kondil</em> (condyle) becomes <em>kondilde</em> (in the condyle).</li>
+<li><strong>German</strong> declines adjectives: <em>mediale</em> becomes <em>medialen</em>.</li>
+<li><strong>German and Dutch</strong> fuse words: <em>Innenmeniskusriss</em> = <em>Innenmeniskus</em> (medial meniscus) + <em>Riss</em> (tear).</li>
+<li><strong>Greek</strong> reports were sometimes typed with the micro sign µ (U+00B5) instead of the Greek letter μ (U+03BC). They look identical and are different characters to a computer.</li>
+</ul>
+</section>
+
+<!-- PART III -->
+<div class="part col"><div class="eyebrow">Part III</div><h2 class="part-title">The AI</h2></div>
+
+<section class="ch col" id="c7">
+<h2 class="ch-title"><span class="n">07</span>Core machine-learning ideas</h2>
+<h3>Learning from examples</h3>
+<p>A model is a function with millions of adjustable numbers (<strong>parameters</strong> or <strong>weights</strong>). Training shows it inputs with the right answers (<strong>labels</strong> or <strong>targets</strong>), measures how wrong it is (the <strong>loss</strong>), and nudges every weight slightly in the direction that reduces the loss. Thousands of repetitions later, it has learned the pattern.</p>
+<h3>Train, validation, test</h3>
+<div class="tbl"><table>
+<tr><th>Set</th><th>Used for</th><th>Rule</th></tr>
+<tr><td><strong>Training</strong></td><td>adjusting the weights</td><td>the model sees these</td></tr>
+<tr><td><strong>Validation</strong></td><td>choosing between models and settings</td><td>never trained on</td></tr>
+<tr><td><strong>Test</strong></td><td>the final one-time measurement</td><td>nobody looks until the end</td></tr>
+</table></div>
+<p>A model can <strong>memorise</strong> its training examples instead of learning the pattern (<strong>overfitting</strong>); only unseen examples reveal it. And choosing settings by the validation score slowly tunes to the validation set too, making its score optimistic. <strong>Data leakage</strong> is evaluation information sneaking into training: wonderful scores that collapse on the real test. That is why the 58 stay out of every decision.</p>
+<h3>Weak supervision and label noise</h3>
+<pre>report  --(our reader, F1 0.65)-->  derived label  --(image model)-->  prediction</pre>
+<p>Two lossy steps stack, and the image model cannot be more right than its targets on average. It can average away <em>random</em> errors across thousands of examples, which is why weak supervision works at all. <em>Systematic</em> errors, like always missing the same phrasing, it learns faithfully. The reader's biases are more dangerous than its random mistakes.</p>
+<h3>Soft targets</h3>
+<p>Instead of "definitely a tear (1.0)" you can say "probably a tear (0.95)" or "we are guessing absent (0.10)". <strong>Soft targets</strong> encode how much each derived label is trusted: pushed hard where the report was clear, gently where it was not. Section 14.3 shows ours.</p>
+</section>
+
+<section class="ch col" id="c8">
+<h2 class="ch-title"><span class="n">08</span>How we measure</h2>
+<h3>The confusion matrix</h3>
+<div class="tbl"><table>
+<tr><th></th><th>Truth: present</th><th>Truth: absent</th></tr>
+<tr><td><strong>We said present</strong></td><td><strong>TP</strong> true positive</td><td><strong>FP</strong> false positive: invented a finding</td></tr>
+<tr><td><strong>We said absent</strong></td><td><strong>FN</strong> false negative: missed one</td><td>TN true negative</td></tr>
+</table></div>
+<h3>Precision, recall, F1: for yes/no decisions</h3>
+<ul>
+<li><strong>Precision</strong> = TP / (TP + FP). When we say present, how often are we right?</li>
+<li><strong>Recall</strong> = TP / (TP + FN). Of the real findings, how many did we catch?</li>
+<li><strong>F1</strong> = 2 × P × R / (P + R), high only when both are high.</li>
+</ul>
+<p>These score the <strong>label reader</strong>, which outputs 0 or 1.</p>
+<div class="caveat"><b>The trap we fell into</b>If a finding produces no positives, precision is 0/0, undefined. Dropping undefined findings from the average made a broken reader look good and once hid a real improvement behind an apparent 0.006 change. A finding that finds nothing scores F1 = 0, and the macro average is always over all twelve.</div>
+
+<h3>AUC-ROC: for rankings</h3>
+<p>The <strong>image model</strong> outputs probabilities, and the competition scores the ranking. Sort studies by predicted probability of, say, an ACL tear:</p>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 720 120" role="img" aria-label="Fifteen studies sorted by predicted score; six real positives and nine negatives. 45 of 54 positive-negative pairs are ranked correctly, an AUC of 0.83.">
+<g font-size="12.5" fill="currentColor">
+<text x="30" y="24" fill-opacity=".75">highest score</text><text x="690" y="24" text-anchor="end" fill-opacity=".75">lowest score</text>
+<line x1="30" y1="60" x2="690" y2="60" stroke="currentColor" stroke-opacity=".25"/>
+<g stroke="var(--surface)" stroke-width="2">
+<circle cx="40" cy="60" r="11" fill="var(--accent)"><title>positive</title></circle>
+<circle cx="86" cy="60" r="11" fill="var(--accent)"><title>positive</title></circle>
+<circle cx="132" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+<circle cx="178" cy="60" r="11" fill="var(--accent)"><title>positive</title></circle>
+<circle cx="224" cy="60" r="11" fill="var(--accent)"><title>positive</title></circle>
+<circle cx="270" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+<circle cx="316" cy="60" r="11" fill="var(--accent)"><title>positive</title></circle>
+<circle cx="362" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+<circle cx="408" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+<circle cx="454" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+<circle cx="500" cy="60" r="11" fill="var(--accent)"><title>positive</title></circle>
+<circle cx="546" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+<circle cx="592" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+<circle cx="638" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+<circle cx="684" cy="60" r="10" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"><title>negative</title></circle>
+</g>
+<circle cx="40" cy="100" r="6" fill="var(--accent)"/><text x="52" y="104">real tear</text>
+<circle cx="140" cy="100" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="152" y="104">no tear</text>
+<text x="690" y="104" text-anchor="end" font-weight="600">45 of 54 pairs in order · AUC 0.83</text>
+</g>
+</svg>
+</div>
+<figcaption><b>AUC is the share of positive–negative pairs the model orders correctly.</b> Six positives and nine negatives make 54 pairs; 45 have the positive ranked higher. All positives first would give 1.0; random order gives about 0.5. No threshold is ever chosen, and only the order counts, so 0.9 vs 0.8 ranks the same as 0.51 vs 0.50.</figcaption>
+</figure>
+<p><strong>Macro AUC</strong> averages the twelve per-finding AUCs equally.</p>
+
+<h3>Why counts sit beside every rate</h3>
+<p>With 58 studies, rates are very uncertain. 95% intervals for numbers we actually measured or expect:</p>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 680 210" role="img" aria-label="95 percent confidence intervals: MCL recall 0.78 from 0.45 to 0.94; ACL recall 0.79 from 0.60 to 0.91; an AUC of 0.70 on MCL from 0.50 to 0.90; an AUC of 0.70 on Effusion from 0.57 to 0.83.">
+<g font-size="12.5" fill="currentColor">
+<g stroke="currentColor" stroke-opacity=".14">
+<line x1="250" y1="20" x2="250" y2="175"/><line x1="364.3" y1="20" x2="364.3" y2="175"/><line x1="478.6" y1="20" x2="478.6" y2="175"/><line x1="592.9" y1="20" x2="592.9" y2="175"/>
+</g>
+<text x="230" y="44" text-anchor="end">MCL recall · 7 of 9</text>
+<line x1="335.7" y1="40" x2="615.7" y2="40" stroke="var(--s1)" stroke-width="2"/><circle cx="524.3" cy="40" r="5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>0.78 (0.45 to 0.94)</title></circle>
+<text x="230" y="84" text-anchor="end">ACL recall · 19 of 24</text>
+<line x1="421.4" y1="80" x2="598.6" y2="80" stroke="var(--s1)" stroke-width="2"/><circle cx="530" cy="80" r="5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>0.79 (0.60 to 0.91)</title></circle>
+<text x="230" y="124" text-anchor="end">AUC 0.70 · MCL 9 vs 49</text>
+<line x1="364.3" y1="120" x2="592.9" y2="120" stroke="var(--s1)" stroke-width="2"/><circle cx="478.6" cy="120" r="5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>0.70 (0.50 to 0.90)</title></circle>
+<text x="230" y="164" text-anchor="end">AUC 0.70 · Effusion 35 vs 23</text>
+<line x1="404.3" y1="160" x2="552.9" y2="160" stroke="var(--s1)" stroke-width="2"/><circle cx="478.6" cy="160" r="5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>0.70 (0.57 to 0.83)</title></circle>
+<text x="250" y="198" text-anchor="middle" fill-opacity=".7">0.3</text><text x="364.3" y="198" text-anchor="middle" fill-opacity=".7">0.5</text><text x="478.6" y="198" text-anchor="middle" fill-opacity=".7">0.7</text><text x="592.9" y="198" text-anchor="middle" fill-opacity=".7">0.9</text>
+</g>
+</svg>
+</div>
+<figcaption><b>Wide bars mean uncertain numbers.</b> An AUC of 0.70 on MCL is statistically compatible with anything from a coin flip to 0.90. A change of 0.02 in one finding on the 58 is usually noise, so every table prints TP/FP/FN counts beside the rates, and hypothesis tests demand a change of at least two studies.</figcaption>
+</figure>
+
+<h3>Two validation sets, two questions</h3>
+<div class="tbl"><table>
+<tr><th>Set</th><th class="r">Size</th><th>Labels</th><th>Answers</th></tr>
+<tr><td><strong>Derived validation</strong></td><td class="r">434</td><td>from our reader (noisy)</td><td>Is the model learning?</td></tr>
+<tr><td><strong>REAL validation</strong></td><td class="r">58</td><td>expert (true)</td><td>Is it actually right?</td></tr>
+</table></div>
+<p>The best checkpoint is picked on the <strong>derived</strong> score and the <strong>REAL</strong> score is reported. Picking on the REAL score would make it optimistic.</p>
+</section>
+
+<section class="ch col" id="c9">
+<h2 class="ch-title"><span class="n">09</span>Deep learning for images</h2>
+<h3>An image is a grid of numbers</h3>
+<p>A 160 × 160 slice is 25,600 numbers from 0 (black) to 255 (white). Everything the model knows about knees it learns from patterns in those numbers.</p>
+<h3>Convolutional neural networks</h3>
+<p>A <strong>convolution</strong> slides a small filter (say 3 × 3 numbers) across the image, computing a weighted sum at each position. With the right numbers, a filter responds to an edge, a line or a texture. A CNN stacks many layers of learned filters, shrinking the image between layers so later filters see a larger area:</p>
+<pre>pixels -&gt; edges -&gt; textures -&gt; shapes -&gt; "ligament-like band", "bright blob in bone"</pre>
+<h3>ResNet18</h3>
+<p><strong>ResNet</strong> adds <strong>skip connections</strong>: each block learns a correction to its input rather than a whole new output, which made deep networks trainable. <strong>ResNet18</strong> has 18 layers and <strong>11.7 million parameters</strong>, small by modern standards, and turns a 2-D image into a <strong>512-number summary</strong> (a feature vector).</p>
+<div class="why"><b>Why ResNet18</b>Small enough to train in minutes per epoch on a free T4, well understood, and pretrained weights are freely available (allowed under rule 2.6). Bigger networks are an obvious later experiment once the pipeline is proven.</div>
+<h3>Pretraining and transfer learning</h3>
+<p>Instead of starting from random numbers, we start from weights <strong>pretrained on ImageNet</strong>, 1.2 million everyday photos. They already detect edges, textures and shapes, so fine-tuning on knees is far faster and needs far less data. That is <strong>transfer learning</strong>, and why the training notebook needs Internet once. MRI is greyscale, so the single channel is copied into all three colour channels, and pixel values are scaled to the brightness statistics ImageNet networks expect (mean 0.449, standard deviation 0.226).</p>
+<h3>From 72 images to one study: attention</h3>
+<p>A study is 3 planes × 24 slices = <strong>72 images</strong>, and a tear might show on 2 of them. Averaging would dilute it 36-fold; taking the maximum is brittle to one noisy slice. <strong>Attention</strong> learns which slices matter: a small network scores each slice, the scores become weights summing to 1, and the study summary is the weighted average. This is the standard tool for "a bag of images with one label" (<strong>multiple instance learning</strong>). We use the <strong>gated</strong> version, where two small layers multiply to form the score.</p>
+<h3>Multi-label output: sigmoid, not softmax</h3>
+<p>Findings co-occur: a knee can have an ACL tear, a meniscal tear and an effusion at once. So each of the twelve outputs gets its own <strong>sigmoid</strong> (0 to 1, independently). A <strong>softmax</strong> would force the twelve to compete and sum to 1, which is wrong here.</p>
+</section>
+
+<!-- PART IV -->
+<div class="part col"><div class="eyebrow">Part IV</div><h2 class="part-title">What we built</h2></div>
+
+<section class="ch col" id="c10">
+<h2 class="ch-title"><span class="n">10</span>The working setup</h2>
+<h3>Repository</h3>
+<pre>kaggle/                       THE LIVE PIPELINE: paste each into one Kaggle cell
+  01_look_at_the_data.py        diagnostic: what is in the data
+  02_read_the_reports.py        diagnostic: languages, headings, negation
+  03_which_knee.py              diagnostic: where left/right is recorded
+  labels_from_reports.py        STEP 1: reports -&gt; labels
+  preprocess_images.py          STEP 2: DICOMs -&gt; image cache
+  train_image_model.py          STEP 3: labels + cache -&gt; model
+  make_submission.py            STEP 4: model + test -&gt; submission.csv
+tests/                        180 automated tests on synthetic data
+docs/                         competition facts, data facts, this guide
+src/, notebooks/, resources/  an earlier modular library</pre>
+<h3>The rules we work by in Kaggle</h3>
+<ol class="steps">
+<li><strong>One notebook = one cell = one script.</strong> An early version chained cells, each patching the last. After a kernel restart a later cell referenced a variable that no longer existed (<code>NameError: 'before'</code>), and Save &amp; Run All stops at the first error.</li>
+<li><strong>Replace, never append.</strong> To update, replace the whole cell. Kaggle keeps every saved version.</li>
+<li><strong>Check the version line.</strong> Every script prints its version first, because an old github.dev tab once served a stale copy that was run by mistake.</li>
+<li><strong>Trial first, then commit.</strong> Run a small slice interactively (<code>LIMIT = 50</code>, or stop after epoch 0), then the full job as a background Save &amp; Run All.</li>
+</ol>
+<h3>What happened to the earlier library</h3>
+<p>Before the data was measured, the repo was scaffolded as a Python package (<code>src/</code>), including a second label reader that would send each report to a large language model through a paid batch API, with a queue for human review where the two readers disagreed. It is tested and still in the repo. We then restarted around paste-able scripts, and <strong>the language-model path was never run</strong>. The live pipeline uses the rule-based reader alone.</p>
+</section>
+
+<section class="ch col" id="c11">
+<h2 class="ch-title"><span class="n">11</span>Stage 0: reconnaissance</h2>
+<p><strong>You cannot model a problem you have not looked at.</strong> Two diagnostic scripts ran before any modelling.</p>
+<p><code>01_look_at_the_data.py</code> found the mount, counted labelled studies, printed a report and drew slices. It surfaced the <strong>58-label</strong> fact; that the mount sits one level deeper than usual, so every script <strong>searches</strong> for its files; and that names are dotted UIDs, so Python's <code>Path.suffix</code> returns a chunk of the UID rather than ".dcm".</p>
+<p><code>02_read_the_reports.py</code> measured languages, lengths, headings and negation. Its conclusions set the reader's design: build vocabulary for the top languages first; handle negation before anything else; make headings optional; treat very short reports as "cannot extract", not "all normal".</p>
+</section>
+
+<section class="ch col" id="c12">
+<h2 class="ch-title"><span class="n">12</span>Stage 1: labels from reports</h2>
+<h3>The options considered</h3>
+<div class="tbl"><table>
+<tr><th>Option</th><th>Cost</th><th>Strength</th><th>Weakness</th></tr>
+<tr><td><strong>Rule-based reader (chosen)</strong></td><td>free, offline, seconds</td><td>every label traceable to the words that produced it</td><td>effort per language; recall limited by vocabulary</td></tr>
+<tr><td>Language-model reader</td><td>about $15, needs Internet</td><td>handles negation and languages well</td><td>errors are silent and systematic; hard to inspect</td></tr>
+<tr><td>Hand-label a few hundred</td><td>10 to 25 hours</td><td>best quality</td><td>cannot reach 4,349</td></tr>
+</table></div>
+
+<h3>How the reader decides</h3>
+<ol class="steps">
+<li><strong>Normalise:</strong> lowercase, strip accents ("señal" matches "senal"), map Turkish ı to i, fix the Greek micro-sign and final-sigma traps.</li>
+<li><strong>Drop non-findings sections:</strong> Indication, Technique, Comparison, Klinische inlichtingen, Tetkik protokolü and their text.</li>
+<li><strong>Split into units.</strong> A short line ending in a colon (a heading such as "Lateral compartment (meniscus, ligament, cartilage):") is glued onto the next <strong>three</strong> lines, because structured reports put the place in the heading and the damage below it.</li>
+<li><strong>Match</strong> three kinds of terms: <em>direct</em> terms that alone mean present ("joint effusion"); <em>anatomy plus pathology</em> in the same unit ("medial meniscus" and "tear"); and <em>compound</em> words ("innenmeniskusriss").</li>
+<li><strong>Decide polarity and record a basis</strong>, as the diagram shows.</li>
+</ol>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 730 290" role="img" aria-label="Decision flow for each match: if it is a Contusion match next to osteoarthritis or fracture words it is suppressed; else if inside a negation scope it is denied; else if the sentence asserts normal without a hedge it is denied; else if hedged it is hedged positive, otherwise asserted positive.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<g font-size="12.5" fill="currentColor">
+<rect x="20" y="14" width="150" height="48" rx="24" fill="none" stroke="currentColor"/>
+<text x="95" y="34" text-anchor="middle">a finding's words</text><text x="95" y="50" text-anchor="middle">match in a unit</text>
+<g fill="var(--surface)" stroke="currentColor">
+<rect x="20" y="110" width="150" height="60" rx="4"/><rect x="200" y="110" width="150" height="60" rx="4"/><rect x="380" y="110" width="150" height="60" rx="4"/><rect x="560" y="110" width="150" height="60" rx="4"/>
+</g>
+<text x="95" y="135" text-anchor="middle">Contusion only:</text><text x="95" y="151" text-anchor="middle">OA or fracture here?</text>
+<text x="275" y="135" text-anchor="middle">inside a negation</text><text x="275" y="151" text-anchor="middle">scope?</text>
+<text x="455" y="135" text-anchor="middle">says "normal",</text><text x="455" y="151" text-anchor="middle">no hedge?</text>
+<text x="635" y="145" text-anchor="middle">hedged?</text>
+<rect x="20" y="230" width="150" height="44" rx="4" fill="var(--rule-2)" stroke="currentColor" stroke-opacity=".5"/>
+<text x="95" y="257" text-anchor="middle">suppressed · 0</text>
+<rect x="200" y="230" width="150" height="44" rx="4" fill="var(--rule-2)" stroke="currentColor" stroke-opacity=".5"/>
+<text x="275" y="257" text-anchor="middle">denied · 0</text>
+<rect x="380" y="230" width="150" height="44" rx="4" fill="var(--rule-2)" stroke="currentColor" stroke-opacity=".5"/>
+<text x="455" y="257" text-anchor="middle">denied · 0</text>
+<rect x="560" y="230" width="72" height="44" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="596" y="250" text-anchor="middle">hedged</text><text x="596" y="265" text-anchor="middle">· 1</text>
+<rect x="638" y="230" width="72" height="44" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="674" y="250" text-anchor="middle">asserted</text><text x="674" y="265" text-anchor="middle">· 1</text>
+<g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#a2)">
+<line x1="95" y1="62" x2="95" y2="108"/>
+<line x1="170" y1="140" x2="198" y2="140"/><line x1="350" y1="140" x2="378" y2="140"/><line x1="530" y1="140" x2="558" y2="140"/>
+<line x1="95" y1="170" x2="95" y2="228"/><line x1="275" y1="170" x2="275" y2="228"/><line x1="455" y1="170" x2="455" y2="228"/>
+<line x1="596" y1="170" x2="596" y2="228"/><line x1="674" y1="170" x2="674" y2="228"/>
+</g>
+<g font-size="11.5" fill-opacity=".75">
+<text x="184" y="132" text-anchor="middle">no</text><text x="364" y="132" text-anchor="middle">no</text><text x="544" y="132" text-anchor="middle">no</text>
+<text x="103" y="202">yes</text><text x="283" y="202">yes</text><text x="463" y="202">yes</text><text x="604" y="202">yes</text><text x="682" y="202">no</text>
+</g>
+</g>
+</svg>
+</div>
+<figcaption><b>One match, one verdict.</b> For the anatomy-plus-damage kind, the damage word carries the polarity, not the structure: "menisco lateral … sin signos de rotura" names the meniscus plainly and denies the tear. Across all units of a report, any positive makes the label 1; otherwise any denial makes it 0; then suppressed; then <code>mentioned_only</code> (structure named, no damage word); then <code>absent</code>.</figcaption>
+</figure>
+
+<h3>Negation, precisely</h3>
+<ul>
+<li><strong>Forward scope</strong> from a negator ("no", "sin", "kein", "geen", Greek "δεν") runs up to <strong>120 characters</strong>, stopping at a full stop, semicolon, colon, newline or a contrast word ("but", "pero", "aber", "maar"). 120 because "sin caracteres propios de rotura" puts four words between negator and finding, and list negations run long.</li>
+<li><strong>Backward scope</strong> from a Turkish postpositive ("yoktur", "izlenmedi", "saptanmadı").</li>
+<li><strong>Normality</strong> ("normal", "intact", "intakt", "normaldir", "conservada", "φυσιολογικά") negates a structure when no damage word is present. "Abnormal" contains "normal", so it is excluded first.</li>
+<li><strong>Pseudo-negations</strong> ("cannot be excluded", "no se descarta", "nicht auszuschließen") are matched first and cancel the negator inside them.</li>
+</ul>
+<h3>Pattern-matching safety</h3>
+<ul>
+<li><strong>Word boundaries on both sides, always.</strong> Without them "sin" matches inside "sinovitis", "no" inside "nodular", "normal" inside "abnormal". A rule that silently stops firing looks exactly like a finding that is never present.</li>
+<li><strong>Longest phrase first,</strong> so "sin signos de" wins over "sin".</li>
+<li><strong>Suffix tolerance for names, not damage.</strong> Anatomy and direct terms of 5+ letters may carry up to 4 extra letters. Short abbreviations (ACL, MCL, LCA) and damage words stay strict, so "tear" cannot become "tearing".</li>
+<li><strong>Tears described without the word:</strong> "extending to the articular surface", "grade 3 signal", "bucket handle", "parrot beak", "root tear".</li>
+<li><strong>Osteoarthritis as damage plus place:</strong> cartilage damage words (chondral defect, osteophyte, chondropathy, kraakbeenlijden) plus a compartment site (medial femoral condyle, patellar facet, trochlea).</li>
+</ul>
+
+<h3>The basis: why each label is what it is</h3>
+<div class="tbl"><table>
+<tr><th>Basis</th><th>Meaning</th><th>Label</th></tr>
+<tr><td><code>asserted</code></td><td>damage found and not negated</td><td>1</td></tr>
+<tr><td><code>hedged</code></td><td>as above, qualified ("possible", "likely")</td><td>1</td></tr>
+<tr><td><code>denied</code></td><td>explicitly negated or called normal</td><td>0</td></tr>
+<tr><td><code>suppressed</code></td><td>matched but belongs to another finding</td><td>0</td></tr>
+<tr><td><code>mentioned_only</code></td><td>structure named, no damage word matched: <strong>the signature of a vocabulary gap</strong></td><td>0</td></tr>
+<tr><td><code>absent</code></td><td>nothing about it at all</td><td>0</td></tr>
+<tr><td><code>no_text</code></td><td>no readable findings</td><td>unknown</td></tr>
+</table></div>
+<p>The largest <code>mentioned_only</code> counts are PF OA (656 studies), Medial Meniscus, ACL and Lateral OA: that is where missing vocabulary most likely hides.</p>
+
+<h3>Context suppression: Contusion</h3>
+<p>Every early Contusion false positive had the same shape: the marrow oedema belonged to something else ("full thickness cartilage loss … with subchondral cyst", "insufficiency fracture … with adjacent bone marrow oedema"). The ground truth does not call that a contusion. So a Contusion match is suppressed when the same unit names cartilage damage or a fracture. Contusion precision rose from 0.45 to 0.59.</p>
+
+<h3>The hypothesis harness</h3>
+<p>Some error patterns suggested guesses about <strong>how RSNA labelled</strong>. A guess drawn from five examples must not rewrite 4,407 labels, so each became a switch, off by default, tested against all 58 every run.</p>
+<div class="tbl"><table>
+<tr><th>Hypothesis</th><th class="r">TP</th><th class="r">FP</th><th class="r">FN</th><th class="r">Net</th><th>Verdict</th></tr>
+<tr><td>Synovitis whenever there is an effusion</td><td class="r">13→20</td><td class="r">5→22</td><td class="r">14→7</td><td class="r">−10</td><td><strong>Contradicted</strong></td></tr>
+<tr><td>"Mild" bone oedema is not a contusion</td><td class="r">10→8</td><td class="r">7→4</td><td class="r">9→11</td><td class="r">+1</td><td><strong>Contradicted</strong> (F1 fell)</td></tr>
+<tr><td>A "trace" effusion is not an effusion</td><td class="r">26→16</td><td class="r">13→4</td><td class="r">9→19</td><td class="r">−1</td><td><strong>Contradicted</strong></td></tr>
+</table></div>
+<p>The verdict uses <strong>net studies corrected</strong> (fixed minus broken), requiring at least two, with F1 as a guard. An earlier F1-only verdict called a test that removed 14 false positives "0.00 → 0.00, inconclusive", because F1 is 0 whenever TP is 0.</p>
+<div class="why"><b>All three contradicted is a success</b>Each guess was plausible and each would have made the labels worse. Only testing caught it. All three switches stay off.</div>
+
+<h3>The results</h3>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 640 240" role="img" aria-label="Label reader macro F1 against the 58 real labels by round: 0.476 in round 3, 0.577 in round 4, 0.606 in round 6, 0.644 in round 7, 0.650 in round 8.">
+<g font-size="12.5" fill="currentColor">
+<g stroke="currentColor" stroke-opacity=".14"><line x1="60" y1="190" x2="610" y2="190"/><line x1="60" y1="133.3" x2="610" y2="133.3"/><line x1="60" y1="76.7" x2="610" y2="76.7"/><line x1="60" y1="20" x2="610" y2="20"/></g>
+<g fill-opacity=".7" text-anchor="end"><text x="50" y="194">0.40</text><text x="50" y="137">0.50</text><text x="50" y="81">0.60</text><text x="50" y="24">0.70</text></g>
+<polyline points="80,146.9 205,89.7 330,73.3 455,51.7 580,48.3" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g fill="var(--s1)" stroke="var(--surface)" stroke-width="2">
+<circle cx="80" cy="146.9" r="5"><title>Round 3 · first version · 0.476</title></circle>
+<circle cx="205" cy="89.7" r="5"><title>Round 4 · OA as damage + place, English "not" · 0.577</title></circle>
+<circle cx="330" cy="73.3" r="5"><title>Round 6 · headings, Turkish and German morphology · 0.606</title></circle>
+<circle cx="455" cy="51.7" r="5"><title>Round 7 · Greek, context suppression · 0.644</title></circle>
+<circle cx="580" cy="48.3" r="5"><title>Round 8 · direct-term suffixes, hypotheses tested · 0.650</title></circle>
+</g>
+<text x="80" y="170" text-anchor="middle">0.476</text><text x="580" y="36" text-anchor="middle" font-weight="600">0.650</text>
+<g text-anchor="middle" fill-opacity=".75"><text x="80" y="212">round 3</text><text x="205" y="212">round 4</text><text x="330" y="212">round 6</text><text x="455" y="212">round 7</text><text x="580" y="212">round 8</text></g>
+<g text-anchor="middle" font-size="11" fill-opacity=".6"><text x="80" y="228">first version</text><text x="205" y="228">OA rebuilt</text><text x="330" y="228">headings, grammar</text><text x="455" y="228">Greek, suppression</text><text x="580" y="228">suffixes, tests</text></g>
+</g>
+</svg>
+</div>
+<figcaption><b>Label reader macro F1 on the same 58 studies, round by round.</b> The biggest single jump came from rebuilding osteoarthritis as damage plus place. Later rounds add less each time, which is typical: the easy vocabulary is found first.</figcaption>
+</figure>
+
+<div class="legend"><span><i style="background:var(--s1)"></i>precision: when we say present, are we right</span><span><i style="background:var(--s2)"></i>recall: of the real findings, how many we caught</span></div>
+<figure class="fig" style="margin-top:0">
+<div class="figbox">
+<svg viewBox="0 0 680 390" role="img" aria-label="Precision and recall per finding for the label reader. Precision is higher than recall for most findings; ACL is best at 0.90 and 0.79, Synovitis weakest recall at 0.48.">
+<g font-size="12.5" fill="currentColor">
+<g stroke="currentColor" stroke-opacity=".14"><line x1="170" y1="36" x2="170" y2="358"/><line x1="290" y1="36" x2="290" y2="358"/><line x1="410" y1="36" x2="410" y2="358"/><line x1="530" y1="36" x2="530" y2="358"/><line x1="650" y1="36" x2="650" y2="358"/></g>
+<g fill-opacity=".7" text-anchor="middle"><text x="170" y="378">0</text><text x="290" y="378">0.25</text><text x="410" y="378">0.50</text><text x="530" y="378">0.75</text><text x="650" y="378">1.0</text></g>
+<g text-anchor="end">
+<text x="155" y="54">ACL</text><text x="155" y="80">Effusion</text><text x="155" y="106">MCL</text><text x="155" y="132">Medial Meniscus</text><text x="155" y="158">Lateral Meniscus</text><text x="155" y="184">Lateral OA</text><text x="155" y="210">Baker's</text><text x="155" y="236">PF OA</text><text x="155" y="262">Fracture</text><text x="155" y="288">Medial OA</text><text x="155" y="314">Synovitis</text><text x="155" y="340">Contusion</text>
+</g>
+<g stroke="currentColor" stroke-opacity=".3" stroke-width="2">
+<line x1="602" y1="50" x2="549.2" y2="50"/><line x1="491.6" y1="76" x2="525.2" y2="76"/><line x1="448.4" y1="102" x2="544.4" y2="102"/><line x1="530" y1="128" x2="448.4" y2="128"/><line x1="534.8" y1="154" x2="443.6" y2="154"/><line x1="477.2" y1="180" x2="477.2" y2="180"/><line x1="506" y1="206" x2="448.4" y2="206"/><line x1="510.8" y1="232" x2="443.6" y2="232"/><line x1="510.8" y1="258" x2="438.8" y2="258"/><line x1="520.4" y1="284" x2="424.4" y2="284"/><line x1="515.6" y1="310" x2="400.4" y2="310"/><line x1="453.2" y1="336" x2="424.4" y2="336"/>
+</g>
+<g fill="var(--s1)" stroke="var(--surface)" stroke-width="2">
+<circle cx="602" cy="50" r="5.5"><title>ACL precision 0.90</title></circle><circle cx="491.6" cy="76" r="5.5"><title>Effusion precision 0.67</title></circle><circle cx="448.4" cy="102" r="5.5"><title>MCL precision 0.58</title></circle><circle cx="530" cy="128" r="5.5"><title>Medial Meniscus precision 0.75</title></circle><circle cx="534.8" cy="154" r="5.5"><title>Lateral Meniscus precision 0.76</title></circle><circle cx="477.2" cy="180" r="5.5"><title>Lateral OA precision 0.64</title></circle><circle cx="506" cy="206" r="5.5"><title>Baker's precision 0.70</title></circle><circle cx="510.8" cy="232" r="5.5"><title>PF OA precision 0.71</title></circle><circle cx="510.8" cy="258" r="5.5"><title>Fracture precision 0.71</title></circle><circle cx="520.4" cy="284" r="5.5"><title>Medial OA precision 0.73</title></circle><circle cx="515.6" cy="310" r="5.5"><title>Synovitis precision 0.72</title></circle><circle cx="453.2" cy="336" r="5.5"><title>Contusion precision 0.59</title></circle>
+</g>
+<g fill="var(--s2)" stroke="var(--surface)" stroke-width="2">
+<circle cx="549.2" cy="50" r="5.5"><title>ACL recall 0.79</title></circle><circle cx="525.2" cy="76" r="5.5"><title>Effusion recall 0.74</title></circle><circle cx="544.4" cy="102" r="5.5"><title>MCL recall 0.78</title></circle><circle cx="448.4" cy="128" r="5.5"><title>Medial Meniscus recall 0.58</title></circle><circle cx="443.6" cy="154" r="5.5"><title>Lateral Meniscus recall 0.57</title></circle><circle cx="477.2" cy="180" r="4"><title>Lateral OA recall 0.64 (same as precision)</title></circle><circle cx="448.4" cy="206" r="5.5"><title>Baker's recall 0.58</title></circle><circle cx="443.6" cy="232" r="5.5"><title>PF OA recall 0.57</title></circle><circle cx="438.8" cy="258" r="5.5"><title>Fracture recall 0.56</title></circle><circle cx="424.4" cy="284" r="5.5"><title>Medial OA recall 0.53</title></circle><circle cx="400.4" cy="310" r="5.5"><title>Synovitis recall 0.48</title></circle><circle cx="424.4" cy="336" r="5.5"><title>Contusion recall 0.53</title></circle>
+</g>
+</g>
+</svg>
+</div>
+<figcaption><b>Precision sits right of recall for most findings.</b> When the reader says present it is usually right; its weakness is missing findings it has no words for, the expected shape for a rule-based reader. Lateral OA's two dots coincide at 0.64. Full counts are in the table below.</figcaption>
+</figure>
+
+<div class="tbl"><table>
+<tr><th>Finding</th><th class="r">Pos</th><th class="r">TP</th><th class="r">FP</th><th class="r">FN</th><th class="r">Precision</th><th class="r">Recall</th><th class="r">F1</th></tr>
+<tr><td>ACL</td><td class="r">24</td><td class="r">19</td><td class="r">2</td><td class="r">5</td><td class="r">0.90</td><td class="r">0.79</td><td class="r">0.84</td></tr>
+<tr><td>Effusion</td><td class="r">35</td><td class="r">26</td><td class="r">13</td><td class="r">9</td><td class="r">0.67</td><td class="r">0.74</td><td class="r">0.70</td></tr>
+<tr><td>MCL</td><td class="r">9</td><td class="r">7</td><td class="r">5</td><td class="r">2</td><td class="r">0.58</td><td class="r">0.78</td><td class="r">0.67</td></tr>
+<tr><td>Medial Meniscus</td><td class="r">26</td><td class="r">15</td><td class="r">5</td><td class="r">11</td><td class="r">0.75</td><td class="r">0.58</td><td class="r">0.65</td></tr>
+<tr><td>Lateral Meniscus</td><td class="r">23</td><td class="r">13</td><td class="r">4</td><td class="r">10</td><td class="r">0.76</td><td class="r">0.57</td><td class="r">0.65</td></tr>
+<tr><td>Lateral OA</td><td class="r">11</td><td class="r">7</td><td class="r">4</td><td class="r">4</td><td class="r">0.64</td><td class="r">0.64</td><td class="r">0.64</td></tr>
+<tr><td>Baker's</td><td class="r">12</td><td class="r">7</td><td class="r">3</td><td class="r">5</td><td class="r">0.70</td><td class="r">0.58</td><td class="r">0.64</td></tr>
+<tr><td>PF OA</td><td class="r">21</td><td class="r">12</td><td class="r">5</td><td class="r">9</td><td class="r">0.71</td><td class="r">0.57</td><td class="r">0.63</td></tr>
+<tr><td>Fracture</td><td class="r">18</td><td class="r">10</td><td class="r">4</td><td class="r">8</td><td class="r">0.71</td><td class="r">0.56</td><td class="r">0.63</td></tr>
+<tr><td>Medial OA</td><td class="r">15</td><td class="r">8</td><td class="r">3</td><td class="r">7</td><td class="r">0.73</td><td class="r">0.53</td><td class="r">0.62</td></tr>
+<tr><td>Synovitis</td><td class="r">27</td><td class="r">13</td><td class="r">5</td><td class="r">14</td><td class="r">0.72</td><td class="r">0.48</td><td class="r">0.58</td></tr>
+<tr><td>Contusion</td><td class="r">19</td><td class="r">10</td><td class="r">7</td><td class="r">9</td><td class="r">0.59</td><td class="r">0.53</td><td class="r">0.56</td></tr>
+<tr><td class="hl">All twelve</td><td class="r"></td><td class="r hl">147</td><td class="r hl">60</td><td class="r hl">93</td><td class="r"></td><td class="r"></td><td class="r hl">0.650</td></tr>
+</table></div>
+<div class="caveat"><b>Somewhat optimistic</b>The 58 were used both to improve the reader (we read its errors) and to measure it, so 0.650 is probably a little high for reports it has never seen.</div>
+<p><strong>Open lead:</strong> several Medial Meniscus misses call the meniscus <strong>degenerated</strong> rather than torn: Turkish "grade II dejenerasyon", Croatian "degenerativno promijenjen", Greek "εκφύλιση". The ground truth may count degeneration as positive. That is the next hypothesis for the harness.</p>
+</section>
+
+<section class="ch col" id="c13">
+<h2 class="ch-title"><span class="n">13</span>Stage 2: preprocessing the images</h2>
+<p><strong>Goal:</strong> turn 569 GB of mixed DICOMs into one small, consistent array, identically for training and test. <strong>Result:</strong> 4,407 studies in <strong>34 minutes</strong> on 4 CPU cores, all three planes in <strong>100%</strong> of studies, <strong>zero</strong> unreadable series, an <strong>8.1 GB</strong> cache.</p>
+<h3>Choosing one series per plane</h3>
+<p>For each plane, the first <strong>fluid-sensitive</strong> series, falling back to any series in that plane, because fluid-sensitive sequences show most of the twelve findings best.</p>
+<h3>Putting slices in anatomical order</h3>
+<p>File names say nothing about order, and sorting by z only works for axial stacks. The pipeline computes the <strong>slice normal</strong> (the cross product of the row and column directions), finds which patient axis it mostly points along (x for sagittal, y for coronal, z for axial), and sorts by the raw coordinate on that axis. Sorting by position <em>along the normal</em> sounds equivalent but is not: the normal's sign depends on how each scanner describes the image, so the same knee could come out in opposite orders on two scanners.</p>
+<h3>Keeping 24 slices, resizing to 160 × 160</h3>
+<p>24 evenly spaced slices per plane: most series have 24 to 31, so little is lost; a 160-slice series is subsampled. Only headers are read for all slices, and pixels only for the 24 kept. Each slice is shrunk with area averaging, which avoids jagged artefacts; a 640-pixel slice becomes about 1.1 mm per pixel. Both numbers are deliberate starting points. Thin tears on two adjacent slices may blur or be skipped, so raising them is a measured experiment for later, capped by the 20 GB output limit.</p>
+<h3>Making every image the same way round</h3>
+<p>If the image's row direction points towards the negative end of its main axis, flip horizontally; same for columns, vertically. After this, a given pixel position means the same place in the body on every scanner. Consistency matters to the model more than any convention.</p>
+
+<h3 id="side">Which knee? Finding the side</h3>
+<p><strong>The problem:</strong> the first trial found the side for only <strong>26 of 50</strong> studies, all from the DICOM <code>Laterality</code> tag. <strong>Why it matters:</strong> Medial vs Lateral Meniscus and Medial vs Lateral OA are four of the twelve findings, and medial and lateral swap image sides between knees. Mirroring every left knee into a right knee lets the model learn each finding once, but only if we know the side.</p>
+<p><code>03_which_knee.py</code> checked three sources against each other on 300 training studies:</p>
+<div class="tbl"><table>
+<tr><th>Source</th><th>Result</th></tr>
+<tr><td>A. Every header text field</td><td>only <code>SeriesDescription</code>, in 3 of 144 unknown studies. Not useful.</td></tr>
+<tr><td>C. The report ("right knee", "sol diz", "Knie links")</td><td>states the side in 119 of 300, agrees with the tag 97–99%. A good answer key, but test has no reports.</td></tr>
+<tr><td>B. <strong>The knee's x position</strong></td><td>right knees median −76 mm, left knees +78 mm. <strong>Decisive.</strong></td></tr>
+</table></div>
+
+<div class="legend"><span><i style="background:var(--s1)"></i>right knees (n = 121)</span><span><i style="background:var(--s2)"></i>left knees (n = 81)</span></div>
+<figure class="fig" style="margin-top:0">
+<div class="figbox">
+<svg viewBox="0 0 720 200" role="img" aria-label="Knee centre x position in millimetres. Right knees: middle half from minus 94 to minus 65, median minus 76. Left knees: middle half from 62 to 93, median 78. Within 20 millimetres of zero is treated as unknown. The three public test studies sit at minus 112, minus 81 and plus 61.">
+<g font-size="12.5" fill="currentColor">
+<rect x="310" y="30" width="100" height="112" fill="currentColor" fill-opacity=".07"/>
+<text x="360" y="24" text-anchor="middle" fill-opacity=".75">unknown within ±20 mm</text>
+<g stroke="currentColor" stroke-opacity=".14"><line x1="60" y1="30" x2="60" y2="142"/><line x1="160" y1="30" x2="160" y2="142"/><line x1="260" y1="30" x2="260" y2="142"/><line x1="460" y1="30" x2="460" y2="142"/><line x1="560" y1="30" x2="560" y2="142"/><line x1="660" y1="30" x2="660" y2="142"/></g>
+<line x1="360" y1="30" x2="360" y2="142" stroke="currentColor" stroke-opacity=".5"/>
+<rect x="126" y="56" width="72" height="16" rx="4" fill="var(--s1)"><title>Right knees, middle half: −93.6 to −64.8 mm</title></rect>
+<line x1="169" y1="50" x2="169" y2="78" stroke="var(--surface)" stroke-width="2"/>
+<text x="162" y="94" text-anchor="middle">median −76</text>
+<rect x="516.3" y="56" width="76.7" height="16" rx="4" fill="var(--s2)"><title>Left knees, middle half: 62.5 to 93.2 mm</title></rect>
+<line x1="556.3" y1="50" x2="556.3" y2="78" stroke="var(--surface)" stroke-width="2"/>
+<text x="555" y="94" text-anchor="middle">median +78</text>
+<text x="44" y="124" text-anchor="end" font-size="11.5" fill-opacity=".75">test</text>
+<g fill="none" stroke="currentColor" stroke-width="1.6">
+<rect x="76.8" y="116" width="8" height="8" transform="rotate(45 80.8 120)"><title>public test study at −111.7 mm → right</title></rect>
+<rect x="154" y="116" width="8" height="8" transform="rotate(45 158 120)"><title>public test study at −81.2 mm → right</title></rect>
+<rect x="509.5" y="116" width="8" height="8" transform="rotate(45 513.5 120)"><title>public test study at +61.4 mm, tagged L</title></rect>
+</g>
+<g text-anchor="middle" fill-opacity=".7"><text x="60" y="160">−120</text><text x="160" y="160">−80</text><text x="260" y="160">−40</text><text x="360" y="160">0</text><text x="460" y="160">40</text><text x="560" y="160">80</text><text x="660" y="160">120</text></g>
+<text x="60" y="186" fill-opacity=".85">← patient's right</text><text x="360" y="186" text-anchor="middle" fill-opacity=".85">knee centre x (mm)</text><text x="660" y="186" text-anchor="end" fill-opacity=".85">patient's left →</text>
+</g>
+</svg>
+</div>
+<figcaption><b>Drawn to scale from the diagnostic.</b> Bars span the middle half of each group; the white tick is the median. Only 2% of right knees and 1% of left knees sat on the wrong side of zero. Diamonds are the three public test studies: two untagged knees at −112 and −81 mm are right knees; the tagged left knee sits at +61.</figcaption>
+</figure>
+<p><strong>Why position works.</strong> DICOM x increases towards the patient's left, and the coordinate origin sits near the body's midline. A knee is never on the midline; it is 7 to 9 cm to one side. The explanation is plausible, but what we trust is the <strong>evidence</strong>: the report answer key confirmed it.</p>
+<p><strong>The rule, in order of trust:</strong> a written side (tag or description) if present; otherwise the sign of the image centre's x; within 20 mm of zero, unknown. <strong>At full scale</strong> the position rule agreed with the written side on <strong>2,255 of 2,282</strong> studies that had both (<strong>98.8%</strong>). Final coverage: <strong>4,334 of 4,407 (98.3%)</strong>; the 73 unknowns are simply not mirrored.</p>
+
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 720 200" role="img" aria-label="A right knee has its medial side on the right of the stored image; a left knee has it on the left. Mirroring the left knee puts its medial side on the right, so every knee looks like a right knee.">
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<g font-size="12.5" fill="currentColor">
+<text x="115" y="24" text-anchor="middle" font-weight="600">right knee</text>
+<text x="375" y="24" text-anchor="middle" font-weight="600">left knee, as stored</text>
+<text x="615" y="24" text-anchor="middle" font-weight="600">left knee, mirrored</text>
+<g id="kneeR">
+<ellipse cx="80" cy="80" rx="34" ry="26" fill="currentColor" fill-opacity=".08" stroke="currentColor"/>
+<ellipse cx="150" cy="80" rx="34" ry="26" fill="currentColor" fill-opacity=".08" stroke="currentColor"/>
+<rect x="45" y="118" width="140" height="36" rx="4" fill="currentColor" fill-opacity=".08" stroke="currentColor"/>
+<rect x="36" y="160" width="14" height="24" rx="3" fill="currentColor" fill-opacity=".08" stroke="currentColor"/>
+<polygon points="46,104 76,112 46,113" fill="none" stroke="currentColor"/>
+<polygon points="184,104 154,112 184,113" fill="var(--accent)"/>
+</g>
+<use href="#kneeR" transform="translate(485,0) scale(-1,1)"/>
+<use href="#kneeR" transform="translate(500,0)"/>
+<text x="80" y="85" text-anchor="middle">L</text><text x="150" y="85" text-anchor="middle" font-weight="600">M</text>
+<text x="335" y="85" text-anchor="middle" font-weight="600">M</text><text x="405" y="85" text-anchor="middle">L</text>
+<text x="580" y="85" text-anchor="middle">L</text><text x="650" y="85" text-anchor="middle" font-weight="600">M</text>
+<text x="375" y="190" text-anchor="middle" fill-opacity=".75">medial on the left</text>
+<text x="115" y="190" text-anchor="middle" fill-opacity=".75">medial on the right</text>
+<text x="615" y="190" text-anchor="middle" fill-opacity=".75">medial on the right</text>
+<line x1="462" y1="100" x2="522" y2="100" stroke="currentColor" stroke-width="1.4" marker-end="url(#a3)"/>
+<text x="492" y="90" text-anchor="middle">mirror</text>
+</g>
+</svg>
+</div>
+<figcaption><b>Every knee is made to look like a right knee.</b> M marks the medial side and the filled wedge the medial meniscus. For a left knee the pipeline reverses the sagittal slice order (sagittal slices step along x) and flips coronal and axial images horizontally (their columns run along x). After mirroring, a left knee's anatomy sits where it does on a right knee, so one set of learned patterns serves both.</figcaption>
+</figure>
+<div class="caveat"><b>A consequence</b>Random left-right flipping, the most common image augmentation in deep learning, is forbidden here. It would turn medial into lateral and corrupt four labels.</div>
+
+<h3>Brightness normalisation</h3>
+<p>MRI has no absolute brightness scale, and the data spans 16 sites. Each series is rescaled: values below the 0.5th percentile become 0, above the 99.5th become 255, linear in between. Percentiles rather than minimum and maximum ignore a few extreme pixels.</p>
+<h3>The cache</h3>
+<p>All studies go into one NumPy array of shape (4,407, 3, 24, 160, 160) in bytes: 1.8 MB per study, <strong>8.1 GB</strong> total. It is <strong>memory-mapped</strong>, read piece by piece, so it never has to fit in memory. A small index CSV records planes found, side, where the side came from, x position and any errors. Four worker processes read studies at once; one bad study is recorded and never stops the other 4,406.</p>
+</section>
+
+<section class="ch col" id="c14">
+<h2 class="ch-title"><span class="n">14</span>Stage 3: training the model</h2>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 760 240" role="img" aria-label="The 4,407 studies split into 58 expert-labelled studies and 4,349 report-labelled studies. The report-labelled studies split into 3,915 for training and 434 for derived validation. Training updates the model, derived validation picks the best epoch, and the 58 only measure it.">
+<defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<g font-size="12.5" fill="currentColor">
+<rect x="20" y="95" width="130" height="50" rx="4" fill="none" stroke="currentColor"/>
+<text x="85" y="124" text-anchor="middle" font-weight="600">4,407 studies</text>
+<rect x="210" y="20" width="170" height="50" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="295" y="41" text-anchor="middle" font-weight="600">58 expert labels</text><text x="295" y="57" text-anchor="middle" fill-opacity=".75">REAL validation</text>
+<rect x="210" y="140" width="170" height="60" rx="4" fill="none" stroke="currentColor"/>
+<text x="295" y="166" text-anchor="middle" font-weight="600">4,349 report labels</text><text x="295" y="182" text-anchor="middle" fill-opacity=".75">from our reader</text>
+<rect x="430" y="120" width="150" height="40" rx="4" fill="none" stroke="currentColor"/>
+<text x="505" y="145" text-anchor="middle">training · 3,915</text>
+<rect x="430" y="180" width="150" height="40" rx="4" fill="none" stroke="currentColor"/>
+<text x="505" y="205" text-anchor="middle">derived check · 434</text>
+<rect x="640" y="100" width="100" height="60" rx="4" fill="currentColor" fill-opacity=".08" stroke="currentColor"/>
+<text x="690" y="135" text-anchor="middle" font-weight="600">model</text>
+<g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#a4)">
+<path d="M150,112 C180,112 180,45 208,45"/><path d="M150,128 C180,128 180,170 208,170"/>
+<path d="M380,165 C405,165 405,140 428,140"/><path d="M380,175 C405,175 405,200 428,200"/>
+<line x1="580" y1="140" x2="638" y2="132"/>
+<path d="M580,200 C610,200 612,155 638,152" stroke-dasharray="5 4"/>
+<path d="M380,45 C520,45 600,60 660,98" stroke="var(--accent)" stroke-dasharray="2 4"/>
+</g>
+<text x="610" y="128" text-anchor="middle" font-size="11.5">trains</text>
+<text x="588" y="232" font-size="11.5">picks best epoch</text>
+<text x="545" y="36" text-anchor="middle" font-size="11.5" fill="var(--accent-ink)">measures only · never trains, never chooses</text>
+</g>
+</svg>
+</div>
+<figcaption><b>The split that keeps the 58 honest.</b> A fixed random seed (42) makes it identical every run. Training updates the weights, the derived check picks which epoch to keep, and the 58 are only read out, so their score stays an unbiased estimate.</figcaption>
+</figure>
+<h3>What one training example looks like</h3>
+<ul>
+<li><strong>Input:</strong> a (3, 24, 160, 160) block of bytes, left knees mirrored first.</li>
+<li><strong>Plane mask:</strong> 3 true/false values saying which planes exist.</li>
+<li><strong>Targets:</strong> 12 soft targets. <strong>Weights:</strong> 12 values, 0 where the label is unknown (<code>no_text</code>), so unknown findings add nothing to the loss.</li>
+</ul>
+<h3>Soft targets</h3>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 680 150" role="img" aria-label="Training target for each basis on a 0 to 1 scale: denied 0.02, absent and suppressed 0.10, mentioned only 0.15, hedged 0.75, asserted 0.95. No-text labels get weight zero.">
+<g font-size="12.5" fill="currentColor">
+<line x1="40" y1="80" x2="640" y2="80" stroke="currentColor" stroke-opacity=".35" stroke-width="2"/>
+<g text-anchor="middle" fill-opacity=".7"><text x="40" y="136">0</text><text x="190" y="136">0.25</text><text x="340" y="136">0.5</text><text x="490" y="136">0.75</text><text x="640" y="136">1</text></g>
+<g stroke="currentColor" stroke-opacity=".3"><line x1="40" y1="74" x2="40" y2="86"/><line x1="190" y1="74" x2="190" y2="86"/><line x1="340" y1="74" x2="340" y2="86"/><line x1="490" y1="74" x2="490" y2="86"/><line x1="640" y1="74" x2="640" y2="86"/></g>
+<g stroke="var(--surface)" stroke-width="2">
+<circle cx="52" cy="80" r="6" fill="currentColor"><title>denied 0.02</title></circle>
+<circle cx="100" cy="80" r="6" fill="currentColor"><title>absent and suppressed 0.10</title></circle>
+<circle cx="130" cy="80" r="6" fill="currentColor"><title>mentioned only 0.15</title></circle>
+<circle cx="490" cy="80" r="6" fill="var(--accent)"><title>hedged 0.75</title></circle>
+<circle cx="610" cy="80" r="6" fill="var(--accent)"><title>asserted 0.95</title></circle>
+</g>
+<text x="52" y="58" text-anchor="middle">denied</text><text x="52" y="44" text-anchor="middle" fill-opacity=".7">0.02</text>
+<text x="100" y="106" text-anchor="middle">absent, suppressed 0.10</text>
+<text x="146" y="58" text-anchor="start">mentioned only 0.15</text>
+<text x="490" y="58" text-anchor="middle">hedged 0.75</text>
+<text x="610" y="106" text-anchor="middle">asserted 0.95</text>
+<text x="640" y="24" text-anchor="end" fill-opacity=".75">no_text: weight 0, ignored</text>
+</g>
+</svg>
+</div>
+<figcaption><b>How strongly each kind of derived label pushes the model.</b> For the derived check, hedged and asserted become 1 and the rest 0. These values are judgement calls, not measurements. They could be estimated from the 58 (how often is an "absent" actually absent?) at the cost of using the 58 once more: a known lever with a known price.</figcaption>
+</figure>
+
+<h3>The network, shape by shape</h3>
+<figure class="fig">
+<div class="figbox">
+<svg viewBox="0 0 900 310" role="img" aria-label="Model: 72 slices from three planes go one by one through a shared ResNet18, giving 72 summaries of 512 numbers each, tagged with a plane embedding. Attention weights the slices, a weighted sum gives one 512 summary, and a head outputs 12 sigmoid probabilities.">
+<defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<g font-size="12.5" fill="currentColor">
+<g fill="var(--surface)" stroke="currentColor" stroke-opacity=".7">
+<rect x="36" y="30" width="60" height="42" rx="2"/><rect x="30" y="36" width="60" height="42" rx="2"/><rect x="24" y="42" width="60" height="42" rx="2"/>
+<rect x="36" y="112" width="60" height="42" rx="2"/><rect x="30" y="118" width="60" height="42" rx="2"/><rect x="24" y="124" width="60" height="42" rx="2"/>
+<rect x="36" y="194" width="60" height="42" rx="2"/><rect x="30" y="200" width="60" height="42" rx="2"/><rect x="24" y="206" width="60" height="42" rx="2"/>
+</g>
+<text x="60" y="100" text-anchor="middle" font-size="11.5">sagittal ×24</text><text x="60" y="182" text-anchor="middle" font-size="11.5">coronal ×24</text><text x="60" y="264" text-anchor="middle" font-size="11.5">axial ×24</text>
+<rect x="210" y="115" width="140" height="70" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="280" y="143" text-anchor="middle" font-weight="600">ResNet18</text><text x="280" y="160" text-anchor="middle" font-size="11.5">same weights,</text><text x="280" y="174" text-anchor="middle" font-size="11.5">every slice</text>
+<rect x="385" y="115" width="120" height="70" rx="4" fill="none" stroke="currentColor"/>
+<text x="445" y="143" text-anchor="middle" font-weight="600">72 summaries</text><text x="445" y="161" text-anchor="middle" font-size="11.5">512 numbers each</text>
+<rect x="385" y="30" width="120" height="40" rx="4" fill="none" stroke="currentColor" stroke-dasharray="4 3"/>
+<text x="445" y="55" text-anchor="middle" font-size="11.5">plane embedding</text>
+<rect x="540" y="95" width="170" height="110" rx="4" fill="none" stroke="currentColor"/>
+<text x="625" y="114" text-anchor="middle" font-weight="600">attention weights</text>
+<g fill="var(--accent)">
+<rect x="552" y="186" width="4" height="4"/><rect x="558" y="185" width="4" height="5"/><rect x="564" y="186" width="4" height="4"/><rect x="570" y="184" width="4" height="6"/><rect x="576" y="186" width="4" height="4"/><rect x="582" y="185" width="4" height="5"/><rect x="588" y="150" width="4" height="40"/><rect x="594" y="136" width="4" height="54"/><rect x="600" y="182" width="4" height="8"/><rect x="606" y="186" width="4" height="4"/><rect x="612" y="185" width="4" height="5"/><rect x="618" y="186" width="4" height="4"/><rect x="624" y="184" width="4" height="6"/><rect x="630" y="186" width="4" height="4"/><rect x="636" y="185" width="4" height="5"/><rect x="642" y="186" width="4" height="4"/><rect x="648" y="172" width="4" height="18"/><rect x="654" y="186" width="4" height="4"/><rect x="660" y="185" width="4" height="5"/><rect x="666" y="186" width="4" height="4"/><rect x="672" y="184" width="4" height="6"/><rect x="678" y="186" width="4" height="4"/><rect x="684" y="185" width="4" height="5"/><rect x="690" y="186" width="4" height="4"/>
+</g>
+<line x1="550" y1="191" x2="700" y2="191" stroke="currentColor" stroke-opacity=".35"/>
+<rect x="745" y="115" width="140" height="70" rx="4" fill="none" stroke="currentColor"/>
+<text x="815" y="143" text-anchor="middle" font-weight="600">weighted sum</text><text x="815" y="161" text-anchor="middle" font-size="11.5">one 512 summary</text>
+<rect x="745" y="225" width="140" height="60" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="815" y="250" text-anchor="middle" font-weight="600">12 sigmoids</text><text x="815" y="267" text-anchor="middle" font-size="11.5">one per finding</text>
+<g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#a5)">
+<path d="M100,55 C160,55 170,140 208,142"/><line x1="100" y1="140" x2="208" y2="150"/><path d="M100,222 C160,222 170,160 208,158"/>
+<line x1="350" y1="150" x2="383" y2="150"/>
+<line x1="445" y1="70" x2="445" y2="113"/>
+<line x1="505" y1="150" x2="538" y2="150"/>
+<line x1="710" y1="150" x2="743" y2="150"/>
+<line x1="815" y1="185" x2="815" y2="223"/>
+</g>
+<text x="280" y="204" text-anchor="middle" font-size="11" fill-opacity=".75">72 slices, 160×160</text>
+<text x="452" y="94" font-size="11" fill-opacity=".75">adds which plane</text>
+<text x="625" y="224" text-anchor="middle" font-size="11" fill-opacity=".75">a few slices get most of the weight</text>
+</g>
+</svg>
+</div>
+<figcaption><b>What happens to one study.</b> Shapes: input (B, 3, 24, 160, 160) → every slice separately through ResNet18 → (B, 72, 512) plus a learned plane tag → gated attention scores, with missing planes' slices set to −∞ before the softmax → weighted sum (B, 512) → LayerNorm, Dropout 0.2, Linear 512 → 12 → sigmoid. If no plane is readable, attention falls back to uniform weights instead of failing.</figcaption>
+</figure>
+
+<h3>The loss</h3>
+<p><strong>Binary cross-entropy</strong> per finding, which punishes confident wrong answers heavily. Two adjustments: <strong>pos_weight</strong>, the ratio of negatives to positives per finding <strong>clamped between 1 and 10</strong>, up-weights rare findings because the metric weights all twelve equally, and the cap stops noisy labels being amplified; and <strong>masking</strong>, which multiplies by the per-finding weights so unknown labels contribute nothing.</p>
+<h3>The optimiser and schedule</h3>
+<div class="tbl"><table>
+<tr><th>Setting</th><th>Value</th><th>What it does</th></tr>
+<tr><td>Optimiser</td><td>AdamW</td><td>adapts the step size per weight; "W" = weight decay done properly</td></tr>
+<tr><td>Learning rate</td><td>3e-4 peak</td><td>how big each correction is</td></tr>
+<tr><td>Weight decay</td><td>1e-4</td><td>gently shrinks weights, discouraging over-complex solutions</td></tr>
+<tr><td>Schedule</td><td>OneCycle, 10% warm-up</td><td>ramps the rate up, then anneals it down</td></tr>
+<tr><td>Gradient clipping</td><td>1.0</td><td>caps any single update</td></tr>
+<tr><td>Mixed precision (AMP)</td><td>on for GPU</td><td>16-bit maths where safe, roughly doubling T4 speed</td></tr>
+<tr><td>Batch</td><td>4 studies (288 slices)</td><td>fits comfortably in T4 memory</td></tr>
+<tr><td>Epochs</td><td>12</td><td>one epoch = one pass over the 3,915 training studies</td></tr>
+<tr><td>Time budget</td><td>480 min</td><td>stops before another epoch would pass it; the session limit is 540</td></tr>
+</table></div>
+<p>The only augmentation is <strong>brightness jitter</strong>: each study scaled by a random factor between 0.85 and 1.15, imitating differences between sites. The harmless yellow warning "<code>lr_scheduler.step()</code> before <code>optimizer.step()</code>" comes from AMP skipping a step or two at the start while it calibrates its scaling.</p>
+<h3>Every epoch, and the checkpoint</h3>
+<p>After each epoch the script prints the loss, derived AUC and REAL AUC. When the derived AUC is the best so far it saves <code>knee_model_best.pt</code> with the weights <strong>and</strong> everything needed to rebuild the model exactly: label order, slice count, image size, mirroring, architecture name, epoch, scores and script version.</p>
+<h3>The first real numbers</h3>
+<pre>train 3915   validate on derived 434   validate on REAL 58
+device: Tesla T4
+epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
+<p>After one pass the model already ranks better than chance on labels it has never seen. At 3.6 minutes per epoch, 12 epochs take about 45 minutes. The loss sits above the textbook 0.69 because of the up-weighting; loss values only compare within one setup, so watch the trend.</p>
+</section>
+
+<section class="ch col" id="c15">
+<h2 class="ch-title"><span class="n">15</span>Stage 4: the submission</h2>
+<p>You submit a <strong>notebook</strong>, and Kaggle re-runs it with the hidden test set swapped in and Internet off. So it must need nothing online, assume nothing about which or how many studies exist, and survive a study it cannot read.</p>
+<ol class="steps">
+<li>Load the checkpoint, rebuild the identical network, check the label order matches.</li>
+<li>Prepare every test study with <strong>exactly the same code</strong> as training; the DICOM-reading block is a copy, and a test fails if the copies differ.</li>
+<li>Mirror left knees, if the model was trained that way.</li>
+<li>Predict in batches of 8 while worker processes read DICOMs.</li>
+<li>Give any unreadable study <strong>0.5</strong> for every finding: the middle of the ranking, claiming nothing.</li>
+<li>Copy <code>sample_submission.csv</code>'s columns <strong>in its order</strong>, check for gaps and duplicates, write <code>submission.csv</code>.</li>
+</ol>
+<div class="why"><b>Why copy the sample's columns</b>Two swapped columns still score, but they score the wrong findings and look exactly like a bad model. Nothing crashes to warn you. Also: worker processes start before the model touches the GPU, because copying a process that already holds a GPU connection is a known cause of hangs.</div>
+</section>
+
+<!-- PART V -->
+<div class="part col"><div class="eyebrow">Part V</div><h2 class="part-title">Engineering discipline</h2></div>
+
+<section class="ch col" id="c16">
+<h2 class="ch-title"><span class="n">16</span>How we test and validate</h2>
+<div class="tbl"><table>
+<tr><th>Layer</th><th>Catches</th><th>Example</th></tr>
+<tr><td><strong>Automated tests</strong> (180)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
+<tr><td><strong>Synthetic end-to-end run</strong></td><td>pieces that do not fit together</td><td>all three image scripts on fake DICOMs laid out like the competition</td></tr>
+<tr><td><strong>Drift tests</strong></td><td>copies of shared code diverging</td><td>the volume block identical in preprocess and submission</td></tr>
+<tr><td><strong>Trial runs on real data</strong></td><td>environment and data surprises</td><td><code>LIMIT = 50</code>; stopping after epoch 0</td></tr>
+<tr><td><strong>Built-in self-checks</strong></td><td>wrong assumptions at scale</td><td>the position rule re-checked on 2,282 studies</td></tr>
+<tr><td><strong>Measurement against the 58</strong></td><td>whether labels and model are right</td><td>F1 per finding; REAL AUC per finding</td></tr>
+<tr><td><strong>Hypothesis switches</strong></td><td>plausible guesses that are wrong</td><td>all three contradicted</td></tr>
+</table></div>
+<h3>Why synthetic data</h3>
+<p>Rule 2.4.b forbids copying competition data, so tests build <strong>fake DICOMs</strong> with known properties (a bright stripe on one side, reversed file order, a knee at x = −80 mm with no side tag) and assert the pipeline does the right thing. Because we built the fakes, we know the right answer.</p>
+<h3>What the tests pin down, a selection</h3>
+<ul>
+<li>A sagittal stack comes out in the same order whichever way the scanner points the normal; slices are ordered by position, not file name.</li>
+<li>An image whose row direction points the "wrong" way is flipped, and exactly mirrored.</li>
+<li>"SAG T2 FS" is <strong>not</strong> a side: Turkish <em>sağ</em> (right) loses its accent and becomes "sag", the universal abbreviation for sagittal. "BRIGHT" does not count as "right".</li>
+<li>−76 mm is right, +78 mm is left, 5 mm is unknown; a written side beats position and both are recorded.</li>
+<li>Mirroring twice gives back the original.</li>
+<li>The model's output is finite with missing planes, and a missing plane's pixels cannot change the output at all.</li>
+<li>The label reader: every negation mechanism, pseudo-negation, compound words, boundaries, Greek normalisation, context suppression.</li>
+<li>Preprocess → train → submit runs on a synthetic mount and produces a submission with the right rows and columns.</li>
+</ul>
+<h3>Two bugs the end-to-end test caught before Kaggle</h3>
+<p>First, the plane-coverage report used <code>&gt;&gt;</code> on a pandas column, which pandas does not support: the full preprocessing run would have <strong>crashed at its final report after 34 minutes</strong>. Second, on tiny data every AUC can be undefined, so no epoch beat the starting "best" and <strong>no checkpoint was saved</strong>. The first epoch is now always saved.</p>
+</section>
+
+<section class="ch col" id="c17">
+<h2 class="ch-title"><span class="n">17</span>Every mistake so far, and what it taught</h2>
+<p>The most educational part of the build. Each is a pattern you will meet again.</p>
+<div class="tbl"><table>
+<tr><th class="r">#</th><th>Mistake</th><th>How it showed</th><th>Lesson</th></tr>
+<tr><td class="r">1</td><td>Summing a mostly-empty column</td><td>"ACL 0.5%" instead of "58 labelled"</td><td>Count empty cells separately; missing data can look like rare data</td></tr>
+<tr><td class="r">2</td><td><code>Path.suffix</code> on dotted UIDs</td><td>extensions like <code>.1054370858…</code></td><td>Know the naming before using convenience functions</td></tr>
+<tr><td class="r">3</td><td>"Is this prose?" by length</td><td>a 64-character UID passed as a report</td><td>Prose has spaces; test the property you mean</td></tr>
+<tr><td class="r">4</td><td>Hard-coded mount path</td><td>FileNotFoundError on the first run</td><td>Search for a file that only exists in the right place</td></tr>
+<tr><td class="r">5</td><td>English "not" missing</td><td>"is not torn" read as a tear</td><td>Test the obvious phrasings, English included</td></tr>
+<tr><td class="r">6</td><td>OA as whole phrases</td><td>Medial OA found in 0.7% vs 26% true</td><td>Model how people actually write</td></tr>
+<tr><td class="r">7</td><td>Turkish negator at the end</td><td>every Turkish denial read as positive</td><td>Languages differ in structure, not just vocabulary</td></tr>
+<tr><td class="r">8</td><td>Normality assertions ignored</td><td>"LCL und MCL intakt" not negative</td><td>"Normal" is also a way of saying "no"</td></tr>
+<tr><td class="r">9</td><td>Missing word boundaries</td><td>"sin" inside "sinovitis"</td><td>Boundaries on both sides, always</td></tr>
+<tr><td class="r">10</td><td>Turkish/German morphology, three times</td><td>suffixes broke three kinds of term</td><td>Fix a recurring class in one place</td></tr>
+<tr><td class="r">11</td><td>Greek micro sign vs mu</td><td>Greek reports matched nothing</td><td>Identical-looking characters can differ</td></tr>
+<tr><td class="r">12</td><td>Macro F1 over 10 vs 12 findings</td><td>a 0.10 gain looked like 0.006</td><td>Compare like with like</td></tr>
+<tr><td class="r">13</td><td>Chained notebook cells</td><td>NameError after a restart</td><td>Self-contained scripts; one cell</td></tr>
+<tr><td class="r">14</td><td>F1-only hypothesis verdict</td><td>a clear gain called "inconclusive"</td><td>Check your test can see the effect</td></tr>
+<tr><td class="r">15</td><td>Suppressed counted as gaps</td><td>500 fake "Contusion gaps"</td><td>Keep categories that mean different things apart</td></tr>
+<tr><td class="r">16</td><td>Stale browser tab</td><td>an old script re-run</td><td>Print a version line first</td></tr>
+<tr><td class="r">17</td><td><code>&gt;&gt;</code> on a pandas column</td><td>caught by the end-to-end test</td><td>Run the whole chain on fake data first</td></tr>
+<tr><td class="r">18</td><td>Undefined AUC, no checkpoint</td><td>caught by the end-to-end test</td><td>Handle the degenerate case explicitly</td></tr>
+<tr><td class="r">19</td><td>Side known for 52% of knees</td><td>trial laterality report</td><td>Look in several places and cross-check</td></tr>
+<tr><td class="r">20</td><td>Cache size stated as 1 GB</td><td>the real run wrote 8.1 GB</td><td>Cross-check an estimate against the trial you have</td></tr>
+</table></div>
+</section>
+
+<!-- PART VI -->
+<div class="part col"><div class="eyebrow">Part VI</div><h2 class="part-title">Where we are</h2></div>
+
+<section class="ch col" id="c18">
+<h2 class="ch-title"><span class="n">18</span>Status</h2>
+<div class="tbl"><table>
+<tr><th>Stage</th><th>State</th><th>Key number</th></tr>
+<tr><td>Reconnaissance</td><td>done</td><td>58 labelled of 4,407</td></tr>
+<tr><td>Labels from reports (v8)</td><td>saved on Kaggle</td><td>macro F1 0.650 on the 58</td></tr>
+<tr><td>Preprocessing (v2)</td><td>saved on Kaggle</td><td>4,407 studies, 0 errors, side known for 98.3%</td></tr>
+<tr><td>Training (v2)</td><td>running</td><td>epoch 0: derived AUC 0.686, REAL AUC 0.629</td></tr>
+<tr><td>Submission</td><td>ready after training</td><td>first leaderboard score pending</td></tr>
+</table></div>
+<p>Expectation for this first model, an estimate: a REAL AUC somewhere between 0.60 and 0.75. Its job is to prove the pipeline end to end and set a baseline every later change must beat.</p>
+</section>
+
+<section class="ch col" id="c19">
+<h2 class="ch-title"><span class="n">19</span>What to try next, roughly by value</h2>
+<p>Judge each change by the REAL AUC and the leaderboard, one change at a time, so we know what caused what.</p>
+<ol class="steps">
+<li><strong>Finish the baseline:</strong> read the per-finding REAL AUC, submit, and compare leaderboard with REAL. If close, the 58 are a trustworthy guide.</li>
+<li><strong>Better labels where the model is weakest:</strong> the meniscal-degeneration hypothesis, then the largest <code>mentioned_only</code> gaps (PF OA, Medial Meniscus).</li>
+<li><strong>More image detail:</strong> more slices, larger images (224 px), within the 20 GB cap and GPU time.</li>
+<li><strong>Plane-aware reading:</strong> check what the attention attends to; findings have preferred planes.</li>
+<li><strong>Bigger or better backbones,</strong> then <strong>ensembles</strong>, the most reliable late gain.</li>
+<li><strong>Soft targets estimated from data</strong> rather than by judgement.</li>
+<li><strong>The language-model label reader</strong> as a second opinion, with rule compliance documented.</li>
+<li><strong>Efficiency track:</strong> time the submission notebook; our light model may compete there.</li>
+</ol>
+</section>
+
+<section class="ch col" id="c20">
+<h2 class="ch-title"><span class="n">20</span>Risks and limits</h2>
+<ul>
+<li><strong>Label noise is the ceiling.</strong> The model learns from labels right about 65% of the time by F1. It averages away random errors, not systematic ones.</li>
+<li><strong>The 58 are a small, noisy yardstick.</strong> A few hundredths on one finding is usually not real.</li>
+<li><strong>The 58 have been looked at a lot.</strong> Reader scores on them are optimistic. For the image model they have stayed out of every decision, and that must stay true.</li>
+<li><strong>Site differences.</strong> 16 sites mean different scanners, sequences and languages, and the hidden test may weight them differently.</li>
+<li><strong>Resolution.</strong> 160 pixels and 24 slices may be too coarse for small tears.</li>
+<li><strong>Time.</strong> Five submissions a day, a 22 October deadline, about 30 GPU hours a week. Choose changes by expected value.</li>
+</ul>
+</section>
+
+<!-- PART VII -->
+<div class="part col"><div class="eyebrow">Part VII</div><h2 class="part-title">Owning it</h2></div>
+
+<section class="ch col" id="c21">
+<h2 class="ch-title"><span class="n">21</span>Your thought process, refined</h2>
+<h3>What you did well, in best-practice terms</h3>
+<div class="tbl"><table>
+<tr><th>Your instinct</th><th>Its name in the field</th><th>Why it matters</th></tr>
+<tr><td>"How do we test, how do we see if it is accurate?"</td><td>validation-first development</td><td>measurement before code, the right order</td></tr>
+<tr><td>"No downloads, work where the data lives"</td><td>compute-to-data</td><td>the only viable approach at 569 GB</td></tr>
+<tr><td>"Only .py files, paste into one cell"</td><td>reproducible, self-contained artefacts</td><td>exactly what the winner's obligations require</td></tr>
+<tr><td>"Overwrite the cell or add one?"</td><td>single source of truth</td><td>two copies of the truth eventually disagree</td></tr>
+<tr><td>"Is the multi-cell labels notebook right?"</td><td>clean re-run from scratch</td><td>only a run from an empty state proves anything</td></tr>
+<tr><td>"I don't want this to look vibe coded"</td><td>understanding debt</td><td>code you cannot explain, you cannot fix</td></tr>
+</table></div>
+<h3>Your original request, sharpened</h3>
+<p>What you asked, paraphrased: <em>"Help me build this, beginner-friendly, with best practices, and show me how to test that it is accurate."</em> A version that gets better help from any engineer or AI:</p>
+<blockquote class="pitch">Goal: a valid Kaggle submission for RSNA knee abnormalities by 22 October, ranked by macro AUC over 12 findings. Constraints: Kaggle-only compute, no data downloads, each notebook one pasteable .py file, private repo. Definition of done for each step: it runs from a clean notebook, prints its version, and reports a number I can compare with the last run. Before building anything, tell me how we will know if it is wrong. Explain every decision for a beginner, including the alternative you rejected and why.</blockquote>
+<p>What changed: a <strong>goal with a metric</strong>, explicit <strong>constraints</strong>, a <strong>definition of done</strong>, and the <strong>failure test first</strong>. Those four turn "help me" into a specification.</p>
+<h3>Habits to keep</h3>
+<ol class="steps">
+<li>Ask "how would we know if this is wrong?" before accepting any result.</li>
+<li>Change one thing at a time, so a score change has one cause.</li>
+<li>Paste whole outputs, and say which number surprises you.</li>
+<li>Distrust good news more than bad news. A sudden jump usually means leakage or a bug.</li>
+<li>Write the reason down when you choose something.</li>
+</ol>
+</section>
+
+<section class="ch col" id="c22">
+<h2 class="ch-title"><span class="n">22</span>Questions you should be able to answer</h2>
+<dl class="qa">
+<dt>Why not just train on the 58 labelled studies?</dt><dd>Fifty-eight is far too few to learn twelve findings from 3-D images, and it is the only honest yardstick we have. Train on it and nothing is left to measure with.</dd>
+<dt>Where do the training labels come from?</dt><dd>A multilingual rule-based reader of the reports, with negation, hedging, normality assertions, section filtering and context suppression. Macro F1 0.650 against the 58.</dd>
+<dt>Why rules and not a language model?</dt><dd>Free, offline, runs inside Kaggle, and every label traces to the words that produced it. A language-model reader was built but not used; it remains an option.</dd>
+<dt>How do you know the labels are good enough?</dt><dd>They are measured against the 58 every round, with counts beside rates. They are imperfect, so the model trains on soft targets reflecting how certain each label is.</dd>
+<dt>What does the model actually look at?</dt><dd>One fluid-sensitive series per plane, 24 slices each, 160 × 160, consistently oriented, with left knees mirrored to look like right knees.</dd>
+<dt>How do you know which knee it is?</dt><dd>The DICOM tag or description when present; otherwise the knee's x position, since DICOM x increases towards the patient's left and the knee sits off the midline. It agreed with the written side on 98.8% of 2,282 studies.</dd>
+<dt>Why no flip augmentation?</dt><dd>Flipping swaps medial and lateral, corrupting four of the twelve labels.</dd>
+<dt>Why attention?</dt><dd>A finding may be on 2 of 72 slices. Averaging would dilute it; attention learns which slices matter.</dd>
+<dt>Why sigmoid outputs?</dt><dd>The findings co-occur, so each needs its own independent probability.</dd>
+<dt>How do you choose the best model without leaking the 58?</dt><dd>Checkpoints are chosen on a 434-study split with derived labels. The 58 are only reported.</dd>
+<dt>What is the metric, in plain words?</dt><dd>For each finding: pick one scan with it and one without; how often does the model score the right one higher? Averaged over twelve findings.</dd>
+<dt>What is the biggest weakness?</dt><dd>Label noise from the reader, especially for Synovitis and Contusion, and the small size of the real yardstick.</dd>
+</dl>
+</section>
+
+<section class="ch col" id="c23">
+<h2 class="ch-title"><span class="n">23</span>Glossary</h2>
+<dl class="glossary">
+<div><dt>ACL · PCL · MCL · LCL</dt><dd>anterior cruciate · posterior cruciate · medial collateral · lateral collateral ligament</dd></div>
+<div><dt>AMP</dt><dd>automatic mixed precision: faster GPU maths in 16-bit where safe</dd></div>
+<div><dt>Anisotropic voxels</dt><dd>3-D pixels longer in one direction (here 0.28 × 0.28 × 3.5 mm)</dd></div>
+<div><dt>Attention (gated)</dt><dd>learned weighting of many inputs by importance, with a gating factor</dd></div>
+<div><dt>AUC-ROC</dt><dd>probability that a random positive is ranked above a random negative</dd></div>
+<div><dt>Axial · Coronal · Sagittal</dt><dd>top-down · front-on · side-on slicing planes</dd></div>
+<div><dt>Baker's cyst</dt><dd>fluid-filled cyst behind the knee</dd></div>
+<div><dt>Basis</dt><dd>our recorded reason for each derived label</dd></div>
+<div><dt>Batch</dt><dd>examples processed together in one step</dd></div>
+<div><dt>BCE</dt><dd>binary cross-entropy, the loss for yes/no probabilities</dd></div>
+<div><dt>Checkpoint</dt><dd>saved weights and settings of a model</dd></div>
+<div><dt>Code competition</dt><dd>submissions are notebooks Kaggle re-runs on hidden data</dd></div>
+<div><dt>Condyle</dt><dd>rounded end of a bone</dd></div>
+<div><dt>Contusion</dt><dd>bone bruise without a fracture line</dd></div>
+<div><dt>CNN</dt><dd>convolutional neural network</dd></div>
+<div><dt>DICOM</dt><dd>the medical-imaging file format: pixels plus a tagged header</dd></div>
+<div><dt>Derived label</dt><dd>a label produced by our reader, not an expert</dd></div>
+<div><dt>Dropout</dt><dd>randomly zeroing values during training to reduce overfitting</dd></div>
+<div><dt>Effusion</dt><dd>excess joint fluid</dd></div>
+<div><dt>Epoch</dt><dd>one pass over the training data</dd></div>
+<div><dt>F1</dt><dd>harmonic mean of precision and recall</dd></div>
+<div><dt>Fat suppression</dt><dd>sequences where fat is dark and fluid bright ("fluid-sensitive")</dd></div>
+<div><dt>Feature vector</dt><dd>numbers summarising an input; 512 per slice here</dd></div>
+<div><dt>Hedge</dt><dd>wording expressing uncertainty ("possible", "likely")</dd></div>
+<div><dt>ImageNet</dt><dd>1.2 million labelled photos used to pretrain image networks</dd></div>
+<div><dt>Leakage</dt><dd>evaluation information entering training</dd></div>
+<div><dt>LPS</dt><dd>DICOM patient axes: x to Left, y to Posterior, z to Superior</dd></div>
+<div><dt>Macro average</dt><dd>unweighted mean over categories</dd></div>
+<div><dt>Memmap</dt><dd>a file used as an array, read piece by piece</dd></div>
+<div><dt>Meniscus</dt><dd>C-shaped fibrocartilage pad between femur and tibia</dd></div>
+<div><dt>Negation scope</dt><dd>the span of text a negator applies to</dd></div>
+<div><dt>OA · osteophyte</dt><dd>osteoarthritis · a bone spur at a joint margin</dd></div>
+<div><dt>Overfitting</dt><dd>memorising training data instead of learning the pattern</dd></div>
+<div><dt>Plane embedding</dt><dd>a learned tag telling the model which plane a slice came from</dd></div>
+<div><dt>pos_weight</dt><dd>up-weighting of positives for rare findings in the loss</dd></div>
+<div><dt>Precision · Recall</dt><dd>correctness of positive calls · coverage of true positives</dd></div>
+<div><dt>Pretraining</dt><dd>starting from weights learned on another task (transfer learning)</dd></div>
+<div><dt>Pseudo-negation</dt><dd>a phrase with a negator that asserts the opposite</dd></div>
+<div><dt>ResNet18</dt><dd>18-layer residual CNN, 11.7 million parameters</dd></div>
+<div><dt>Study · Series · Instance</dt><dd>one exam · one sequence · one slice</dd></div>
+<div><dt>Sigmoid</dt><dd>squashes a number to 0..1; one per finding</dd></div>
+<div><dt>Soft target</dt><dd>a target between 0 and 1 expressing confidence</dd></div>
+<div><dt>Synovitis</dt><dd>inflammation of the joint lining</dd></div>
+<div><dt>T1 · T2 · PD</dt><dd>MRI weightings that decide which tissues are bright</dd></div>
+<div><dt>Tibial plateau · Trochlea</dt><dd>flat top of the tibia · groove where the patella slides</dd></div>
+<div><dt>Weak supervision</dt><dd>training on approximate labels from a cheaper source</dd></div>
+<div><dt>Weight decay</dt><dd>gently shrinking weights to discourage over-complex solutions</dd></div>
+</dl>
+
+<h3>Kaggle settings at a glance</h3>
+<div class="tbl"><table>
+<tr><th>Notebook</th><th>Accelerator</th><th>Internet</th><th>Inputs</th><th>Runtime</th></tr>
+<tr><td>labels_from_reports</td><td>CPU</td><td>Off</td><td>competition</td><td>~3 min</td></tr>
+<tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>~34 min full</td></tr>
+<tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks</td><td>~3.6 min / epoch</td></tr>
+<tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook</td><td>~1 min on 3 public studies</td></tr>
+<tr><td>03_which_knee</td><td>CPU</td><td>Off</td><td>competition</td><td>~5 min</td></tr>
+</table></div>
+<p style="color:var(--muted);font-size:14px;margin-top:28px">The same content lives in the repo as <code>docs/UNDERSTANDING_THE_BUILD.md</code>, with the full commit history as a story in its appendix.</p>
+</section>
+</main>
+</div>
+<script>
+(function(){
+  var d=document.getElementById("tocd"), mq=window.matchMedia("(min-width:1040px)");
+  function sync(){ if(mq.matches) d.open=true; }
+  sync(); if(mq.addEventListener) mq.addEventListener("change",sync);
+  d.addEventListener("click",function(e){ if(e.target.tagName==="A" && !mq.matches) d.open=false; });
+})();
+</script>
