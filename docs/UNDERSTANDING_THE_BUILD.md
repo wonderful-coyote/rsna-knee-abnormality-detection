@@ -1477,6 +1477,16 @@ version 3 was made to print how long its search takes.
 **0.1 minutes** instead of 14.1. The predictions were identical to v2 to the last
 digit, which confirms the fix changed only the speed.
 
+**Internet must be off, and Kaggle checks.** The first attempt to submit was
+refused because the notebook had been saved with Internet on (the training
+notebook needs it on, so the setting is easy to carry over). With Internet off,
+a notebook can only use what is attached to it, which is the point: the result
+must come from the model, not from anything fetched during the hidden run.
+Ours needs nothing online, because the weights come from the training notebook's
+saved output and the network is built with `pretrained=False`. Saved again with
+Internet off (the owner's Version 3), it produced the same output, with inputs
+found in 0.8 s.
+
 **The fix (v3 of preprocess, train and submission):** search the shallowest
 folders first, stop at the first hit, and never enter `train_series/` or
 `test_series/`. Tests plant a file only inside a DICOM folder and check the
@@ -1568,6 +1578,7 @@ you will meet again.
 | 20 | Cache size stated as 1 GB | the real run wrote 8.1 GB | Cross-check an estimate against the trial you already have |
 | 21 | The web guide drifted from this document within a day | three chapter titles differed | Two copies of the truth disagree; a test now compares them |
 | 22 | `sorted(rglob(...))` to find three files | submission took 14.1 min for 3 studies | On network storage a search is a walk: stop at the first hit, stay out of the data folders, and time the step you suspect |
+| 23 | Submission notebook saved with Internet on | Kaggle refused to submit it | The Internet setting belongs to each notebook: on for training (to fetch ImageNet weights), off for submission |
 
 ---
 
