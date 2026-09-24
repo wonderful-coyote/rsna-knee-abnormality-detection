@@ -25,6 +25,10 @@ it. So understanding is maintained alongside the code, never after it.
    order or date. It checks structure only, so matching content is still your
    job.
 
+6. **`docs/EXPERIMENTS.md` gets a row for every result**, the day it arrives,
+   failures included: what changed, the script versions, and the numbers. It is
+   the raw material for a journal paper, so nothing unrecorded counts.
+
 What goes where inside the guide: a result goes in its stage chapter and in
 Chapter 18 (Status); a mistake goes in Chapter 17's table with its lesson; a new
 idea goes in Chapter 19; a new term goes in the glossary. Mark estimates and
@@ -54,6 +58,17 @@ judgement calls as such, and give counts beside rates.
 - Run `.venv/bin/python -m pytest -q` before every commit. Tests use synthetic
   DICOMs only.
 - Commit to `main` with multi-line messages explaining what changed and why.
+
+## The research goal and protecting the work
+
+The owner intends to write this up for a peer-reviewed radiology or clinical AI
+journal. So: evaluate honestly (the 58 are a development panel, not an
+independent test; give confidence intervals), prefer open models for
+reproducibility, and keep the experiment ledger complete. Nothing is published
+(no public Kaggle notebook, no forum code) without the owner deciding to:
+public Kaggle code becomes open-source licensed under rule 3.6. Do not build
+the entry by forking public notebooks; reading them to learn is fine, and
+anything borrowed is attributed. See `COPYRIGHT.md` and guide Chapter 23.
 
 ## Rules that must not be broken
 

@@ -1,0 +1,190 @@
+"""kaggle/labels_llm.py: the language-model report reader.
+
+The model itself cannot run here (no GPU, no 16 GB download), so the tests
+replace it with a stand-in that returns the kinds of replies real models
+produce: clean JSON, JSON in ``` fences, a thinking block first, synonyms,
+missing keys, and garbage. Everything around the model - parsing, the label
+format, resuming, and the scoring against expert labels - is exercised.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "kaggle" / "labels_llm.py"
+
+
+@pytest.fixture(scope="module")
+def llm():
+    source = SCRIPT.read_text().split("# RUN\n")[0]
+    namespace: dict = {}
+    exec(compile(source, str(SCRIPT), "exec"), namespace)
+    return SimpleNamespace(**namespace)
+
+
+def answer(llm, **overrides):
+    reply = {"language": "english", **{f: "not_mentioned" for f in llm.FIELDS}}
+    reply.update(overrides)
+    return json.dumps(reply)
+
+
+def test_prompt_names_every_field_and_warns_about_the_indication(llm):
+    system, user = llm.build_messages("Findings: small joint effusion.")
+    for field in llm.FIELDS:
+        assert field in system["content"]
+    assert "indication" in system["content"].lower()
+    assert "small joint effusion" in user["content"]
+
+
+def test_parses_clean_json(llm):
+    parsed = llm.parse_output(answer(llm, ACL="present", Effusion="uncertain"))
+    assert parsed["ACL"] == "present" and parsed["Effusion"] == "uncertain"
+    assert parsed["MCL"] == "not_mentioned" and parsed["language"] == "english"
+
+
+def test_parses_fenced_json_after_a_thinking_block(llm):
+    reply = "<think>the ACL is torn</think>\n```json\n" + answer(llm, ACL="present") + "\n```"
+    assert llm.parse_output(reply)["ACL"] == "present"
+
+
+def test_accepts_synonyms_and_case(llm):
+    reply = answer(llm, ACL="Yes", MCL="Not mentioned", Effusion="NO", Synovitis="possible")
+    parsed = llm.parse_output(reply)
+    assert (parsed["ACL"], parsed["MCL"], parsed["Effusion"], parsed["Synovitis"]) == \
+        ("present", "not_mentioned", "absent", "uncertain")
+
+
+def test_bakers_key_without_apostrophe_is_understood(llm):
+    reply = json.loads(answer(llm))
+    del reply["Baker's"]
+    reply["Bakers"] = "present"
+    assert llm.parse_output(json.dumps(reply))["Baker's"] == "present"
+
+
+@pytest.mark.parametrize("reply", ["", "The ACL is torn.", "{not json}", '{"ACL": "present"}', "[1, 2]"])
+def test_unreadable_replies_are_failures_not_guesses(llm, reply):
+    assert llm.parse_output(reply) is None
+
+
+def test_label_rows_use_the_rule_reader_format(llm):
+    row = llm.to_row("1.2", llm.parse_output(answer(llm, ACL="present", MCL="uncertain",
+                                                     Effusion="absent")))
+    assert (row["ACL"], row["ACL__basis"]) == (1, "asserted")
+    assert (row["MCL"], row["MCL__basis"]) == (1, "hedged")
+    assert (row["Effusion"], row["Effusion__basis"]) == (0, "denied")
+    assert (row["Fracture"], row["Fracture__basis"]) == (0, "absent")
+    failed = llm.to_row("1.3", None)
+    assert failed["ACL__basis"] == "no_text" and np.isnan(failed["ACL"])
+    assert failed["llm_status"] == "failed"
+
+
+def test_training_understands_every_basis_the_llm_writes(llm):
+    source = (SCRIPT.parent / "train_image_model.py").read_text()
+    for basis in set(llm.BASIS.values()) | {"no_text"}:
+        assert f'"{basis}"' in source
+
+
+def test_auc_counts_ties_as_half(llm):
+    assert llm.auc([1, 0], [1.0, 0.0]) == 1.0
+    assert llm.auc([1, 0], [0.0, 1.0]) == 0.0
+    assert llm.auc([1, 0], [0.5, 0.5]) == 0.5
+    assert np.isnan(llm.auc([1, 1], [0.2, 0.9]))
+
+
+def test_f1_counts_nothing_found_as_zero(llm):
+    assert llm.f1([1, 1, 0], [0, 0, 0]) == 0.0
+    assert llm.f1([1, 0], [1, 0]) == 1.0
+
+
+def test_labelling_loop_resumes_and_logs(llm, tmp_path):
+    frame = pd.DataFrame({"StudyInstanceUID": ["a", "b", "c"],
+                          "Report": ["ACL torn.", "Normal knee.", "Small effusion."]})
+    calls = []
+
+    def fake_generate(message_lists):
+        calls.append(len(message_lists))
+        return [answer(llm, ACL="present") if "torn" in m[1]["content"] else "garbage"
+                for m in message_lists]
+
+    log = tmp_path / "llm_raw.jsonl"
+    done = llm.label_frame(frame, fake_generate, {"b": {"StudyInstanceUID": "b", "parsed": None}},
+                           log, batch=2, progress=lambda *_: None)
+    assert sum(calls) == 2                      # "b" was already done
+    assert done["a"]["parsed"]["ACL"] == "present"
+    assert done["c"]["parsed"] is None          # garbage is a recorded failure
+    assert len(log.read_text().splitlines()) == 2
+
+
+def test_other_label_files_are_found_but_competition_files_are_not(llm, tmp_path, monkeypatch):
+    monkeypatch.setattr(llm, "INPUT_ROOT", tmp_path, raising=False)
+    llm.find_files.__globals__["INPUT_ROOT"] = tmp_path
+    (tmp_path / "public").mkdir()
+    pd.DataFrame({"StudyInstanceUID": ["a"], **{f: [1] for f in llm.LABELS}}).to_csv(
+        tmp_path / "public" / "llm_labels.csv", index=False)
+    pd.DataFrame({"StudyInstanceUID": ["a"], **{f: [1] for f in llm.LABELS}}).to_csv(
+        tmp_path / "public" / "train.csv", index=False)
+    pd.DataFrame({"x": [1]}).to_csv(tmp_path / "public" / "other.csv", index=False)
+    found = llm.label_sources(exclude=set())
+    assert list(found) == ["public/llm_labels.csv"]
+
+
+def test_whole_run_on_a_synthetic_mount(tmp_path, capsys):
+    """The RUN section itself, with the model replaced by a stand-in."""
+    inputs, working = tmp_path / "input", tmp_path / "working"
+    comp = inputs / "competitions" / "rsna"
+    comp.mkdir(parents=True)
+    working.mkdir()
+    labels = ["ACL", "MCL", "Medial Meniscus", "Lateral Meniscus", "Medial OA", "Lateral OA",
+              "PF OA", "Effusion", "Synovitis", "Baker's", "Contusion", "Fracture"]
+    rows = []
+    for i in range(6):
+        gold = {f: float(i % 2) for f in labels} if i < 4 else {f: np.nan for f in labels}
+        rows.append({"StudyInstanceUID": f"s{i}", "Report": "ACL torn." if i % 2 else "Normal.",
+                     **gold})
+    pd.DataFrame(rows).to_csv(comp / "train.csv", index=False)
+    pd.DataFrame({"StudyInstanceUID": ["s0"]}).to_csv(comp / "train_series.csv", index=False)
+    rule = inputs / "labels-from-reports"
+    rule.mkdir()
+    pd.DataFrame([{"StudyInstanceUID": f"s{i}",
+                   **{f: i % 2 for f in labels},
+                   **{f"{f}__basis": "asserted" if i % 2 else "denied" for f in labels}}
+                  for i in range(6)]).to_csv(rule / "labels_from_reports.csv", index=False)
+
+    import os
+    os.environ["KNEE_INPUT_ROOT"], os.environ["KNEE_WORKING"] = str(inputs), str(working)
+    try:
+        source = SCRIPT.read_text()
+        top, run = source.split("# RUN\n")
+        namespace: dict = {}
+        exec(compile(top, str(SCRIPT), "exec"), namespace)
+
+        def fake_load_model(_model_id):
+            def generate(message_lists):
+                out = []
+                for m in message_lists:
+                    torn = "torn" in m[1]["content"]
+                    out.append(json.dumps({"language": "english",
+                                           **{f: ("present" if torn else "absent")
+                                              for f in namespace["FIELDS"]}}))
+                return out
+            return generate
+
+        namespace["load_model"] = fake_load_model
+        exec(compile("# RUN\n" + run, str(SCRIPT), "exec"), namespace)
+    finally:
+        del os.environ["KNEE_INPUT_ROOT"], os.environ["KNEE_WORKING"]
+
+    printed = capsys.readouterr().out
+    saved = pd.read_csv(working / "labels_llm.csv")
+    assert len(saved) == 4                               # GOLD_ONLY: the 4 labelled studies
+    assert (saved["llm_status"] == "ok").all()
+    assert "LABEL QUALITY ON THE 4 EXPERT-LABELLED STUDIES" in printed
+    assert "source A: labels-from-reports/labels_from_reports.csv  (our rule reader)" in printed
+    assert "HYPOTHESIS: meniscal degeneration" in printed
+    assert "1.000" in printed                            # the stand-in reads these perfectly

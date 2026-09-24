@@ -42,7 +42,9 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_image_model.py  v3  (2026-09-24)"
+SCRIPT_VERSION = "train_image_model.py  v4  (2026-09-24)"
+
+LABELS_FILE = "labels_from_reports.csv"   # rule reader. "labels_llm.csv" = language-model reader
 
 EPOCHS = 12
 BATCH = 4                 # studies per step; each is 72 images, so 288 per step
@@ -192,9 +194,10 @@ COMP = find_file("train_series.csv", "the competition").parent
 IMAGES = find_file("cache_images.npy", "Your Work -> the preprocess_images notebook")
 INDEX = pd.read_csv(find_file("cache_index.csv", "the preprocess_images notebook"), dtype={ID: str})
 CONFIG = json.loads(find_file("cache_config.json", "the preprocess_images notebook").read_text())
-REPORT_LABELS = pd.read_csv(find_file("labels_from_reports.csv",
-                                      "Your Work -> the labels_from_reports notebook"),
+REPORT_LABELS = pd.read_csv(find_file(LABELS_FILE,
+                                      "Your Work -> the notebook that made " + LABELS_FILE),
                             dtype={ID: str})
+print(f"training labels: {LABELS_FILE}")
 print(f"inputs found in {time.time() - SCRIPT_START:.1f} s")
 print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px")
 print(f"  made by: {CONFIG.get('script_version', 'unknown version')}")

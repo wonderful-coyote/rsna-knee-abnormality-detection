@@ -1,0 +1,39 @@
+# Experiment ledger
+
+Every experiment that produced a number, in order. This is the raw material
+for the Methods and Results of a paper, and the record that stops us from
+fooling ourselves: a result that is not in this table did not happen.
+
+**Rules for this ledger**
+- One row per run. Write the row the day the result arrives, including failures.
+- Say what changed from the previous comparable run, and only that.
+- Record the script versions, so any row can be rebuilt exactly.
+- The 58 expert-labelled studies are a **development panel**, not an
+  independent test: we have read their reports and tuned the rule reader on
+  them. Say so wherever their numbers are reported. The Kaggle leaderboard's
+  hidden test is the only independent measurement we have.
+
+## Label sources, scored against the 58 expert labels
+
+| ID | Date | Source | Scripts | Macro F1 | Macro target AUC | Notes |
+|---|---|---|---|---|---|---|
+| L3 | 2026-09 | rule reader, first version | labels round 3 | 0.476 | not measured | |
+| L4 | 2026-09 | rule reader: OA as damage + place, English "not" | round 4 | 0.577 | not measured | |
+| L6 | 2026-09 | rule reader: headings, Turkish/German morphology | round 6 | 0.606 | not measured | |
+| L7 | 2026-09 | rule reader: Greek, context suppression | round 7 | 0.644 | not measured | |
+| L8 | 2026-09-22 | rule reader: direct-term suffixes; 3 hypotheses tested, all contradicted | labels_from_reports v8 | **0.650** | pending (measured by labels_llm v1) | used for T1 |
+| L9 | pending | Qwen3-8B reads the reports (open model, inside Kaggle) | labels_llm v1 | pending | pending | trial on the 58 first |
+
+## Image models
+
+| ID | Date | Change from previous | Labels | Scripts | Best epoch | Derived AUC | REAL AUC (58) | Public LB | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| T1 | 2026-09-24 | baseline: ResNet18 + gated attention, 3 planes x 24 slices, 160 px, left knees mirrored, 12 epochs | L8 | preprocess v2, train v2 | 4 of 12 | 0.800 | **0.749** | **0.754** (submit v3) | overfits after epoch 4; per-finding REAL AUC in guide 14.9 |
+
+## Pipeline and runtime
+
+| ID | Date | What | Result |
+|---|---|---|---|
+| P1 | 2026-09-23 | preprocess v2, full 4,407 studies | 34 min, 0 unreadable series, side known for 98.3% (position rule 98.8% agreement on 2,282) |
+| P2 | 2026-09-24 | submission v2 on 3 public studies | 14.1 min: 14 of it spent searching for files |
+| P3 | 2026-09-24 | submission v3, bounded file search | 0.1 min, identical predictions |

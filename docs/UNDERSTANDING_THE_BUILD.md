@@ -31,7 +31,7 @@ then come back to individual chapters.
 | **IV. What we built** | Every stage of the pipeline, decision by decision | The core of the document |
 | **V. Engineering discipline** | How we test, and every mistake we made with its lesson | When you want to know why the code looks the way it does |
 | **VI. Where we are** | Current results, the roadmap, the risks | Before planning the next step |
-| **VII. Owning it** | Your thought process refined, questions you should be able to answer, glossary | Before you explain this to anyone |
+| **VII. Owning it** | Your thought process refined, questions you should be able to answer, protecting and publishing the work, glossary | Before you explain this to anyone |
 
 A convention used throughout: **Why** paragraphs explain a decision. Where there
 was a real alternative, it is named, together with the reason it lost.
@@ -866,13 +866,16 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   01_look_at_the_data.py          diagnostic: what is in the data
   02_read_the_reports.py          diagnostic: languages, headings, negation
   03_which_knee.py                diagnostic: where is left/right recorded
-  labels_from_reports.py          STEP 1: reports -> labels
+  labels_from_reports.py          STEP 1: reports -> labels (rule reader)
+  labels_llm.py                   STEP 1b: reports -> labels (language model; built, not yet run)
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 188 automated tests, run locally on synthetic data
-docs/                           <- competition facts, data facts, this guide + its web version
+tests/                          <- 205 automated tests, run locally on synthetic data
+docs/                           <- competition facts, data facts, this guide + its web version,
+                                   EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                       <- standing instructions every Claude session reads first
+COPYRIGHT.md                    <- ownership notice and what would change it
 src/, notebooks/, resources/    <- an earlier modular library (see 10.4)
 ```
 
@@ -1113,6 +1116,44 @@ is probably a little lower.
 "degenerativno promijenjen", Greek "εκφύλιση". The ground truth may count
 degeneration as positive. That is the next hypothesis to test, with the same
 harness.
+
+### 12.9 A second reader: a language model (built, not yet run)
+
+`kaggle/labels_llm.py` asks an open language model, **Qwen3-8B**, to read every
+report and say, for each finding, whether the report calls it **present**,
+**uncertain**, **absent**, or does **not mention** it. It runs inside a Kaggle
+notebook on two T4 GPUs.
+
+**Why an open model run inside Kaggle.** The competition host has confirmed that
+sending reports to a commercial AI service is allowed (rule 2.6.b; see mistake 24,
+where I had said otherwise). We still run an open model, for two reasons: it is
+**free**, and it is **repeatable**. A journal reviewer can re-run exactly this
+model in five years; a commercial model version can be retired, which would make
+the labels impossible to reproduce. Qwen3-8B is Apache-2.0 licensed, which
+satisfies rule 3.6.c.
+
+**What it carries over from the rule reader.** The prompt's definitions encode
+what the hypothesis tests established about how the expert labels were made:
+small effusions count, synovitis is not inferred from effusion alone, and marrow
+oedema attributed to osteoarthritis or fracture is not a contusion.
+
+**What it measures that nothing did before:**
+- **Target AUC** for every label source, the same measure leading teams quote:
+  statuses become scores (present 1, uncertain 0.6, silent 0.25, absent 0) and AUC
+  is computed against the 58. Our rule reader, any public label set attached
+  (pilkwang's and Steven's LLM labels are public), and the new reader are all
+  scored identically.
+- **Report silence:** of the expert-positive studies, how many reports say
+  nothing about the finding. No text reader can recover those; only the image
+  model can. Others report silence on about half the Synovitis positives.
+- **The degeneration hypothesis:** the model separately records meniscal
+  degeneration without a tear, so we can test whether the expert labels count it.
+
+**Design for trust.** The trial reads only the 58 first (about 10 minutes) and
+prints its speed. Every answer is saved as it arrives, so a run that hits the
+9-hour limit resumes where it stopped. A reply that cannot be read is recorded
+as a failure, never guessed at. The output file has exactly the rule reader's
+format, and training v4 has a `LABELS_FILE` setting to choose between them.
 
 ---
 
@@ -1508,12 +1549,34 @@ score and the script versions, so any submission can be traced and rebuilt.
   fewer epochs or averaging a few models, which typically add a few hundredths.
   It says the approach has a limit somewhere much more basic.
 
-**Where the gap most likely is** (an inference from our own numbers, not
-knowledge of what the leaders did): the **labels**. Our report reader agrees with
-the expert labels at F1 0.650, and the image model can only be as good as what it
-learns from. Findings with the weakest labels (Synovitis, Medial Meniscus) are
-also the model's weakest. Leading teams very probably read the reports far more
-accurately, and possibly use higher-resolution images and bigger models on top.
+**Where the gap is.** My first inference, from our own numbers, was that the
+**labels** are the ceiling: our reader agrees with the expert labels at F1 0.650,
+and the findings with the weakest labels are also the model's weakest. **What
+other teams have since published in the competition forum makes that only half
+right:**
+
+- **Image models can exceed their labels by a lot.** One team at 0.903 reports,
+  on the same 58, a report-label target AUC of 0.696 for Effusion but an image
+  model AUC of 0.901. The image side is not just copying the labels.
+- **Better labels alone did not move a strong model.** The same team found that
+  public LLM labels with better target AUC gave no convincing gain in their
+  pipeline.
+- **The strong pipelines differ from ours mostly on the image side:** crops
+  around the knee at 336 pixels (we use 160 for the whole image); several
+  sequence slots per study (we take one series per plane; the "non-FS" group mixes
+  T1, PD and T2); DINOv2/DINOv3 backbones pretrained on huge image collections;
+  five-fold cross-validation; 50-epoch schedules; and ensembles of many models.
+- **A public notebook scores 0.940,** and about 200 teams sit at 0.941 running
+  forks of it. So most of the leaderboard's top band is one shared recipe, not
+  independent work.
+- **Report silence is real:** reports say nothing about about half the
+  expert-positive Synovitis cases, and Fracture appears in 7% of reports but 31% of
+  expert labels. Treating silence as "absent" teaches the reporting habit, not the
+  finding.
+
+So the gap has two parts, labels and image pipeline, and the image pipeline is
+probably the larger. This is recorded as a correction, not quietly rewritten:
+the lesson is that one's own numbers explain one's own model, not other people's.
 
 **The fix (v3 of preprocess, train and submission):** search the shallowest
 folders first, stop at the first hit, and never enter `train_series/` or
@@ -1532,7 +1595,7 @@ track, which rewards runtime.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (188, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (205, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
 | **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
@@ -1607,6 +1670,8 @@ you will meet again.
 | 21 | The web guide drifted from this document within a day | three chapter titles differed | Two copies of the truth disagree; a test now compares them |
 | 22 | `sorted(rglob(...))` to find three files | submission took 14.1 min for 3 studies | On network storage a search is a walk: stop at the first hit, stay out of the data folders, and time the step you suspect |
 | 23 | Submission notebook saved with Internet on | Kaggle refused to submit it | The Internet setting belongs to each notebook: on for training (to fetch ImageNet weights), off for submission |
+| 24 | Said sending reports to an outside AI service was a rules risk (2.4.b) | the host posted that it is allowed (2.6.b) | Read the host's clarifications in the forum before building on your own reading of a rule |
+| 25 | Said the labels were "the most likely ceiling" | forum results show image models exceeding their labels, and better labels alone not helping | Your own numbers explain your own model; check what others have measured before ranking the work |
 
 ---
 
@@ -1629,34 +1694,37 @@ to the top, about 0.2, is the problem the next weeks have to solve.
 
 ## Chapter 19. What to try next, roughly in order of value
 
-**Re-ranked after the first leaderboard score (Section 15.4).** Each change is
-judged by the REAL AUC first, since it tracks the leaderboard, then confirmed by a
-submission. One change at a time, so we know what caused what.
+**Re-ranked after the forum reading (Section 15.4).** Each change is judged by the
+REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed
+by a submission. One change at a time, and every result goes into
+`docs/EXPERIMENTS.md`.
 
-1. **Read what the community has published.** Public Kaggle notebooks and the
-   competition's discussion forum are allowed reading (rule 3.6 permits public
-   sharing there). Teams at 0.95+ often describe their approach in outline. An
-   hour of reading costs no GPU and may reveal the single biggest idea we are
-   missing.
-2. **Much better labels: a language model reading the reports.** Labels are the
-   most likely ceiling. Run an openly available language model **inside a Kaggle
-   notebook** on its GPU, so no report leaves Kaggle. That matters: rule 2.4.b
-   forbids transmitting the data to anyone outside the competition, which makes
-   sending reports to an outside paid service a risk we should not take. Measure
-   it against the 58 exactly as the rule reader was measured (F1 per finding); the
-   goal is well above 0.650. Keep the rule reader as a cross-check: where the two
-   disagree is where to look.
-3. **Retrain on the better labels,** with the overfitting fix: about 6 epochs
-   instead of 12 (derived AUC peaked at epoch 4).
-4. **More image detail:** more slices and larger images (224 pixels), which may
-   help Medial Meniscus most. Limited by the 20 GB output cap and GPU time.
-5. **Bigger or better backbones,** then **ensembles** of several models: reliable
-   late-stage gains of a few hundredths each.
-6. **Plane-aware reading:** check what the attention attends to; findings have
-   preferred planes.
-7. **Soft targets estimated from data** rather than set by judgement.
-8. **Efficiency track:** our submission now runs in 0.1 minutes on the public
-   studies; the plumbing matters (Section 15.3).
+1. **Run the language-model reader** (built, Section 12.9): trial on the 58, then
+   all 4,407 if it beats the rule reader. Attach the public label sets to the same
+   run so every source is scored identically. Cheap: GPU minutes, not hours.
+2. **Rebuild the image input,** the larger part of the gap:
+   - **crop to the knee** at higher resolution (224, then 336 pixels) instead of
+     shrinking the whole image to 160;
+   - **more than one series per plane**: fat-suppressed *and* non-fat-suppressed,
+     with a mask for the ones a study lacks;
+   - **consecutive slices** around the centre of the stack, not 24 spread evenly.
+   This means a new cache, so it is planned before it is run: the 20 GB output cap
+   decides how many slices and pixels fit.
+3. **A stronger pretrained backbone:** DINOv2-small, which the leading teams use,
+   is publicly available and Apache-2.0 licensed. Compare with ResNet18 on the same
+   cache, nothing else changed.
+4. **Train properly:** five-fold cross-validation, early stopping (our baseline
+   peaked at epoch 4 of 12), and handling report silence explicitly (masking or
+   down-weighting "not mentioned" instead of treating it as nearly absent).
+5. **Ensembles:** average the five fold models, then models from different
+   recipes. A reliable last gain.
+6. **Efficiency track:** keep the submission fast; ours runs in 0.1 minutes on the
+   public studies (Section 15.3).
+
+**What we will not do:** fork the public 0.940 notebook as our entry. It would
+lift the score, but it would be someone else's work: nothing we could explain,
+defend or publish as our contribution. Reading it to learn is fine; the
+competition allows it and it is how the field learns.
 
 ## Chapter 20. Risks and honest limits
 
@@ -1674,6 +1742,10 @@ submission. One change at a time, so we know what caused what.
 - **Site differences.** 16 sites mean different scanners, sequences and
   languages. The hidden test may weight them differently.
 - **Resolution.** 160 pixels and 24 slices may be too coarse for small tears.
+- **The top band is one recipe.** About 200 teams sit at 0.941 on forks of one
+  public notebook. Their public score says little about the private 70%, and a
+  per-label weighting tuned on the public split may not hold. Our own number is
+  worth more to us than their rank.
 - **Time.** Five submissions a day, a 22 October deadline, and about 30 GPU hours
   a week. Changes should be chosen by expected value, not curiosity.
 
@@ -1780,7 +1852,58 @@ the model score the right one higher? Average that over the twelve findings.
 A: Label noise from the report reader, especially for Synovitis and Contusion, and
 the small size of the real yardstick.
 
-## Chapter 23. Glossary
+## Chapter 23. Protecting the work and publishing it
+
+### 23.1 What protects it now
+
+- **Nothing is public.** The GitHub repository is private; Kaggle notebooks are
+  private unless you choose to publish them; the web guide is private to your
+  account. The notebook copying described in the forum (a public notebook
+  republished byte for byte with the credits removed) can only happen to
+  **published** notebooks.
+- **Publishing changes the terms.** Code posted publicly on Kaggle during the
+  competition is deemed open-source licensed (rule 3.6). After that, others may
+  copy it lawfully with attribution; your protection becomes credit, not
+  exclusivity. So publish nothing without deciding to.
+- **A dated record of authorship.** Every git commit carries a timestamp, and
+  Kaggle keeps every saved version. Together they show when each part was
+  written, and by whom. Keep committing.
+- **An explicit notice.** `COPYRIGHT.md` states ownership and lists what changes
+  it: publishing on Kaggle, and winning (a prize-winning submission must be
+  licensed CC-BY-NC 4.0 under rule 2.5).
+
+### 23.2 Preparing for a journal paper
+
+**What we could honestly claim.** Not "we beat the leaderboard": at 0.754 we do
+not, and a paper claiming a method is best needs to show it. The stronger angle is
+the question this build keeps measuring: **how the quality of report-derived
+labels, and what reports leave unsaid, limits image models trained on them**,
+across 12 findings and about ten languages. The label comparison against the 58
+(rule reader, open language model, public label sets), report silence per
+finding, and how each label source carries through to image-model performance
+are all measurements we are set up to make.
+
+**What reviewers will require:**
+- **A reporting checklist.** Radiology AI journals expect CLAIM (the Checklist for
+  Artificial Intelligence in Medical Imaging, updated 2024); prediction-model work
+  also uses TRIPOD+AI.
+- **Honest evaluation.** The 58 are a development panel (we tuned the rule reader
+  on them), so they cannot be called an independent test. Confidence intervals on
+  every number (Section 8.4). The leaderboard's hidden test is the only
+  independent measurement, and only the host holds its labels.
+- **Reproducibility.** Versioned scripts, open models, the experiment ledger
+  (`docs/EXPERIMENTS.md`) and this guide are the raw material for the Methods.
+- **Data terms.** The data belongs to RSNA under the competition rules and the
+  RSNA MIRA licence: never redistribute it, cite it as RSNA asks, and check the
+  rules on publication (and any wait until the competition ends) before submitting.
+  The data is de-identified; journals still ask how ethics approval was handled.
+
+**Possible venues** (to be chosen once there is a result worth writing up):
+*Radiology: Artificial Intelligence* (RSNA's own AI journal), *European
+Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
+*npj Digital Medicine*.
+
+## Chapter 24. Glossary
 
 | Term | Meaning |
 |---|---|
@@ -1804,6 +1927,10 @@ the small size of the real yardstick.
 | **Dropout** | randomly zeroing values during training to reduce overfitting |
 | **Early stopping** | keeping the epoch with the best validation score instead of the last one |
 | **Ensemble** | several models whose predictions are averaged |
+| **Cross-validation (k-fold)** | splitting the training data into k parts and training k models, each checked on the part it did not see |
+| **Development panel** | labelled cases used while building, so their scores are optimistic; not an independent test |
+| **DINOv2 / DINOv3** | large image networks pretrained without labels on huge image collections |
+| **Open-weight model** | a model whose weights are published, so anyone can run exactly the same one |
 | **Effusion** | excess joint fluid |
 | **Epoch** | one pass over the training data |
 | **F1** | harmonic mean of precision and recall |
@@ -1821,10 +1948,12 @@ the small size of the real yardstick.
 | **Osteophyte** | a bone spur at a joint margin, a sign of OA |
 | **Overfitting** | memorising training data instead of learning the pattern |
 | **Plane embedding** | a learned tag telling the model which plane a slice came from |
+| **Report silence** | the report says nothing about a finding the experts saw on the images |
 | **pos_weight** | the up-weighting of positives for rare findings in the loss |
 | **Precision / Recall** | correctness of positive calls / coverage of true positives |
 | **Pretraining / transfer learning** | starting from weights learned on another task |
 | **Pseudo-negation** | a phrase containing a negator that asserts the opposite |
+| **Target AUC** | the AUC of a label source itself against the expert labels: how well the labels order the studies |
 | **ResNet18** | an 18-layer residual CNN with 11.7 million parameters |
 | **Series / Study / Instance** | one sequence / one exam / one slice, in DICOM |
 | **Sigmoid** | squashes a number to 0..1; one per finding here |
@@ -1844,7 +1973,8 @@ the small size of the real yardstick.
 |---|---|---|---|---|
 | labels_from_reports | None (CPU) | Off | competition | ~3 min |
 | preprocess_images | None (CPU) | Off | competition | ~34 min full (set `LIMIT = None`) |
-| train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch |
+| labels_llm | GPU T4 x2 | **On** (model download) | competition (+ labels notebook, public label sets to compare) | trial ~10 min; full run timed by the trial |
+| train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch; `LABELS_FILE` picks the labels |
 | make_submission | GPU | **Off** | competition + training notebook | v3: 0.1 min on the public 3 studies (v2 took 14.1) |
 | 03_which_knee (diagnostic) | None (CPU) | Off | competition | ~5 min |
 
