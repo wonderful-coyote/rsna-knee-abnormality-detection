@@ -2,9 +2,17 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-Written 24 September 2026, after the first training run started. Every number in
-this document was measured on the real competition data unless it is explicitly
-marked as an estimate or a design choice.
+**Last updated: 2026-09-24** (after the first training run started). Every number
+in this document was measured on the real competition data unless it is
+explicitly marked as an estimate or a design choice.
+
+> **This is a living document, and it is the source of truth for understanding
+> the build.** Every change to the pipeline, every new result and every mistake
+> is written here first, in the same piece of work as the change itself. The
+> web version (`docs/knee-build-guide.html`, published privately on claude.ai)
+> mirrors this file and never says anything this file does not. A test
+> (`tests/test_docs_in_sync.py`) fails if their chapters or their "Last
+> updated" dates disagree.
 
 ---
 
@@ -861,8 +869,9 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 180 automated tests, run locally on synthetic data
-docs/                           <- competition facts, data facts, this document
+tests/                          <- 185 automated tests, run locally on synthetic data
+docs/                           <- competition facts, data facts, this guide + its web version
+CLAUDE.md                       <- standing instructions every Claude session reads first
 src/, notebooks/, resources/    <- an earlier modular library (see 10.4)
 ```
 
@@ -1400,9 +1409,9 @@ hangs.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (180, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (185, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
-| **Drift tests** | copies of shared code diverging | the volume block must be identical in preprocess and submission |
+| **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
 | **Built-in self-checks** | wrong assumptions at scale | the position rule re-checked on 2,282 studies |
 | **Measurement against the 58** | whether labels and model are actually right | F1 per finding; REAL AUC per finding |
@@ -1472,6 +1481,7 @@ you will meet again.
 | 18 | Undefined AUC meant no checkpoint was saved | caught by the end-to-end test | Handle the degenerate case explicitly |
 | 19 | Side known for only 52% of knees | trial laterality report | Look for the information in several places and cross-check them |
 | 20 | Cache size stated as 1 GB | the real run wrote 8.1 GB | Cross-check an estimate against the trial you already have |
+| 21 | The web guide drifted from this document within a day | three chapter titles differed | Two copies of the truth disagree; a test now compares them |
 
 ---
 
@@ -1718,3 +1728,5 @@ the small size of the real yardstick.
 | `d6905a9` | diagnostic to find which knee |
 | `154a3f0` | side from the knee's position |
 | `5e8662e` | cache size corrected to 8 GB |
+| `fc68cad`, `613ddfb` | this guide, then its web version |
+| (next) | the living-document rule: CLAUDE.md and the sync test |

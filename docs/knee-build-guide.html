@@ -169,7 +169,8 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Written 24 Sep 2026 · after the first training run started · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-24 · after the first training run started · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
 <div class="col">
@@ -739,8 +740,9 @@ Impression:         1. Tear of the posterior horn ...  &lt;- the summary</pre>
   preprocess_images.py          STEP 2: DICOMs -&gt; image cache
   train_image_model.py          STEP 3: labels + cache -&gt; model
   make_submission.py            STEP 4: model + test -&gt; submission.csv
-tests/                        180 automated tests on synthetic data
+tests/                        185 automated tests on synthetic data
 docs/                         competition facts, data facts, this guide
+CLAUDE.md                     standing instructions every Claude session reads first
 src/, notebooks/, resources/  an earlier modular library</pre>
 <h3>The rules we work by in Kaggle</h3>
 <ol class="steps">
@@ -1180,9 +1182,9 @@ epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
 <h2 class="ch-title"><span class="n">16</span>How we test and validate</h2>
 <div class="tbl"><table>
 <tr><th>Layer</th><th>Catches</th><th>Example</th></tr>
-<tr><td><strong>Automated tests</strong> (180)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
+<tr><td><strong>Automated tests</strong> (185)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
 <tr><td><strong>Synthetic end-to-end run</strong></td><td>pieces that do not fit together</td><td>all three image scripts on fake DICOMs laid out like the competition</td></tr>
-<tr><td><strong>Drift tests</strong></td><td>copies of shared code diverging</td><td>the volume block identical in preprocess and submission</td></tr>
+<tr><td><strong>Drift tests</strong></td><td>copies of shared code, or of this guide, diverging</td><td>the volume block identical in preprocess and submission; this page and the Markdown share chapters and date</td></tr>
 <tr><td><strong>Trial runs on real data</strong></td><td>environment and data surprises</td><td><code>LIMIT = 50</code>; stopping after epoch 0</td></tr>
 <tr><td><strong>Built-in self-checks</strong></td><td>wrong assumptions at scale</td><td>the position rule re-checked on 2,282 studies</td></tr>
 <tr><td><strong>Measurement against the 58</strong></td><td>whether labels and model are right</td><td>F1 per finding; REAL AUC per finding</td></tr>
@@ -1230,6 +1232,7 @@ epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
 <tr><td class="r">18</td><td>Undefined AUC, no checkpoint</td><td>caught by the end-to-end test</td><td>Handle the degenerate case explicitly</td></tr>
 <tr><td class="r">19</td><td>Side known for 52% of knees</td><td>trial laterality report</td><td>Look in several places and cross-check</td></tr>
 <tr><td class="r">20</td><td>Cache size stated as 1 GB</td><td>the real run wrote 8.1 GB</td><td>Cross-check an estimate against the trial you have</td></tr>
+<tr><td class="r">21</td><td>Web guide drifted from the Markdown within a day</td><td>three chapter titles differed</td><td>Two copies of the truth disagree; a test now compares them</td></tr>
 </table></div>
 </section>
 
@@ -1250,7 +1253,7 @@ epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
 </section>
 
 <section class="ch col" id="c19">
-<h2 class="ch-title"><span class="n">19</span>What to try next, roughly by value</h2>
+<h2 class="ch-title"><span class="n">19</span>What to try next, roughly in order of value</h2>
 <p>Judge each change by the REAL AUC and the leaderboard, one change at a time, so we know what caused what.</p>
 <ol class="steps">
 <li><strong>Finish the baseline:</strong> read the per-finding REAL AUC, submit, and compare leaderboard with REAL. If close, the 58 are a trustworthy guide.</li>
@@ -1265,7 +1268,7 @@ epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
 </section>
 
 <section class="ch col" id="c20">
-<h2 class="ch-title"><span class="n">20</span>Risks and limits</h2>
+<h2 class="ch-title"><span class="n">20</span>Risks and honest limits</h2>
 <ul>
 <li><strong>Label noise is the ceiling.</strong> The model learns from labels right about 65% of the time by F1. It averages away random errors, not systematic ones.</li>
 <li><strong>The 58 are a small, noisy yardstick.</strong> A few hundredths on one finding is usually not real.</li>
@@ -1280,7 +1283,7 @@ epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
 <div class="part col"><div class="eyebrow">Part VII</div><h2 class="part-title">Owning it</h2></div>
 
 <section class="ch col" id="c21">
-<h2 class="ch-title"><span class="n">21</span>Your thought process, refined</h2>
+<h2 class="ch-title"><span class="n">21</span>Your thought process, polished</h2>
 <h3>What you did well, in best-practice terms</h3>
 <div class="tbl"><table>
 <tr><th>Your instinct</th><th>Its name in the field</th><th>Why it matters</th></tr>
