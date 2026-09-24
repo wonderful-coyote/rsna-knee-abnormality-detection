@@ -615,7 +615,7 @@ Impression:         1. Tear of the posterior horn ...  &lt;- the summary</pre>
 <tr><td><strong>Validation</strong></td><td>choosing between models and settings</td><td>never trained on</td></tr>
 <tr><td><strong>Test</strong></td><td>the final one-time measurement</td><td>nobody looks until the end</td></tr>
 </table></div>
-<p>A model can <strong>memorise</strong> its training examples instead of learning the pattern (<strong>overfitting</strong>); only unseen examples reveal it. And choosing settings by the validation score slowly tunes to the validation set too, making its score optimistic. <strong>Data leakage</strong> is evaluation information sneaking into training: wonderful scores that collapse on the real test. That is why the 58 stay out of every decision.</p>
+<p>A model can <strong>memorise</strong> its training examples instead of learning the pattern (<strong>overfitting</strong>); only unseen examples reveal it. And choosing settings by the validation score slowly tunes to the validation set too, making its score optimistic. <strong>Data leakage</strong> is evaluation information sneaking into training: wonderful scores that collapse on the real test. That is why the 58 stay out of every decision. You can watch overfitting happen in our own training run in Chapter 14.</p>
 <h3>Weak supervision and label noise</h3>
 <pre>report  --(our reader, F1 0.65)-->  derived label  --(image model)-->  prediction</pre>
 <p>Two lossy steps stack, and the image model cannot be more right than its targets on average. It can average away <em>random</em> errors across thousands of examples, which is why weak supervision works at all. <em>Systematic</em> errors, like always missing the same phrasing, it learns faithfully. The reader's biases are more dangerous than its random mistakes.</p>
@@ -1154,11 +1154,85 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p>The only augmentation is <strong>brightness jitter</strong>: each study scaled by a random factor between 0.85 and 1.15, imitating differences between sites. The harmless yellow warning "<code>lr_scheduler.step()</code> before <code>optimizer.step()</code>" comes from AMP skipping a step or two at the start while it calibrates its scaling.</p>
 <h3>Every epoch, and the checkpoint</h3>
 <p>After each epoch the script prints the loss, derived AUC and REAL AUC. When the derived AUC is the best so far it saves <code>knee_model_best.pt</code> with the weights <strong>and</strong> everything needed to rebuild the model exactly: label order, slice count, image size, mirroring, architecture name, epoch, scores and script version.</p>
-<h3>The first real numbers</h3>
-<pre>train 3915   validate on derived 434   validate on REAL 58
-device: Tesla T4
-epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
-<p>After one pass the model already ranks better than chance on labels it has never seen. At 3.6 minutes per epoch, 12 epochs take about 45 minutes. The loss sits above the textbook 0.69 because of the up-weighting; loss values only compare within one setup, so watch the trend.</p>
+<h3>The first full training run</h3>
+<p>Twelve epochs on a T4, 3.5 to 3.6 minutes each, about 43 minutes in total.</p>
+<div class="legend"><span><i style="background:var(--s1)"></i>derived AUC: 434 studies, report labels</span><span><i style="background:var(--s2)"></i>REAL AUC: 58 studies, expert labels</span></div>
+<figure class="fig" style="margin-top:0">
+<div class="figbox"><svg viewBox="0 0 680 245" role="img" aria-label="Validation AUC by epoch. Derived AUC rises from 0.686 to a peak of 0.800 at epoch 4, then drifts down to 0.770. REAL AUC rises from 0.629 to 0.760 at epoch 3 and 0.749 at the saved epoch 4, then settles around 0.72.">
+<g font-size="12.5" fill="currentColor">
+<g stroke="currentColor" stroke-opacity=".14"><line x1="60" y1="200.0" x2="640" y2="200.0"/><line x1="60" y1="159.1" x2="640" y2="159.1"/><line x1="60" y1="118.2" x2="640" y2="118.2"/><line x1="60" y1="77.3" x2="640" y2="77.3"/><line x1="60" y1="36.4" x2="640" y2="36.4"/></g>
+<g fill-opacity=".7" text-anchor="end"><text x="50" y="204.0">0.60</text><text x="50" y="163.1">0.65</text><text x="50" y="122.2">0.70</text><text x="50" y="81.3">0.75</text><text x="50" y="40.4">0.80</text></g>
+<line x1="270.9" y1="14" x2="270.9" y2="200" stroke="currentColor" stroke-opacity=".45"/>
+<text x="276.9" y="14" font-weight="600">best epoch 4, saved</text>
+<polyline points="60.0,129.6 112.7,100.2 165.5,63.4 218.2,39.6 270.9,36.4 323.6,38.0 376.4,37.2 429.1,43.7 481.8,42.1 534.5,52.7 587.3,57.6 640.0,60.9" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="60.0,176.3 112.7,130.5 165.5,105.9 218.2,69.1 270.9,78.1 323.6,98.5 376.4,85.5 429.1,103.5 481.8,102.6 534.5,95.3 587.3,101.0 640.0,101.8" fill="none" stroke="var(--s2)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><circle cx="60.0" cy="129.6" r="4.5"><title>epoch 0: derived AUC 0.686</title></circle><circle cx="112.7" cy="100.2" r="4.5"><title>epoch 1: derived AUC 0.722</title></circle><circle cx="165.5" cy="63.4" r="4.5"><title>epoch 2: derived AUC 0.767</title></circle><circle cx="218.2" cy="39.6" r="4.5"><title>epoch 3: derived AUC 0.796</title></circle><circle cx="270.9" cy="36.4" r="4.5"><title>epoch 4: derived AUC 0.800</title></circle><circle cx="323.6" cy="38.0" r="4.5"><title>epoch 5: derived AUC 0.798</title></circle><circle cx="376.4" cy="37.2" r="4.5"><title>epoch 6: derived AUC 0.799</title></circle><circle cx="429.1" cy="43.7" r="4.5"><title>epoch 7: derived AUC 0.791</title></circle><circle cx="481.8" cy="42.1" r="4.5"><title>epoch 8: derived AUC 0.793</title></circle><circle cx="534.5" cy="52.7" r="4.5"><title>epoch 9: derived AUC 0.780</title></circle><circle cx="587.3" cy="57.6" r="4.5"><title>epoch 10: derived AUC 0.774</title></circle><circle cx="640.0" cy="60.9" r="4.5"><title>epoch 11: derived AUC 0.770</title></circle></g>
+<g fill="var(--s2)" stroke="var(--surface)" stroke-width="2"><circle cx="60.0" cy="176.3" r="4.5"><title>epoch 0: REAL AUC 0.629</title></circle><circle cx="112.7" cy="130.5" r="4.5"><title>epoch 1: REAL AUC 0.685</title></circle><circle cx="165.5" cy="105.9" r="4.5"><title>epoch 2: REAL AUC 0.715</title></circle><circle cx="218.2" cy="69.1" r="4.5"><title>epoch 3: REAL AUC 0.760</title></circle><circle cx="270.9" cy="78.1" r="4.5"><title>epoch 4: REAL AUC 0.749</title></circle><circle cx="323.6" cy="98.5" r="4.5"><title>epoch 5: REAL AUC 0.724</title></circle><circle cx="376.4" cy="85.5" r="4.5"><title>epoch 6: REAL AUC 0.740</title></circle><circle cx="429.1" cy="103.5" r="4.5"><title>epoch 7: REAL AUC 0.718</title></circle><circle cx="481.8" cy="102.6" r="4.5"><title>epoch 8: REAL AUC 0.719</title></circle><circle cx="534.5" cy="95.3" r="4.5"><title>epoch 9: REAL AUC 0.728</title></circle><circle cx="587.3" cy="101.0" r="4.5"><title>epoch 10: REAL AUC 0.721</title></circle><circle cx="640.0" cy="101.8" r="4.5"><title>epoch 11: REAL AUC 0.720</title></circle></g>
+<text x="646" y="64.9">0.770</text><text x="646" y="105.8">0.720</text>
+<g text-anchor="middle" fill-opacity=".7"><text x="60.0" y="222">0</text><text x="112.7" y="222">1</text><text x="165.5" y="222">2</text><text x="218.2" y="222">3</text><text x="270.9" y="222">4</text><text x="323.6" y="222">5</text><text x="376.4" y="222">6</text><text x="429.1" y="222">7</text><text x="481.8" y="222">8</text><text x="534.5" y="222">9</text><text x="587.3" y="222">10</text><text x="640.0" y="222">11</text></g>
+<text x="350" y="240" text-anchor="middle" fill-opacity=".75">epoch</text>
+</g>
+</svg></div>
+<figcaption><b>Both scores stop improving at epoch 3 to 4.</b> The derived AUC peaks at 0.800 at epoch 4 and drifts down to 0.770. The script saved epoch 4 because its derived score was highest. The REAL AUC peaked one epoch earlier (0.760), but choosing on it would leak the 58 into a decision, and 0.760 against 0.749 is inside the noise of 58 studies. The honest number for this model is 0.749.</figcaption>
+</figure>
+<figure class="fig">
+<div class="figbox"><svg viewBox="0 0 680 190" role="img" aria-label="Training loss falls every epoch, from 1.074 at epoch 0 to 0.708 at epoch 11.">
+<g font-size="12.5" fill="currentColor">
+<g stroke="currentColor" stroke-opacity=".14"><line x1="60" y1="150.0" x2="640" y2="150.0"/><line x1="60" y1="117.5" x2="640" y2="117.5"/><line x1="60" y1="85.0" x2="640" y2="85.0"/><line x1="60" y1="52.5" x2="640" y2="52.5"/><line x1="60" y1="20.0" x2="640" y2="20.0"/></g>
+<g fill-opacity=".7" text-anchor="end"><text x="50" y="154.0">0.7</text><text x="50" y="121.5">0.8</text><text x="50" y="89.0">0.9</text><text x="50" y="56.5">1.0</text><text x="50" y="24.0">1.1</text></g>
+<line x1="270.9" y1="14" x2="270.9" y2="150" stroke="currentColor" stroke-opacity=".45"/>
+<polyline points="60.0,28.4 112.7,39.2 165.5,47.3 218.2,54.6 270.9,62.9 323.6,71.4 376.4,82.7 429.1,98.5 481.8,115.2 534.5,131.6 587.3,142.5 640.0,147.3" fill="none" stroke="currentColor" stroke-opacity=".75" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g fill="currentColor" stroke="var(--surface)" stroke-width="2"><circle cx="60.0" cy="28.4" r="4.5"><title>epoch 0: training loss 1.074</title></circle><circle cx="112.7" cy="39.2" r="4.5"><title>epoch 1: training loss 1.041</title></circle><circle cx="165.5" cy="47.3" r="4.5"><title>epoch 2: training loss 1.016</title></circle><circle cx="218.2" cy="54.6" r="4.5"><title>epoch 3: training loss 0.994</title></circle><circle cx="270.9" cy="62.9" r="4.5"><title>epoch 4: training loss 0.968</title></circle><circle cx="323.6" cy="71.4" r="4.5"><title>epoch 5: training loss 0.942</title></circle><circle cx="376.4" cy="82.7" r="4.5"><title>epoch 6: training loss 0.907</title></circle><circle cx="429.1" cy="98.5" r="4.5"><title>epoch 7: training loss 0.859</title></circle><circle cx="481.8" cy="115.2" r="4.5"><title>epoch 8: training loss 0.807</title></circle><circle cx="534.5" cy="131.6" r="4.5"><title>epoch 9: training loss 0.756</title></circle><circle cx="587.3" cy="142.5" r="4.5"><title>epoch 10: training loss 0.723</title></circle><circle cx="640.0" cy="147.3" r="4.5"><title>epoch 11: training loss 0.708</title></circle></g>
+<text x="646" y="151.3">0.708</text>
+<g text-anchor="middle" fill-opacity=".7"><text x="60.0" y="172">0</text><text x="112.7" y="172">1</text><text x="165.5" y="172">2</text><text x="218.2" y="172">3</text><text x="270.9" y="172">4</text><text x="323.6" y="172">5</text><text x="376.4" y="172">6</text><text x="429.1" y="172">7</text><text x="481.8" y="172">8</text><text x="534.5" y="172">9</text><text x="587.3" y="172">10</text><text x="640.0" y="172">11</text></g>
+<text x="350" y="188" text-anchor="middle" fill-opacity=".75">epoch</text>
+</g>
+</svg></div>
+<figcaption><b>Meanwhile the training loss falls every single epoch</b>, from 1.074 to 0.708. Falling loss with flat or falling validation scores is the signature of <strong>overfitting</strong>: after epoch 4 the model is mostly memorising the training labels, including their mistakes. With labels that are only partly right, the extra fitting is fitting the noise.</figcaption>
+</figure>
+<div class="tbl"><table>
+<tr><th class="r">Epoch</th><th class="r">Loss</th><th class="r">Derived AUC</th><th class="r">REAL AUC</th><th>Saved?</th></tr>
+<tr><td class="r">0</td><td class="r">1.074</td><td class="r">0.686</td><td class="r">0.629</td><td>yes</td></tr>
+<tr><td class="r">1</td><td class="r">1.041</td><td class="r">0.722</td><td class="r">0.685</td><td>yes</td></tr>
+<tr><td class="r">2</td><td class="r">1.016</td><td class="r">0.767</td><td class="r">0.715</td><td>yes</td></tr>
+<tr><td class="r">3</td><td class="r">0.994</td><td class="r">0.796</td><td class="r">0.760</td><td>yes</td></tr>
+<tr><td class="r hl">4</td><td class="r hl">0.968</td><td class="r hl">0.800</td><td class="r hl">0.749</td><td class="hl">yes: best</td></tr>
+<tr><td class="r">5</td><td class="r">0.942</td><td class="r">0.798</td><td class="r">0.724</td><td></td></tr>
+<tr><td class="r">6</td><td class="r">0.907</td><td class="r">0.799</td><td class="r">0.740</td><td></td></tr>
+<tr><td class="r">7</td><td class="r">0.859</td><td class="r">0.791</td><td class="r">0.718</td><td></td></tr>
+<tr><td class="r">8</td><td class="r">0.807</td><td class="r">0.793</td><td class="r">0.719</td><td></td></tr>
+<tr><td class="r">9</td><td class="r">0.757</td><td class="r">0.780</td><td class="r">0.728</td><td></td></tr>
+<tr><td class="r">10</td><td class="r">0.723</td><td class="r">0.774</td><td class="r">0.721</td><td></td></tr>
+<tr><td class="r">11</td><td class="r">0.708</td><td class="r">0.770</td><td class="r">0.720</td><td></td></tr>
+</table></div>
+
+<h4>Per finding, on the 58 real labels (best epoch)</h4>
+<figure class="fig">
+<div class="figbox"><svg viewBox="0 0 680 368" role="img" aria-label="REAL AUC per finding for the best epoch, from Baker's cyst 0.924 down to Synovitis 0.584; mean 0.749.">
+<g font-size="12.5" fill="currentColor">
+<g stroke="currentColor" stroke-opacity=".14"><line x1="170.0" y1="26" x2="170.0" y2="320"/><line x1="264.0" y1="26" x2="264.0" y2="320"/><line x1="358.0" y1="26" x2="358.0" y2="320"/><line x1="452.0" y1="26" x2="452.0" y2="320"/><line x1="546.0" y1="26" x2="546.0" y2="320"/><line x1="640.0" y1="26" x2="640.0" y2="320"/></g>
+<line x1="404.1" y1="22" x2="404.1" y2="320" stroke="currentColor" stroke-opacity=".55" stroke-dasharray="3 3"/>
+<text x="404.1" y="16" text-anchor="middle" font-weight="600">mean 0.749</text>
+<text x="174.0" y="16" fill-opacity=".7">coin flip 0.5</text>
+<text x="155" y="44" text-anchor="end">Baker's</text><line x1="170.0" y1="40" x2="568.6" y2="40" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="568.6" cy="40" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Baker's: REAL AUC 0.924</title></circle><text x="578.6" y="44" font-size="11.5" fill-opacity=".8">0.924</text><text x="155" y="68" text-anchor="end">Fracture</text><line x1="170.0" y1="64" x2="485.8" y2="64" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="485.8" cy="64" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Fracture: REAL AUC 0.836</title></circle><text x="495.8" y="68" font-size="11.5" fill-opacity=".8">0.836</text><text x="155" y="92" text-anchor="end">Lateral OA</text><line x1="170.0" y1="88" x2="465.2" y2="88" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="465.2" cy="88" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Lateral OA: REAL AUC 0.814</title></circle><text x="475.2" y="92" font-size="11.5" fill-opacity=".8">0.814</text><text x="155" y="116" text-anchor="end">ACL</text><line x1="170.0" y1="112" x2="450.1" y2="112" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="450.1" cy="112" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>ACL: REAL AUC 0.798</title></circle><text x="460.1" y="116" font-size="11.5" fill-opacity=".8">0.798</text><text x="155" y="140" text-anchor="end">Medial OA</text><line x1="170.0" y1="136" x2="444.5" y2="136" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="444.5" cy="136" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Medial OA: REAL AUC 0.792</title></circle><text x="454.5" y="140" font-size="11.5" fill-opacity=".8">0.792</text><text x="155" y="164" text-anchor="end">Contusion</text><line x1="170.0" y1="160" x2="434.1" y2="160" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="434.1" cy="160" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Contusion: REAL AUC 0.781</title></circle><text x="444.1" y="164" font-size="11.5" fill-opacity=".8">0.781</text><text x="155" y="188" text-anchor="end">Effusion</text><line x1="170.0" y1="184" x2="419.1" y2="184" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="419.1" cy="184" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Effusion: REAL AUC 0.765</title></circle><text x="429.1" y="188" font-size="11.5" fill-opacity=".8">0.765</text><text x="155" y="212" text-anchor="end">Lateral Meniscus</text><line x1="170.0" y1="208" x2="390.0" y2="208" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="390.0" cy="208" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Lateral Meniscus: REAL AUC 0.734</title></circle><text x="400.0" y="212" font-size="11.5" fill-opacity=".8">0.734</text><text x="155" y="236" text-anchor="end">MCL</text><line x1="170.0" y1="232" x2="343.9" y2="232" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="343.9" cy="232" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>MCL: REAL AUC 0.685</title></circle><text x="353.9" y="236" font-size="11.5" fill-opacity=".8">0.685</text><text x="155" y="260" text-anchor="end">PF OA</text><line x1="170.0" y1="256" x2="327.9" y2="256" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="327.9" cy="256" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>PF OA: REAL AUC 0.668</title></circle><text x="337.9" y="260" font-size="11.5" fill-opacity=".8">0.668</text><text x="155" y="284" text-anchor="end">Medial Meniscus</text><line x1="170.0" y1="280" x2="275.3" y2="280" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="275.3" cy="280" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Medial Meniscus: REAL AUC 0.612</title></circle><text x="285.3" y="284" font-size="11.5" fill-opacity=".8">0.612</text><text x="155" y="308" text-anchor="end">Synovitis</text><line x1="170.0" y1="304" x2="249.0" y2="304" stroke="var(--s1)" stroke-opacity=".35" stroke-width="2"/><circle cx="249.0" cy="304" r="5.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>Synovitis: REAL AUC 0.584</title></circle><text x="259.0" y="308" font-size="11.5" fill-opacity=".8">0.584</text>
+<g text-anchor="middle" fill-opacity=".7"><text x="170.0" y="338">0.5</text><text x="264.0" y="338">0.6</text><text x="358.0" y="338">0.7</text><text x="452.0" y="338">0.8</text><text x="546.0" y="338">0.9</text><text x="640.0" y="338">1.0</text></g>
+<text x="405.0" y="360" text-anchor="middle" fill-opacity=".75">REAL AUC on the 58 expert-labelled studies</text>
+</g>
+</svg></div>
+<figcaption><b>Baker's cyst, the most distinctive thing on the images, scores highest; Synovitis lowest.</b> With 9 positives, MCL's 0.685 could honestly be anything from about 0.5 to 0.85.</figcaption>
+</figure>
+<div class="tbl"><table>
+<tr><th>Finding</th><th class="r">REAL AUC</th><th class="r">Label reader F1 (12.8, a different metric)</th></tr>
+<tr><td>Baker's</td><td class="r">0.924</td><td class="r">0.64</td></tr><tr><td>Fracture</td><td class="r">0.836</td><td class="r">0.63</td></tr><tr><td>Lateral OA</td><td class="r">0.814</td><td class="r">0.64</td></tr><tr><td>ACL</td><td class="r">0.798</td><td class="r">0.84</td></tr><tr><td>Medial OA</td><td class="r">0.792</td><td class="r">0.62</td></tr><tr><td>Contusion</td><td class="r">0.781</td><td class="r">0.56</td></tr><tr><td>Effusion</td><td class="r">0.765</td><td class="r">0.70</td></tr><tr><td>Lateral Meniscus</td><td class="r">0.734</td><td class="r">0.65</td></tr><tr><td>MCL</td><td class="r">0.685</td><td class="r">0.67</td></tr><tr><td>PF OA</td><td class="r">0.668</td><td class="r">0.63</td></tr><tr><td>Medial Meniscus</td><td class="r">0.612</td><td class="r">0.65</td></tr><tr><td>Synovitis</td><td class="r">0.584</td><td class="r">0.58</td></tr>
+<tr><td class="hl">Mean (macro)</td><td class="r hl">0.749</td><td class="r">0.650</td></tr>
+</table></div>
+<p>AUC and F1 are different scales, so compare the <strong>ranking</strong>, not the numbers:</p>
+<ul>
+<li><strong>The model can beat its labels.</strong> Contusion and Fracture were among the reader's weakest labels, yet the image model ranks them well. Weak supervision averages away <em>random</em> label errors across thousands of studies.</li>
+<li><strong>Systematic weaknesses carry straight through.</strong> Synovitis is weakest in both: its reports rarely use the word, and on non-contrast MRI it is hard to see at all.</li>
+<li><strong>Medial Meniscus is the surprise.</strong> The most common finding in the sample scores only 0.612. Three likely causes, not yet tested: the degeneration labelling question, thin tears lost at 160 pixels, and tears visible on only two slices when we keep 24.</li>
+</ul>
+<p><strong>Estimate:</strong> a leaderboard score in the low to mid 0.7s, if the hidden test resembles the 58. The submission will tell us.</p>
 </section>
 
 <section class="ch col" id="c15">
@@ -1246,21 +1320,23 @@ epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
 <tr><td>Reconnaissance</td><td>done</td><td>58 labelled of 4,407</td></tr>
 <tr><td>Labels from reports (v8)</td><td>saved on Kaggle</td><td>macro F1 0.650 on the 58</td></tr>
 <tr><td>Preprocessing (v2)</td><td>saved on Kaggle</td><td>4,407 studies, 0 errors, side known for 98.3%</td></tr>
-<tr><td>Training (v2)</td><td>running</td><td>epoch 0: derived AUC 0.686, REAL AUC 0.629</td></tr>
-<tr><td>Submission</td><td>ready after training</td><td>first leaderboard score pending</td></tr>
+<tr><td>Training (v2)</td><td>done</td><td>best epoch 4: derived AUC 0.800, <strong>REAL AUC 0.749</strong></td></tr>
+<tr><td>Submission</td><td>next</td><td>first leaderboard score pending</td></tr>
 </table></div>
-<p>Expectation for this first model, an estimate: a REAL AUC somewhere between 0.60 and 0.75. Its job is to prove the pipeline end to end and set a baseline every later change must beat.</p>
+<p>The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline landed at 0.749. It proves the pipeline works end to end and sets the number every later change must beat. The run also showed overfitting after epoch 4.</p>
 </section>
 
 <section class="ch col" id="c19">
 <h2 class="ch-title"><span class="n">19</span>What to try next, roughly in order of value</h2>
 <p>Judge each change by the REAL AUC and the leaderboard, one change at a time, so we know what caused what.</p>
 <ol class="steps">
-<li><strong>Finish the baseline:</strong> read the per-finding REAL AUC, submit, and compare leaderboard with REAL. If close, the 58 are a trustworthy guide.</li>
+<li><strong>Submit the baseline</strong> and compare the leaderboard score with the REAL AUC of 0.749. If close, the 58 are a trustworthy guide.</li>
+<li><strong>Stop overfitting cheaply.</strong> Derived AUC peaked at epoch 4 of 12, so about 6 epochs do the same job in half the GPU time, and stronger augmentation or more dropout may let the peak go higher. One change at a time.</li>
+<li><strong>Average several models (an ensemble).</strong> A 6-epoch model costs about 20 minutes, so 3 to 5 models with different random seeds, averaged, is affordable and one of the most reliable gains.</li>
 <li><strong>Better labels where the model is weakest:</strong> the meniscal-degeneration hypothesis, then the largest <code>mentioned_only</code> gaps (PF OA, Medial Meniscus).</li>
-<li><strong>More image detail:</strong> more slices, larger images (224 px), within the 20 GB cap and GPU time.</li>
+<li><strong>More image detail:</strong> more slices, larger images (224 px), which may help Medial Meniscus most; within the 20 GB cap and GPU time.</li>
 <li><strong>Plane-aware reading:</strong> check what the attention attends to; findings have preferred planes.</li>
-<li><strong>Bigger or better backbones,</strong> then <strong>ensembles</strong>, the most reliable late gain.</li>
+<li><strong>Bigger or better backbones.</strong></li>
 <li><strong>Soft targets estimated from data</strong> rather than by judgement.</li>
 <li><strong>The language-model label reader</strong> as a second opinion, with rule compliance documented.</li>
 <li><strong>Efficiency track:</strong> time the submission notebook; our light model may compete there.</li>
@@ -1347,6 +1423,8 @@ epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)</pre>
 <div><dt>DICOM</dt><dd>the medical-imaging file format: pixels plus a tagged header</dd></div>
 <div><dt>Derived label</dt><dd>a label produced by our reader, not an expert</dd></div>
 <div><dt>Dropout</dt><dd>randomly zeroing values during training to reduce overfitting</dd></div>
+<div><dt>Early stopping</dt><dd>keeping the epoch with the best validation score instead of the last one</dd></div>
+<div><dt>Ensemble</dt><dd>several models whose predictions are averaged</dd></div>
 <div><dt>Effusion</dt><dd>excess joint fluid</dd></div>
 <div><dt>Epoch</dt><dd>one pass over the training data</dd></div>
 <div><dt>F1</dt><dd>harmonic mean of precision and recall</dd></div>

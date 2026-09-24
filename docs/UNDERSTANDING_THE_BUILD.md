@@ -666,7 +666,8 @@ The reason: a model can **memorise** its training examples instead of learning
 the general pattern (**overfitting**). Only examples it has never seen can tell
 the difference. And if you keep choosing settings based on the validation score,
 you slowly tune to the validation set too, so its score becomes optimistic. That
-is why we keep the 58 real labels out of every decision (Section 14.1).
+is why we keep the 58 real labels out of every decision (Section 14.1). You can
+watch overfitting happen in our own training run in Section 14.9.
 
 **Data leakage** is when information from the evaluation data sneaks into
 training. It produces wonderful scores that collapse on the real test. Keeping
@@ -1350,19 +1351,76 @@ containing the weights **and** everything needed to rebuild the model exactly:
 label order, slice count, image size, whether mirroring was used, the
 architecture name, the epoch, the scores and the script version.
 
-### 14.9 The first real numbers
+### 14.9 The first full training run
 
-```
-train 3915   validate on derived 434   validate on REAL 58
-device: Tesla T4
-epoch  0  loss 1.0743  derived AUC 0.686  REAL AUC 0.629  (3.6 min)
-```
+Twelve epochs on a T4, 3.5 to 3.6 minutes each, about 43 minutes in total:
 
-After a single pass the model already ranks better than chance on labels it has
-never seen. At 3.6 minutes per epoch, 12 epochs take about 45 minutes, a small
-share of the weekly GPU quota. The loss of 1.07 is above the textbook 0.69 because
-of the up-weighting. Loss values are only comparable within one setup, so watch
-the trend, not the level.
+| Epoch | Loss | Derived AUC | REAL AUC | Saved? |
+|---|---|---|---|---|
+| 0 | 1.074 | 0.686 | 0.629 | yes |
+| 1 | 1.041 | 0.722 | 0.685 | yes |
+| 2 | 1.016 | 0.767 | 0.715 | yes |
+| 3 | 0.994 | 0.796 | 0.760 | yes |
+| **4** | **0.968** | **0.800** | **0.749** | **yes: best** |
+| 5 | 0.942 | 0.798 | 0.724 | |
+| 6 | 0.907 | 0.799 | 0.740 | |
+| 7 | 0.859 | 0.791 | 0.718 | |
+| 8 | 0.807 | 0.793 | 0.719 | |
+| 9 | 0.757 | 0.780 | 0.728 | |
+| 10 | 0.723 | 0.774 | 0.721 | |
+| 11 | 0.708 | 0.770 | 0.720 | |
+
+**Overfitting, seen in our own run.** The training loss falls every single epoch,
+from 1.07 to 0.71. The derived AUC stops improving at epoch 4 and then drifts
+down. The model keeps getting better at the training studies while getting worse
+at studies it has not seen: after epoch 4 it is mostly **memorising the training
+labels, including their mistakes**. With labels that are only partly right, the
+extra fitting is fitting the noise. This is exactly what Section 7.2 describes.
+
+**The checkpoint rule did its job.** The script saved epoch 4 because its
+*derived* AUC was highest, and ignored the later epochs. The REAL AUC happened to
+peak one epoch earlier (0.760 at epoch 3), but choosing on the REAL score would
+leak the 58 into a decision, and 0.760 against 0.749 is well inside the noise of
+58 studies (Section 8.4). The honest number for this model is **0.749**.
+
+**Per finding, on the 58 real labels (best epoch):**
+
+| Finding | REAL AUC | Label reader F1 (Section 12.8, a different metric) |
+|---|---|---|
+| Baker's | **0.924** | 0.64 |
+| Fracture | 0.836 | 0.63 |
+| Lateral OA | 0.814 | 0.64 |
+| ACL | 0.798 | 0.84 |
+| Medial OA | 0.792 | 0.62 |
+| Contusion | 0.781 | 0.56 |
+| Effusion | 0.765 | 0.70 |
+| Lateral Meniscus | 0.734 | 0.65 |
+| MCL | 0.685 | 0.67 |
+| PF OA | 0.668 | 0.63 |
+| Medial Meniscus | 0.612 | 0.65 |
+| Synovitis | **0.584** | 0.58 |
+| **Mean (macro)** | **0.749** | 0.650 |
+
+AUC and F1 are different scales, so do not compare the numbers directly. Compare
+the **ranking** instead:
+
+- **The model can beat its labels.** Contusion and Fracture were among the
+  reader's weakest labels, yet the image model ranks them well. Weak supervision
+  averages away *random* label errors across thousands of studies (Section 7.3).
+  Baker's cyst is the most distinctive thing on the images, a bright round
+  collection, and scores highest.
+- **Systematic weaknesses carry straight through.** Synovitis is weakest in both
+  the labels and the model. Its reports rarely use the word, and on non-contrast
+  MRI it is hard to see at all (Section 5.9).
+- **Medial Meniscus is the surprise.** It is the most common finding in the
+  sample, yet the model scores only 0.612. Three likely causes, not yet tested:
+  the degeneration labelling question (Section 12.8); thin tears lost at
+  160 pixels; and tears visible on only two slices when we keep 24.
+- **With 9 positives, MCL's 0.685 could honestly be anything from about 0.5 to
+  0.85** (Section 8.4).
+
+**Estimate:** a leaderboard score in the low to mid 0.7s, if the hidden test
+resembles the 58. The submission will tell us.
 
 ---
 
@@ -1494,35 +1552,41 @@ you will meet again.
 | Reconnaissance | done | 58 labelled of 4,407 |
 | Labels from reports (v8) | saved on Kaggle | macro F1 **0.650** on the 58 |
 | Preprocessing (v2) | saved on Kaggle | 4,407 studies, 0 errors, side known for 98.3% |
-| Training (v2) | running | epoch 0: derived AUC 0.686, REAL AUC 0.629 |
-| Submission | ready to run after training | first leaderboard score pending |
+| Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
+| Submission | next | first leaderboard score pending |
 
-The expectation for this first model (an estimate, not a promise): a REAL AUC
-somewhere between 0.60 and 0.75. Its job is to prove the pipeline end to end and
-to set a baseline that every later change must beat.
+The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
+landed at 0.749. It proves the pipeline works end to end and sets the number
+every later change must beat. The run also showed overfitting after epoch 4
+(Section 14.9).
 
 ## Chapter 19. What to try next, roughly in order of value
 
 Each change must be judged by the **REAL AUC** (and the leaderboard), one change
 at a time, so we know what caused what.
 
-1. **Finish the baseline:** read the per-finding REAL AUC, submit, and compare the
-   leaderboard score with the REAL AUC. If they are close, the 58 are a
-   trustworthy guide.
-2. **Better labels where the model is weakest:** the meniscal-degeneration
+1. **Submit the baseline** and compare the leaderboard score with the REAL AUC of
+   0.749. If they are close, the 58 are a trustworthy guide.
+2. **Stop overfitting cheaply.** Derived AUC peaked at epoch 4 of 12, so about 6
+   epochs do the same job in half the GPU time, and stronger augmentation or more
+   dropout may let the peak go higher. Cheap to test, one change at a time.
+3. **Average several models (an ensemble).** A 6-epoch model costs about 20
+   minutes, so training 3 to 5 with different random seeds and averaging their
+   predictions is affordable and one of the most reliable gains in practice.
+4. **Better labels where the model is weakest:** the meniscal-degeneration
    hypothesis, then the largest `mentioned_only` gaps (PF OA, Medial Meniscus).
    Better targets raise the ceiling for everything downstream.
-3. **More image detail:** more slices (or all of them) and larger images (224
-   pixels). This is limited by the 20 GB output cap and by GPU time.
-4. **Plane-aware reading:** findings have preferred planes (ACL on sagittal, MCL
+5. **More image detail:** more slices (or all of them) and larger images (224
+   pixels), which may help Medial Meniscus most. This is limited by the 20 GB
+   output cap and by GPU time.
+6. **Plane-aware reading:** findings have preferred planes (ACL on sagittal, MCL
    on coronal, Baker's on axial). The attention can learn this itself; checking
    what it attends to is a useful diagnostic.
-5. **Bigger or better backbones,** then **ensembles** (averaging several models),
-   the most reliable late-stage gain.
-6. **Soft targets estimated from data** rather than set by judgement.
-7. **The language-model label reader,** as a second opinion on the reports, with
+7. **Bigger or better backbones.**
+8. **Soft targets estimated from data** rather than set by judgement.
+9. **The language-model label reader,** as a second opinion on the reports, with
    rule compliance documented (rules 2.6 and 2.8).
-8. **Efficiency track:** time the submission notebook; our light model may
+10. **Efficiency track:** time the submission notebook; our light model may
    compete there.
 
 ## Chapter 20. Risks and honest limits
@@ -1666,6 +1730,8 @@ the small size of the real yardstick.
 | **DICOM** | the standard medical-imaging file format: pixels plus tagged header |
 | **Derived label** | a label produced by our report reader rather than by an expert |
 | **Dropout** | randomly zeroing values during training to reduce overfitting |
+| **Early stopping** | keeping the epoch with the best validation score instead of the last one |
+| **Ensemble** | several models whose predictions are averaged |
 | **Effusion** | excess joint fluid |
 | **Epoch** | one pass over the training data |
 | **F1** | harmonic mean of precision and recall |
