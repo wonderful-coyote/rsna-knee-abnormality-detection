@@ -740,7 +740,7 @@ Impression:         1. Tear of the posterior horn ...  &lt;- the summary</pre>
   preprocess_images.py          STEP 2: DICOMs -&gt; image cache
   train_image_model.py          STEP 3: labels + cache -&gt; model
   make_submission.py            STEP 4: model + test -&gt; submission.csv
-tests/                        185 automated tests on synthetic data
+tests/                        188 automated tests on synthetic data
 docs/                         competition facts, data facts, this guide
 CLAUDE.md                     standing instructions every Claude session reads first
 src/, notebooks/, resources/  an earlier modular library</pre>
@@ -1247,6 +1247,10 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li>Copy <code>sample_submission.csv</code>'s columns <strong>in its order</strong>, check for gaps and duplicates, write <code>submission.csv</code>.</li>
 </ol>
 <div class="why"><b>Why copy the sample's columns</b>Two swapped columns still score, but they score the wrong findings and look exactly like a bad model. Nothing crashes to warn you. Also: worker processes start before the model touches the GPU, because copying a process that already holds a GPU connection is a known cause of hangs.</div>
+<h3>The first submission run, and a 14-minute search</h3>
+<p>The first run (v2) on the 3 public test studies was correct: 3 rows, 13 columns, every knee's side found (2 by position, 1 by tag), no unreadable study. But it took <strong>14.1 minutes</strong>, when preparing a study takes about 1.5 seconds.</p>
+<p>The cause was how the scripts <strong>looked for their input files</strong>: <code>sorted(root.rglob(name))</code>. <code>rglob</code> walks every folder under the inputs, and <code>sorted</code> makes it finish the whole walk before returning the first hit. The inputs include about 29,000 DICOM folders. On a laptop that walk takes 0.2 seconds (measured on 150,000 files). On Kaggle the inputs are <strong>network storage</strong>, where listing one folder is a round trip, so three walks at roughly 10 ms a folder is about 14 minutes. That per-folder cost is an estimate that fits the timing; version 3 prints how long the search takes, so the next run measures it.</p>
+<div class="why"><b>The fix, v3</b>Search the shallowest folders first, stop at the first hit, and never enter <code>train_series/</code> or <code>test_series/</code>. Tests plant a file only inside a DICOM folder and check the search cannot find it. Nothing needs re-running: the same files are found, so every output is the same. It matters for the hidden test run and for the efficiency track, which rewards runtime.</div>
 </section>
 
 <!-- PART V -->
@@ -1256,7 +1260,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">16</span>How we test and validate</h2>
 <div class="tbl"><table>
 <tr><th>Layer</th><th>Catches</th><th>Example</th></tr>
-<tr><td><strong>Automated tests</strong> (185)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
+<tr><td><strong>Automated tests</strong> (188)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
 <tr><td><strong>Synthetic end-to-end run</strong></td><td>pieces that do not fit together</td><td>all three image scripts on fake DICOMs laid out like the competition</td></tr>
 <tr><td><strong>Drift tests</strong></td><td>copies of shared code, or of this guide, diverging</td><td>the volume block identical in preprocess and submission; this page and the Markdown share chapters and date</td></tr>
 <tr><td><strong>Trial runs on real data</strong></td><td>environment and data surprises</td><td><code>LIMIT = 50</code>; stopping after epoch 0</td></tr>
@@ -1307,6 +1311,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="r">19</td><td>Side known for 52% of knees</td><td>trial laterality report</td><td>Look in several places and cross-check</td></tr>
 <tr><td class="r">20</td><td>Cache size stated as 1 GB</td><td>the real run wrote 8.1 GB</td><td>Cross-check an estimate against the trial you have</td></tr>
 <tr><td class="r">21</td><td>Web guide drifted from the Markdown within a day</td><td>three chapter titles differed</td><td>Two copies of the truth disagree; a test now compares them</td></tr>
+<tr><td class="r">22</td><td><code>sorted(rglob(...))</code> to find three files</td><td>submission took 14.1 min for 3 studies</td><td>On network storage a search is a walk: stop at the first hit, stay out of the data folders, time the step you suspect</td></tr>
 </table></div>
 </section>
 
@@ -1321,7 +1326,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Labels from reports (v8)</td><td>saved on Kaggle</td><td>macro F1 0.650 on the 58</td></tr>
 <tr><td>Preprocessing (v2)</td><td>saved on Kaggle</td><td>4,407 studies, 0 errors, side known for 98.3%</td></tr>
 <tr><td>Training (v2)</td><td>done</td><td>best epoch 4: derived AUC 0.800, <strong>REAL AUC 0.749</strong></td></tr>
-<tr><td>Submission</td><td>next</td><td>first leaderboard score pending</td></tr>
+<tr><td>Submission (v2)</td><td>ran on the public 3 studies</td><td>correct output, but 14.1 min: file search fixed in v3; leaderboard score pending</td></tr>
 </table></div>
 <p>The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline landed at 0.749. It proves the pipeline works end to end and sets the number every later change must beat. The run also showed overfitting after epoch 4.</p>
 </section>
@@ -1339,7 +1344,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>Bigger or better backbones.</strong></li>
 <li><strong>Soft targets estimated from data</strong> rather than by judgement.</li>
 <li><strong>The language-model label reader</strong> as a second opinion, with rule compliance documented.</li>
-<li><strong>Efficiency track:</strong> time the submission notebook; our light model may compete there.</li>
+<li><strong>Efficiency track:</strong> time the submission notebook; our light model may compete there. The first run showed how much plumbing matters: 14 of its 14 minutes went on looking for files.</li>
 </ol>
 </section>
 
@@ -1462,7 +1467,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>labels_from_reports</td><td>CPU</td><td>Off</td><td>competition</td><td>~3 min</td></tr>
 <tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>~34 min full</td></tr>
 <tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks</td><td>~3.6 min / epoch</td></tr>
-<tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook</td><td>~1 min on 3 public studies</td></tr>
+<tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook</td><td>v2: 14.1 min on 3 public studies; v3 about 1 min (estimate)</td></tr>
 <tr><td>03_which_knee</td><td>CPU</td><td>Off</td><td>competition</td><td>~5 min</td></tr>
 </table></div>
 <p style="color:var(--muted);font-size:14px;margin-top:28px">The same content lives in the repo as <code>docs/UNDERSTANDING_THE_BUILD.md</code>, with the full commit history as a story in its appendix.</p>

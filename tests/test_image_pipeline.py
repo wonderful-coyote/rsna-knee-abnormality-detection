@@ -468,3 +468,37 @@ def test_which_knee_runs_on_a_competition_mount(tmp_path):
                             env={**os.environ, "KNEE_INPUT_ROOT": str(inputs)}, timeout=300)
     assert result.returncode == 0, result.stderr[-3000:]
     assert "PUBLIC TEST STUDIES" in result.stdout
+
+
+# --- finding inputs without walking the DICOM folders ----------------------------------
+# On Kaggle every folder listing is a network round trip, and the first
+# submission spent 14 minutes walking 29,000 DICOM folders to find three files.
+def test_find_file_never_enters_the_dicom_folders(vol, tmp_path):
+    hidden = tmp_path / "competitions" / "rsna" / "train_series" / "1.2" / "1.2.3"
+    hidden.mkdir(parents=True)
+    (hidden / "knee_model_best.pt").touch()
+    assert vol.find_file("knee_model_best.pt", tmp_path) is None
+
+
+def test_find_file_prefers_the_shallowest_copy(vol, tmp_path):
+    (tmp_path / "a" / "b" / "c").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "c" / "sample_submission.csv").touch()
+    (tmp_path / "z").mkdir()
+    (tmp_path / "z" / "sample_submission.csv").touch()
+    assert vol.find_file("sample_submission.csv", tmp_path) == tmp_path / "z" / "sample_submission.csv"
+
+
+def test_training_search_never_enters_the_dicom_folders(tmp_path):
+    source = TRAIN.read_text()
+    function = re.search(r"SKIP_DIRS = .*?\n\n\ndef find_file\(.*?raise FileNotFoundError\(.*?\)\n",
+                         source, re.S).group(0)
+    namespace = {"os": os, "Path": Path, "INPUT_ROOT": tmp_path}
+    exec(function, namespace)
+    hidden = tmp_path / "comp" / "test_series" / "9"
+    hidden.mkdir(parents=True)
+    (hidden / "cache_images.npy").touch()
+    with pytest.raises(FileNotFoundError):
+        namespace["find_file"]("cache_images.npy", "the preprocess notebook")
+    (tmp_path / "prep").mkdir()
+    (tmp_path / "prep" / "cache_images.npy").touch()
+    assert namespace["find_file"]("cache_images.npy", "x") == tmp_path / "prep" / "cache_images.npy"

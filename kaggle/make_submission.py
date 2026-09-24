@@ -39,7 +39,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v2  (2026-09-23)"
+SCRIPT_VERSION = "make_submission.py  v3  (2026-09-24)"
 
 BATCH = 8
 WORKERS = 4
@@ -66,14 +66,36 @@ ID = "StudyInstanceUID"
 PLANES = ("Sagittal", "Coronal", "Axial")
 
 
+# The DICOM folders hold 819,640 files in about 29,000 folders. Kaggle serves
+# inputs from network storage, where listing one folder is a round trip, so a
+# search that walks into them costs minutes. The first submission spent 14 of
+# its 14 minutes here: sorted(rglob(...)) has to finish the whole walk before
+# it can return anything. So: shallowest folders first, never into these.
+SKIP_DIRS = {"train_series", "test_series"}
+MAX_DEPTH = 6
+
+
 def find_file(name, root=None):
-    """First file with this exact name anywhere under the inputs.
+    """First file with this exact name under the inputs, shallowest first.
 
     Kaggle mounts competitions, datasets and notebook outputs at different
-    depths, so searching is more reliable than guessing a path.
+    depths, so searching is more reliable than guessing a path. The search
+    goes level by level and never enters the DICOM folders.
     """
-    for hit in sorted((root or INPUT_ROOT).rglob(name)):
-        return hit
+    level = [Path(root or INPUT_ROOT)]
+    for _ in range(MAX_DEPTH):
+        deeper = []
+        for folder in sorted(level):
+            try:
+                entries = sorted(os.scandir(folder), key=lambda e: e.name)
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name == name and entry.is_file():
+                    return Path(entry.path)
+            deeper += [Path(e.path) for e in entries
+                       if e.is_dir() and e.name not in SKIP_DIRS]
+        level = deeper
     return None
 
 
@@ -394,6 +416,7 @@ if saved["labels"] != LABELS:
 SERIES = pd.read_csv(COMP / "test_series.csv", dtype={ID: str, "SeriesInstanceUID": str})
 TEST = pd.read_csv(COMP / "test.csv", dtype={ID: str})
 SAMPLE_PATH = find_file("sample_submission.csv", COMP)
+print(f"inputs found in {time.time() - started:.1f} s")
 
 # -----------------------------------------------------------------------------
 # WHICH ROWS AND COLUMNS

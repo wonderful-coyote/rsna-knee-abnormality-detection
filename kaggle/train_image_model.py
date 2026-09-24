@@ -42,7 +42,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_image_model.py  v2  (2026-09-23)"
+SCRIPT_VERSION = "train_image_model.py  v3  (2026-09-24)"
 
 EPOCHS = 12
 BATCH = 4                 # studies per step; each is 72 images, so 288 per step
@@ -156,6 +156,7 @@ from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
 
 print(SCRIPT_VERSION)
+SCRIPT_START = time.time()
 INPUT_ROOT = Path(os.environ.get("KNEE_INPUT_ROOT", "/kaggle/input"))
 WORKING = Path(os.environ.get("KNEE_WORKING", "/kaggle/working"))
 ID = "StudyInstanceUID"
@@ -164,9 +165,26 @@ np.random.seed(SEED)
 torch.manual_seed(SEED)
 
 
-def find_file(name, attach_hint):
-    for hit in sorted(INPUT_ROOT.rglob(name)):
-        return hit
+# Shallowest folders first, never into the 29,000 DICOM folders: on Kaggle's
+# network storage a full walk costs minutes (see the volume block's note).
+SKIP_DIRS = {"train_series", "test_series"}
+
+
+def find_file(name, attach_hint, max_depth=6):
+    level = [INPUT_ROOT]
+    for _ in range(max_depth):
+        deeper = []
+        for folder in sorted(level):
+            try:
+                entries = sorted(os.scandir(folder), key=lambda e: e.name)
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name == name and entry.is_file():
+                    return Path(entry.path)
+            deeper += [Path(e.path) for e in entries
+                       if e.is_dir() and e.name not in SKIP_DIRS]
+        level = deeper
     raise FileNotFoundError(f"{name} not found. Attach it: + Add Input -> {attach_hint}.")
 
 
@@ -177,6 +195,7 @@ CONFIG = json.loads(find_file("cache_config.json", "the preprocess_images notebo
 REPORT_LABELS = pd.read_csv(find_file("labels_from_reports.csv",
                                       "Your Work -> the labels_from_reports notebook"),
                             dtype={ID: str})
+print(f"inputs found in {time.time() - SCRIPT_START:.1f} s")
 print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px")
 print(f"  made by: {CONFIG.get('script_version', 'unknown version')}")
 if " v1 " in CONFIG.get("script_version", ""):

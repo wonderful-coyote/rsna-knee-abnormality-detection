@@ -870,7 +870,7 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 185 automated tests, run locally on synthetic data
+tests/                          <- 188 automated tests, run locally on synthetic data
 docs/                           <- competition facts, data facts, this guide + its web version
 CLAUDE.md                       <- standing instructions every Claude session reads first
 src/, notebooks/, resources/    <- an earlier modular library (see 10.4)
@@ -1457,6 +1457,29 @@ model. Nothing crashes to warn you.
 the GPU. Copying a process that already holds a GPU connection is a known cause of
 hangs.
 
+### 15.3 The first submission run, and a 14-minute search
+
+The first run (v2) on the 3 public test studies was correct: 3 rows, 13 columns,
+every knee's side found (2 by position, 1 by tag), no unreadable study. But it
+took **14.1 minutes**, when preparing a study takes about 1.5 seconds.
+
+The cause was how the scripts **looked for their input files**. Each lookup was
+written `sorted(root.rglob(name))`. `rglob` walks every folder under the inputs,
+and `sorted` makes it finish the whole walk before returning the first hit. The
+inputs include the DICOM folders: about 29,000 of them (4,407 studies, 24,371
+series). On a laptop that walk takes a fraction of a second (measured: 0.2 s for
+150,000 files). On Kaggle the inputs are **network storage**, where listing one
+folder is a round trip, so three walks at roughly 10 ms per folder is about 14
+minutes. That per-folder cost is an estimate that fits the timing; version 3
+prints how long the search takes, so the next run measures it.
+
+**The fix (v3 of preprocess, train and submission):** search the shallowest
+folders first, stop at the first hit, and never enter `train_series/` or
+`test_series/`. Tests plant a file only inside a DICOM folder and check the
+search does not find it. Nothing needs re-running: the files found, and so every
+output, are the same. It matters for the hidden test run and for the efficiency
+track, which rewards runtime.
+
 ---
 
 # PART V. ENGINEERING DISCIPLINE
@@ -1467,7 +1490,7 @@ hangs.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (185, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (188, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
 | **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
@@ -1540,6 +1563,7 @@ you will meet again.
 | 19 | Side known for only 52% of knees | trial laterality report | Look for the information in several places and cross-check them |
 | 20 | Cache size stated as 1 GB | the real run wrote 8.1 GB | Cross-check an estimate against the trial you already have |
 | 21 | The web guide drifted from this document within a day | three chapter titles differed | Two copies of the truth disagree; a test now compares them |
+| 22 | `sorted(rglob(...))` to find three files | submission took 14.1 min for 3 studies | On network storage a search is a walk: stop at the first hit, stay out of the data folders, and time the step you suspect |
 
 ---
 
@@ -1553,7 +1577,7 @@ you will meet again.
 | Labels from reports (v8) | saved on Kaggle | macro F1 **0.650** on the 58 |
 | Preprocessing (v2) | saved on Kaggle | 4,407 studies, 0 errors, side known for 98.3% |
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
-| Submission | next | first leaderboard score pending |
+| Submission (v2) | ran on the public 3 studies | correct output, but 14.1 min: file search fixed in v3 (Section 15.3); leaderboard score pending |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749. It proves the pipeline works end to end and sets the number
@@ -1587,7 +1611,8 @@ at a time, so we know what caused what.
 9. **The language-model label reader,** as a second opinion on the reports, with
    rule compliance documented (rules 2.6 and 2.8).
 10. **Efficiency track:** time the submission notebook; our light model may
-   compete there.
+   compete there. The first run showed how much the plumbing matters: 14 of its
+   14 minutes were spent looking for files (Section 15.3).
 
 ## Chapter 20. Risks and honest limits
 
@@ -1773,7 +1798,7 @@ the small size of the real yardstick.
 | labels_from_reports | None (CPU) | Off | competition | ~3 min |
 | preprocess_images | None (CPU) | Off | competition | ~34 min full (set `LIMIT = None`) |
 | train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch |
-| make_submission | GPU | **Off** | competition + training notebook | ~1 min on the public 3 studies |
+| make_submission | GPU | **Off** | competition + training notebook | v2: 14.1 min on the public 3 studies; v3 expected about 1 min (estimate) |
 | 03_which_knee (diagnostic) | None (CPU) | Off | competition | ~5 min |
 
 ## Appendix B. Commit history, as a story

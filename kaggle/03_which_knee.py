@@ -25,7 +25,7 @@
 #      test has no reports - but they are the best available answer key for
 #      checking A and B.
 # =============================================================================
-SCRIPT_VERSION = "03_which_knee.py  v1  (2026-09-22)"
+SCRIPT_VERSION = "03_which_knee.py  v2  (2026-09-24)"
 
 SAMPLE_N = 300      # training studies to inspect. Every public test study is added.
 
@@ -52,9 +52,22 @@ def fold(text):
     return stripped.replace("µ", "μ").replace("ς", "σ")
 
 
-def find_competition_dir():
-    for hit in sorted(INPUT_ROOT.rglob("train_series.csv")):
-        return hit.parent
+def find_competition_dir(max_depth=4):
+    # Shallowest first, never into the DICOM folders: on Kaggle's network
+    # storage, walking their 29,000 folders costs minutes.
+    level = [INPUT_ROOT]
+    for _ in range(max_depth):
+        deeper = []
+        for folder in sorted(level):
+            try:
+                entries = sorted(os.scandir(folder), key=lambda e: e.name)
+            except OSError:
+                continue
+            if any(e.name == "train_series.csv" and e.is_file() for e in entries):
+                return Path(folder)
+            deeper += [Path(e.path) for e in entries
+                       if e.is_dir() and e.name not in ("train_series", "test_series")]
+        level = deeper
     raise FileNotFoundError("Competition data not attached. + Add Input -> the competition.")
 
 
