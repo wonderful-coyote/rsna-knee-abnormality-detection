@@ -38,7 +38,7 @@
 # Qwen3-8B is released under Apache 2.0, which satisfies rule 3.6.c.
 # =============================================================================
 
-SCRIPT_VERSION = "labels_llm.py  v3  (2026-09-25)"
+SCRIPT_VERSION = "labels_llm.py  v4  (2026-09-25)"
 
 # =============================================================================
 # SETTINGS - the only lines you should normally change
@@ -287,8 +287,11 @@ def label_sources(exclude):
     """Other label files attached as inputs: any CSV with the study id and most labels."""
     found = {}
     for path in find_files(lambda n: n.lower().endswith(".csv")):
+        # Submissions have the same columns as labels but hold TEST studies, so
+        # they can never be scored against the 58 (v3 listed one, all "nan").
         if path.name in exclude or path.name in ("train.csv", "test.csv", "sample_submission.csv",
-                                                  "train_series.csv", "test_series.csv"):
+                                                  "submission.csv", "train_series.csv",
+                                                  "test_series.csv"):
             continue
         try:
             head = pd.read_csv(path, nrows=0)

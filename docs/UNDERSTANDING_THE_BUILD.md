@@ -1173,6 +1173,54 @@ batch needs grows with its size times its length. v3 keeps room free on each
 GPU (the weights may use at most 9 of its ~14.5 GB) and, when a batch still does
 not fit, splits it in half and retries instead of crashing.
 
+**Third attempt (v3): the result.** 58 of 58 reports read, **none unreadable**,
+5.5 to 5.7 seconds per report. Languages as the model named them: English 28,
+Spanish 10, Turkish 6, Croatian 4, Bulgarian 3, Greek 3, Dutch 2, German 2.
+
+| Finding | Expert positives | Silent reports | LLM F1 | LLM target AUC | Rule reader target AUC |
+|---|---|---|---|---|---|
+| ACL | 24 | 0 | 0.86 | 0.926 | 0.902 |
+| MCL | 9 | 0 | 0.60 | 0.874 | 0.906 |
+| Medial Meniscus | 26 | 2 | 0.84 | 0.902 | 0.718 |
+| Lateral Meniscus | 23 | 1 | 0.75 | 0.781 | 0.825 |
+| Medial OA | 15 | 0 | 0.82 | 0.888 | 0.739 |
+| Lateral OA | 11 | 2 | 0.69 | 0.868 | 0.773 |
+| PF OA | 21 | 5 | 0.73 | 0.825 | 0.739 |
+| Effusion | 35 | 0 | 0.81 | 0.674 | 0.604 |
+| Synovitis | 27 | 5 | 0.76 | 0.808 | 0.662 |
+| Baker's | 12 | 1 | 0.76 | 0.903 | 0.793 |
+| Contusion | 19 | 5 | 0.67 | 0.787 | 0.694 |
+| Fracture | 18 | 4 | 0.72 | 0.809 | 0.764 |
+| **Macro** | 240 | **25** (10%) | **0.751** | **0.837** | 0.760 |
+
+- **The language model is clearly better:** macro F1 0.650 to **0.751**, macro
+  target AUC 0.760 to **0.837**, better on 10 of 12 findings. The largest gains are
+  where the rule reader's vocabulary was thinnest: Medial Meniscus (0.718 to
+  0.902), Synovitis (0.662 to 0.808), Medial OA (0.739 to 0.888).
+- **The rule reader still wins on two:** MCL (0.906 against 0.874) and Lateral
+  Meniscus (0.825 against 0.781). With 9 and 23 positives those differences are
+  within noise, but they are worth keeping in view: the two readers could be
+  combined.
+- **Report silence is lower than others reported:** 25 of 240 expert-positive
+  findings (10%) have reports that say nothing, including 5 of 27 for Synovitis.
+  Another team counted 12 of 27 Synovitis positives without an *explicit*
+  statement; the language model counts Hoffa's fat pad and synovial thickening as
+  synovitis, which is likely the difference in definition.
+- **Effusion is the odd one out:** high F1 (0.81) but low target AUC (0.674). Every
+  report mentions effusion (0 silent), so the reader calls many studies positive
+  that the experts called negative. Another team saw the same (0.696). The experts'
+  threshold for "effusion" differs from the reports' wording; that is a definition
+  question, not a reading error.
+- **Degeneration hypothesis: weakly supported.** Counting meniscal degeneration as
+  a weaker positive raises target AUC slightly (Medial 0.902 to 0.911, Lateral 0.781
+  to 0.817) with F1 unchanged. Too small a difference on 23 to 26 positives to
+  decide on; a candidate for a soft training target, not a rule.
+
+**Caveat:** the prompt's definitions were written using what we had learned from
+these same 58 (Section 12.7), so this score is somewhat optimistic, as the rule
+reader's was. The model itself was not tuned on them: this was its first run.
+
+
 ---
 
 ## Chapter 13. Stage 2: preprocessing the images
@@ -1692,6 +1740,7 @@ you will meet again.
 | 25 | Said the labels were "the most likely ceiling" | forum results show image models exceeding their labels, and better labels alone not helping | Your own numbers explain your own model; check what others have measured before ranking the work |
 | 26 | Let the language model load wherever it fitted | 1,447.6 s per report, about 20 h for 58, with no warning | A silent fallback is a bug: check the hardware before starting and where things landed after loading, and refuse to continue on the slow path |
 | 27 | One fixed batch size for reports sorted by length | out of GPU memory on the second batch | Memory need grows with batch size times length: leave headroom, and shrink the batch when it overflows instead of crashing |
+| 28 | Any CSV with a study id and label columns counted as a label source | the submission file was listed, scored as all `nan` | Say what a thing is, not what it looks like: exclude files that hold test studies by name |
 
 ---
 
@@ -1706,6 +1755,7 @@ you will meet again.
 | Preprocessing (v2) | saved on Kaggle | 4,407 studies, 0 errors, side known for 98.3% |
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
+| Language-model labels (labels_llm v3) | trial on the 58 done | macro F1 **0.751**, target AUC **0.837** (rule reader 0.650 / 0.760); full run of 4,407 next |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
@@ -1719,9 +1769,12 @@ REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed
 by a submission. One change at a time, and every result goes into
 `docs/EXPERIMENTS.md`.
 
-1. **Run the language-model reader** (built, Section 12.9): trial on the 58, then
-   all 4,407 if it beats the rule reader. Attach the public label sets to the same
-   run so every source is scored identically. Cheap: GPU minutes, not hours.
+1. **Run the language-model reader on all 4,407 reports.** The trial beat the
+   rule reader (target AUC 0.837 against 0.760, Section 12.9). About 7 hours at the
+   trial's speed (an estimate); answers are saved as they arrive, so a run cut off
+   at the 9-hour limit resumes. Then **retrain with only the labels changed**
+   (`LABELS_FILE = "labels_llm.csv"`), so the REAL AUC difference measures the
+   labels alone.
 2. **Rebuild the image input,** the larger part of the gap:
    - **crop to the knee** at higher resolution (224, then 336 pixels) instead of
      shrinking the whole image to 160;

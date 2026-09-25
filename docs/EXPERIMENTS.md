@@ -24,7 +24,8 @@ fooling ourselves: a result that is not in this table did not happen.
 | L8 | 2026-09-22 | rule reader: direct-term suffixes; 3 hypotheses tested, all contradicted | labels_from_reports v8 | **0.650** | pending (measured by labels_llm v1) | used for T1 |
 | L9a | 2026-09-25 | Qwen3-8B, trial on the 58 | labels_llm v1 | stopped | stopped | **1,447.6 s per report** after 8 (about 20 h for 58). Suspected cause: model partly on the CPU (one GPU or none). v2 checks and refuses |
 | L9b | 2026-09-25 | Qwen3-8B on GPU T4 x2, placement checked | labels_llm v2 | crashed | crashed | 2 GPUs, 17 + 23 layers, none on CPU: **3.8 s per report** on the first batch (380x faster, confirming L9a's cause). Out of GPU memory on batch 2 (longer reports) |
-| L9 | pending | Qwen3-8B, trial on the 58, memory headroom + split on overflow | labels_llm v3 | pending | pending | |
+| L9 | 2026-09-25 | Qwen3-8B, trial on the 58, memory headroom + split on overflow | labels_llm v3 | **0.751** | **0.837** (rule reader L8: 0.760) | 0 unreadable; 5.5-5.7 s/report; better on 10 of 12 findings; worse on MCL (0.874 vs 0.906) and Lateral Meniscus (0.781 vs 0.825); 25/240 expert positives silent; Effusion AUC 0.674; degeneration as weak positive: Medial 0.902 to 0.911, Lateral 0.781 to 0.817 |
+| L10 | pending | Qwen3-8B, all 4,407 reports | labels_llm v4 | | | |
 
 ## Image models
 

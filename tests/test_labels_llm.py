@@ -130,6 +130,9 @@ def test_other_label_files_are_found_but_competition_files_are_not(llm, tmp_path
     pd.DataFrame({"StudyInstanceUID": ["a"], **{f: [1] for f in llm.LABELS}}).to_csv(
         tmp_path / "public" / "train.csv", index=False)
     pd.DataFrame({"x": [1]}).to_csv(tmp_path / "public" / "other.csv", index=False)
+    (tmp_path / "baseline").mkdir()
+    pd.DataFrame({"StudyInstanceUID": ["t"], **{f: [0.5] for f in llm.LABELS}}).to_csv(
+        tmp_path / "baseline" / "submission.csv", index=False)
     found = llm.label_sources(exclude=set())
     assert list(found) == ["public/llm_labels.csv"]
 
