@@ -972,6 +972,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>Degeneration hypothesis: weakly supported.</strong> Counting meniscal degeneration as a weaker positive raises target AUC slightly (Medial 0.902 to 0.911, Lateral 0.781 to 0.817), F1 unchanged. A candidate for a soft training target, not a rule.</li>
 </ul>
 <div class="caveat"><b>Somewhat optimistic</b>The prompt's definitions were written using what we had learned from these same 58, so this score is optimistic, as the rule reader's was. The model itself was not tuned on them: this was its first run.</div>
+<p><strong>Before the full run (v5): a time budget.</strong> All 4,407 reports take about 7 hours at the trial's speed (an estimate), close to Kaggle's 9-hour limit, and a background run that is cut off may lose its output. v5 stops starting new batches after 480 minutes, saves everything read so far and prints INCOMPLETE with instructions; the next version, with this one's output attached, continues. Each saved version includes the earlier answers, so only the latest ever needs attaching.</p>
 </section>
 
 <section class="ch col" id="c13">

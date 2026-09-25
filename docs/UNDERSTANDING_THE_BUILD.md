@@ -1220,6 +1220,14 @@ Spanish 10, Turkish 6, Croatian 4, Bulgarian 3, Greek 3, Dutch 2, German 2.
 these same 58 (Section 12.7), so this score is somewhat optimistic, as the rule
 reader's was. The model itself was not tuned on them: this was its first run.
 
+**Before the full run (v5): a time budget.** At the trial's speed all 4,407
+reports take about 7 hours (an estimate), close to Kaggle's 9-hour limit, and a
+background run that is cut off may lose its output entirely. v5 stops starting new
+batches after 480 minutes, saves everything read so far, and prints INCOMPLETE
+with instructions; the next version, with this one's output attached, continues.
+Each version's saved answers include the earlier ones, so only the latest ever
+needs attaching.
+
 
 ---
 

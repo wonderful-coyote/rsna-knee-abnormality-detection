@@ -241,3 +241,13 @@ def test_other_errors_and_single_reports_are_not_retried(llm):
     with pytest.raises(FakeOOM):
         llm.split_on_oom(always_oom, [1, 2, 3], lambda e: isinstance(e, FakeOOM),
                          on_split=lambda *_: None)
+
+
+def test_time_budget_stops_before_the_next_batch(llm, tmp_path):
+    import time as _time
+    frame = pd.DataFrame({"StudyInstanceUID": list("abcd"), "Report": ["x"] * 4})
+    messages = []
+    done = llm.label_frame(frame, lambda ms: ["garbage"] * len(ms), {}, tmp_path / "log.jsonl",
+                           batch=2, progress=messages.append, deadline=_time.time() - 1)
+    assert done == {}
+    assert "time budget reached after 0 of 4" in messages[0]

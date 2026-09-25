@@ -38,7 +38,7 @@
 # Qwen3-8B is released under Apache 2.0, which satisfies rule 3.6.c.
 # =============================================================================
 
-SCRIPT_VERSION = "labels_llm.py  v4  (2026-09-25)"
+SCRIPT_VERSION = "labels_llm.py  v5  (2026-09-25)"
 
 # =============================================================================
 # SETTINGS - the only lines you should normally change
@@ -48,6 +48,8 @@ MODEL_ID = "Qwen/Qwen3-8B"  # if it will not load, try "Qwen/Qwen2.5-7B-Instruct
 BATCH = 16                  # reports per step; more is faster until memory runs out
 MAX_NEW_TOKENS = 320        # the JSON answer needs about 200
 GPU_WEIGHT_GIB = 9          # model weights allowed per T4 (of ~14.5): the rest is working memory
+TIME_BUDGET_MIN = 480       # stop reading after this long and save. Kaggle cuts runs at 540,
+                            # and a run that is cut off may lose its output entirely.
 
 import json
 import os
@@ -319,14 +321,22 @@ def load_done():
     return done
 
 
-def label_frame(frame, generate, done, log_path, batch=8, progress=print):
-    """Ask `generate` (list of message lists -> list of reply strings) about every report."""
+def label_frame(frame, generate, done, log_path, batch=8, progress=print, deadline=None):
+    """Ask `generate` (list of message lists -> list of reply strings) about every report.
+
+    Stops before starting a batch once `deadline` (a time.time() value) has
+    passed, so the run ends cleanly and its output is saved; the next run,
+    with this one's output attached, continues where it stopped.
+    """
     todo = frame[~frame[ID].isin(done)]
     # Similar lengths together: less padding, faster batches.
     todo = todo.assign(_len=todo["Report"].fillna("").str.len()).sort_values("_len")
     started = time.time()
     with open(log_path, "a") as log:
         for start in range(0, len(todo), batch):
+            if deadline is not None and time.time() > deadline:
+                progress(f"  time budget reached after {start} of {len(todo)} reports: stopping to save")
+                break
             chunk = todo.iloc[start:start + batch]
             replies = generate([build_messages(r) for r in chunk["Report"]])
             for study_id, reply in zip(chunk[ID], replies):
@@ -439,19 +449,32 @@ gold = train[train[LABELS].notna().any(axis=1)]
 frame = gold if GOLD_ONLY else train
 print(f"{len(frame)} reports to read" + ("   (TRIAL: the 58 expert-labelled only)" if GOLD_ONLY else ""))
 
+RUN_STARTED = time.time()
 done = load_done()
 if done:
     print(f"  {sum(i in done for i in frame[ID])} already read in an earlier run; continuing")
+    # Carry earlier answers into THIS run's output, so each saved version holds
+    # everything so far and only the latest ever needs attaching.
+    with open(WORKING / "llm_raw.jsonl", "w") as log:
+        for record in done.values():
+            log.write(json.dumps(record) + "\n")
 if not frame[ID].isin(done).all():
     generate = load_model(MODEL_ID)
-    done = label_frame(frame, generate, done, WORKING / "llm_raw.jsonl", batch=BATCH)
+    done = label_frame(frame, generate, done, WORKING / "llm_raw.jsonl", batch=BATCH,
+                       deadline=RUN_STARTED + TIME_BUDGET_MIN * 60)
 
-labels = pd.DataFrame([to_row(i, done[i]["parsed"]) for i in frame[ID]])
+complete = bool(frame[ID].isin(done).all())
+labels = pd.DataFrame([to_row(i, done[i]["parsed"]) for i in frame[ID] if i in done])
 labels.to_csv(WORKING / "labels_llm.csv", index=False)
 failed = int((labels["llm_status"] == "failed").sum())
 print(f"\nsaved labels_llm.csv: {len(labels)} studies, {failed} unreadable replies"
       + ("   <- look at llm_raw.jsonl" if failed else ""))
-print("languages:", dict(labels["llm_language"].str.lower().value_counts().head(10)))
+print("languages:", {k: int(v) for k, v in labels["llm_language"].str.lower().value_counts().head(10).items()})
+if not complete:
+    print(f"""
+  INCOMPLETE: {len(labels)} of {len(frame)} reports read before the time budget.
+  Do NOT train on this file yet. To continue: new version of this notebook,
+  + Add Input -> Your Work -> THIS version, Save & Run All. It picks up here.""")
 
 # =============================================================================
 # SCORE against the 58, beside every other label source attached
