@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-24** (after the first training run started). Every number
+**Last updated: 2026-09-25** (the guide goes live on Vercel, behind a password). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1960,9 +1960,27 @@ the small size of the real yardstick.
 
 - **Nothing is public.** The GitHub repository is private; Kaggle notebooks are
   private unless you choose to publish them; the web guide is private to your
-  account. The notebook copying described in the forum (a public notebook
-  republished byte for byte with the credits removed) can only happen to
-  **published** notebooks.
+  account on claude.ai and password-protected on Vercel (next point). The
+  notebook copying described in the forum (a public notebook republished byte
+  for byte with the credits removed) can only happen to **published** notebooks.
+- **The live guide sits behind a password.** The web guide is also served from
+  Vercel, so it opens on any device without a claude.ai login. Vercel builds it
+  from the private repository on every push to `main`: `docs/vercel.json` copies
+  `docs/knee-build-guide.html` to `index.html` and publishes **only** that file
+  (not the Markdown, not the ledger). `docs/middleware.js` runs before every
+  request and asks for a username and password (HTTP Basic authentication); the
+  page is not sent until they match. They are stored in the Vercel project's
+  Environment Variables, never in git, and if they are missing the site refuses
+  everyone instead of opening up (it *fails closed*). Every response also tells
+  search engines not to index it. *Rejected alternatives:* a public site (the
+  guide is the whole method; rule 3.6 and Chapter 23's reason for privacy);
+  Vercel's built-in password protection (a paid add-on); a password box written
+  in the page's own JavaScript (the page is already in the browser by then, so
+  anyone can read it with View Source). `tests/test_guide_site.py` checks that
+  only the guide is published and that the gate refuses a missing, wrong or
+  garbled login and an unconfigured site; breaking the gate on purpose makes it
+  fail. Basic authentication is only as strong as the password and HTTPS, which
+  Vercel always uses: choose a long password and share it only with the team.
 - **Publishing changes the terms.** Code posted publicly on Kaggle during the
   competition is deemed open-source licensed (rule 3.6). After that, others may
   copy it lawfully with attribution; your protection becomes credit, not
@@ -2018,6 +2036,7 @@ Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
 | **Baker's cyst** | fluid-filled cyst behind the knee |
 | **Basis** | our recorded reason for each derived label |
 | **Batch** | examples processed together in one step |
+| **Basic authentication** | the browser's own username-and-password box; the server sends nothing until the login matches |
 | **BCE** | binary cross-entropy, the loss for yes/no probabilities |
 | **Checkpoint** | a saved copy of the model's weights and settings |
 | **Code competition** | submissions are notebooks re-run by Kaggle on hidden data |

@@ -14,7 +14,11 @@ it. So understanding is maintained alongside the code, never after it.
    lesson.
 2. **`docs/knee-build-guide.html` mirrors it** as a web page with diagrams,
    published privately at https://claude.ai/artifact/HmarDaAwfMEV1Er7tae5zj.
-   It never says anything the Markdown does not.
+   It never says anything the Markdown does not. It is also live on Vercel
+   behind a password (`docs/vercel.json` + `docs/middleware.js`; login in the
+   Vercel project's Environment Variables). Vercel redeploys it on every push
+   to `main`, so committing the HTML is what updates that site. Never remove the
+   password gate without the owner deciding to publish (Chapter 23).
 3. **Every change updates both, in the same piece of work as the change
    itself.** A new script, a changed setting, a new result from a Kaggle run,
    a bug found, a hypothesis tested: write it into the Markdown first, then

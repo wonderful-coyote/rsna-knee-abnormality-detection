@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-24 · after the first training run started · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-25 · the guide goes live on Vercel, behind a password · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1487,7 +1487,8 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">23</span>Protecting the work and publishing it</h2>
 <h3>What protects it now</h3>
 <ul>
-<li><strong>Nothing is public.</strong> The GitHub repository is private, Kaggle notebooks are private unless you publish them, and this page is private to your account. The notebook copying described in the forum can only happen to <strong>published</strong> notebooks.</li>
+<li><strong>Nothing is public.</strong> The GitHub repository is private, Kaggle notebooks are private unless you publish them, and this page is private to your account on claude.ai and password-protected on Vercel. The notebook copying described in the forum can only happen to <strong>published</strong> notebooks.</li>
+<li><strong>The live guide sits behind a password.</strong> This page is also served from Vercel, so it opens on any device without a claude.ai login. Vercel builds it from the private repository on every push to <code>main</code>: <code>docs/vercel.json</code> copies <code>docs/knee-build-guide.html</code> to <code>index.html</code> and publishes <strong>only</strong> that file. <code>docs/middleware.js</code> runs before every request and asks for a username and password (HTTP Basic authentication); the page is not sent until they match. They live in the Vercel project's Environment Variables, never in git, and if they are missing the site refuses everyone (it <em>fails closed</em>). Every response tells search engines not to index it. <em>Rejected:</em> a public site (the guide is the whole method); Vercel's built-in password protection (a paid add-on); a password box in the page's own JavaScript (the page is already in the browser, readable with View Source). <code>tests/test_guide_site.py</code> checks the build and the gate, and fails when the gate is broken on purpose. Basic authentication is only as strong as the password and HTTPS, which Vercel always uses.</li>
 <li><strong>Publishing changes the terms.</strong> Code posted publicly on Kaggle during the competition is deemed open-source licensed (rule 3.6); after that, others may copy it lawfully with attribution. Publish nothing without deciding to.</li>
 <li><strong>A dated record of authorship.</strong> Every git commit carries a timestamp and Kaggle keeps every saved version. Together they show when each part was written. Keep committing.</li>
 <li><strong>An explicit notice.</strong> <code>COPYRIGHT.md</code> states ownership and what changes it: publishing on Kaggle, and winning (a prize-winning submission must be licensed CC-BY-NC 4.0 under rule 2.5).</li>
@@ -1516,6 +1517,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <div><dt>Baker's cyst</dt><dd>fluid-filled cyst behind the knee</dd></div>
 <div><dt>Basis</dt><dd>our recorded reason for each derived label</dd></div>
 <div><dt>Batch</dt><dd>examples processed together in one step</dd></div>
+<div><dt>Basic authentication</dt><dd>the browser's own username-and-password box; the server sends nothing until the login matches</dd></div>
 <div><dt>BCE</dt><dd>binary cross-entropy, the loss for yes/no probabilities</dd></div>
 <div><dt>Checkpoint</dt><dd>saved weights and settings of a model</dd></div>
 <div><dt>Code competition</dt><dd>submissions are notebooks Kaggle re-runs on hidden data</dd></div>

@@ -28,3 +28,7 @@ __pycache__/
 # Local
 .env
 .DS_Store
+
+# Vercel build output for the guide site (built from docs/knee-build-guide.html)
+docs/public/
+.vercel/
