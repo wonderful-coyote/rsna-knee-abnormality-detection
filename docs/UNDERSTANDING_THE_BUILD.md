@@ -1983,6 +1983,16 @@ the small size of the real yardstick.
   Vercel always uses: choose a long password and share it only with the team.
   **Live at https://rsna-knee-abnormality-detection-gui.vercel.app/** (also the repository's About link). Checked on 2026-09-25: a
   private browser window was asked for the password before anything loaded.
+  **There is no sign-out, by design of Basic authentication.** The browser
+  remembers the login and resends it with every request until the browser is
+  fully quit (a private window: until every private window is closed; a phone:
+  often days; a browser-saved password: indefinitely). To sign **everyone** out,
+  change `GUIDE_PASSWORD` in Vercel and redeploy. On a shared computer, use a
+  private window and do not save the password. *Decision (2026-09-25):* keep
+  this rather than build a sign-in page with a time limit and a Sign out link,
+  because the owner is the only reader and a standard browser feature is less to
+  get wrong than custom login code. Revisit when the guide is shared with anyone
+  else, especially on shared machines.
 - **Publishing changes the terms.** Code posted publicly on Kaggle during the
   competition is deemed open-source licensed (rule 3.6). After that, others may
   copy it lawfully with attribution; your protection becomes credit, not
