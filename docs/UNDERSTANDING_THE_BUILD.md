@@ -1241,6 +1241,13 @@ is gone before the retry; the same test run against v5's structure shows it stil
 alive. And a single report that cannot fit even alone is now recorded as
 unreadable instead of ending a multi-hour run.
 
+**Reproducibility, checked.** v6's trial on the 58, in a fresh session, gave
+**exactly** the same F1 and target AUC as v3's on every finding, to three
+decimals. The model always takes its single most likely answer (greedy decoding,
+no sampling), so the same report gets the same label every time. That was
+expected; now it is measured, which is what a paper needs. It also shows the
+memory fix changed no answers.
+
 
 ---
 

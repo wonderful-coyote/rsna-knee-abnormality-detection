@@ -26,7 +26,8 @@ fooling ourselves: a result that is not in this table did not happen.
 | L9b | 2026-09-25 | Qwen3-8B on GPU T4 x2, placement checked | labels_llm v2 | crashed | crashed | 2 GPUs, 17 + 23 layers, none on CPU: **3.8 s per report** on the first batch (380x faster, confirming L9a's cause). Out of GPU memory on batch 2 (longer reports) |
 | L9 | 2026-09-25 | Qwen3-8B, trial on the 58, memory headroom + split on overflow | labels_llm v3 | **0.751** | **0.837** (rule reader L8: 0.760) | 0 unreadable; 5.5-5.7 s/report; better on 10 of 12 findings; worse on MCL (0.874 vs 0.906) and Lateral Meniscus (0.781 vs 0.825); 25/240 expert positives silent; Effusion AUC 0.674; degeneration as weak positive: Medial 0.902 to 0.911, Lateral 0.781 to 0.817 |
 | L10a | 2026-09-25 | Qwen3-8B, all 4,407 reports | labels_llm v5 | crashed | crashed | 3,008+ read at 2.9-4.9 s each (about 4 h), then out of GPU memory on the longest reports; each split retry had less memory free (797 -> 317 -> 157 -> 77 -> 15 MB): the retry leaked the failed attempt. Fixed in v6 |
-| L10 | pending | Qwen3-8B, all 4,407 reports, resumed | labels_llm v6 | | | |
+| L9c | 2026-09-25 | reproducibility check: v6 trial on the 58, fresh session | labels_llm v6 | **0.751** | **0.837** | identical to L9 on every finding to 3 decimals: greedy decoding gives the same labels run to run; the memory fix changed no answers; 0 unreadable; 5.2 s/report |
+| L10 | pending | Qwen3-8B, all 4,407 reports | labels_llm v6 | | | |
 
 ## Image models
 
