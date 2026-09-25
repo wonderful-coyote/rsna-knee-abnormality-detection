@@ -1981,6 +1981,8 @@ the small size of the real yardstick.
   garbled login and an unconfigured site; breaking the gate on purpose makes it
   fail. Basic authentication is only as strong as the password and HTTPS, which
   Vercel always uses: choose a long password and share it only with the team.
+  **Live at https://rsna-knee-abnormality-detection-gui.vercel.app/** (also the repository's About link). Checked on 2026-09-25: a
+  private browser window was asked for the password before anything loaded.
 - **Publishing changes the terms.** Code posted publicly on Kaggle during the
   competition is deemed open-source licensed (rule 3.6). After that, others may
   copy it lawfully with attribution; your protection becomes credit, not
