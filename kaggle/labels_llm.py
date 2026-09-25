@@ -38,7 +38,7 @@
 # Qwen3-8B is released under Apache 2.0, which satisfies rule 3.6.c.
 # =============================================================================
 
-SCRIPT_VERSION = "labels_llm.py  v2  (2026-09-25)"
+SCRIPT_VERSION = "labels_llm.py  v3  (2026-09-25)"
 
 # =============================================================================
 # SETTINGS - the only lines you should normally change
@@ -47,9 +47,16 @@ GOLD_ONLY = True            # TRIAL: only the 58 expert-labelled reports. False 
 MODEL_ID = "Qwen/Qwen3-8B"  # if it will not load, try "Qwen/Qwen2.5-7B-Instruct"
 BATCH = 16                  # reports per step; more is faster until memory runs out
 MAX_NEW_TOKENS = 320        # the JSON answer needs about 200
+GPU_WEIGHT_GIB = 9          # model weights allowed per T4 (of ~14.5): the rest is working memory
 
 import json
 import os
+
+# Lets PyTorch grow memory blocks instead of leaving unusable gaps between
+# them; the out-of-memory error in v2 suggested it. Must be set before torch
+# touches the GPU, so it sits at the very top. (Two names: old and new torch.)
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
 import re
 import time
 from pathlib import Path
@@ -332,6 +339,25 @@ def label_frame(frame, generate, done, log_path, batch=8, progress=print):
     return done
 
 
+def split_on_oom(run, items, is_oom, on_split=print):
+    """run(items) -> list of results; halve the batch and retry when memory runs out.
+
+    Reports are sorted shortest first, so batches get longer as the run goes
+    on, and memory use grows with batch size x length. v2 crashed on its
+    second batch this way. A fixed batch size cannot suit both ends, so the
+    batch shrinks only for the reports that need it.
+    """
+    try:
+        return run(items)
+    except Exception as error:
+        if not is_oom(error) or len(items) == 1:
+            raise
+        half = len(items) // 2
+        on_split(f"  out of GPU memory on {len(items)} reports; retrying as {half} + {len(items) - half}")
+        return (split_on_oom(run, items[:half], is_oom, on_split)
+                + split_on_oom(run, items[half:], is_oom, on_split))
+
+
 def load_model(model_id):
     """Local copy if one is attached as an input, otherwise download (Internet ON)."""
     import torch
@@ -357,7 +383,10 @@ def load_model(model_id):
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
     model = AutoModelForCausalLM.from_pretrained(
-        source, dtype=torch.float16, device_map="auto")   # T4s: fp16, spread over both GPUs
+        source, dtype=torch.float16, device_map="auto",   # T4s: fp16, spread over both GPUs
+        # Cap the weights on each GPU so every GPU keeps room for working
+        # memory. In v2 the second GPU held 23 of 40 layers and ran out.
+        max_memory={i: f"{GPU_WEIGHT_GIB}GiB" for i in range(len(gpus))})
     model.eval()
     placement = {}
     for device in getattr(model, "hf_device_map", {}).values():
@@ -371,7 +400,7 @@ def load_model(model_id):
             "needs 16.4 GB. Or set MODEL_ID to a smaller model.")
 
     @torch.no_grad()
-    def generate(message_lists):
+    def generate_once(message_lists):
         texts = [tokenizer.apply_chat_template(m, tokenize=False, add_generation_prompt=True,
                                                enable_thinking=False)
                  for m in message_lists]
@@ -381,6 +410,15 @@ def load_model(model_id):
                                 pad_token_id=tokenizer.pad_token_id)
         new = output[:, inputs["input_ids"].shape[1]:]
         return tokenizer.batch_decode(new, skip_special_tokens=True)
+
+    def is_oom(error):
+        if isinstance(error, torch.cuda.OutOfMemoryError):
+            torch.cuda.empty_cache()
+            return True
+        return False
+
+    def generate(message_lists):
+        return split_on_oom(generate_once, list(message_lists), is_oom)
 
     return generate
 

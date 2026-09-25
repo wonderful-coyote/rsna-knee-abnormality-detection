@@ -1164,6 +1164,15 @@ selected); v2 confirms or rules it out by printing the GPUs it sees and where
 each part of the model landed, and **refuses to run** if any part is on the CPU
 or disk. On two T4s, 8 reports should take about 15 seconds (an estimate).
 
+**Second attempt (v2):** both GPUs found, the model split 17 and 23 layers across
+them, none on the CPU, and the first batch ran at **3.8 seconds per report**:
+about 380 times faster, which confirms the diagnosis. It then **ran out of GPU
+memory** on the second batch. Reports are sorted shortest first so each batch
+pads less, which means batches grow longer as the run goes on, and the memory a
+batch needs grows with its size times its length. v3 keeps room free on each
+GPU (the weights may use at most 9 of its ~14.5 GB) and, when a batch still does
+not fit, splits it in half and retries instead of crashing.
+
 ---
 
 ## Chapter 13. Stage 2: preprocessing the images
@@ -1682,6 +1691,7 @@ you will meet again.
 | 24 | Said sending reports to an outside AI service was a rules risk (2.4.b) | the host posted that it is allowed (2.6.b) | Read the host's clarifications in the forum before building on your own reading of a rule |
 | 25 | Said the labels were "the most likely ceiling" | forum results show image models exceeding their labels, and better labels alone not helping | Your own numbers explain your own model; check what others have measured before ranking the work |
 | 26 | Let the language model load wherever it fitted | 1,447.6 s per report, about 20 h for 58, with no warning | A silent fallback is a bug: check the hardware before starting and where things landed after loading, and refuse to continue on the slow path |
+| 27 | One fixed batch size for reports sorted by length | out of GPU memory on the second batch | Memory need grows with batch size times length: leave headroom, and shrink the batch when it overflows instead of crashing |
 
 ---
 

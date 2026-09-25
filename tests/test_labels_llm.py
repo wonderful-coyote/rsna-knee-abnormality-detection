@@ -202,3 +202,39 @@ def test_refuses_to_run_without_a_gpu(llm):
 def test_placement_check_names_cpu_and_disk(llm):
     source = SCRIPT.read_text()
     assert '"cpu" in placement or "disk" in placement' in source
+
+
+class FakeOOM(Exception):
+    pass
+
+
+def test_out_of_memory_halves_the_batch_until_it_fits(llm):
+    # v2 crashed on its second batch: longer reports need more memory.
+    sizes = []
+
+    def run(items):
+        sizes.append(len(items))
+        if len(items) > 4:
+            raise FakeOOM()
+        return [f"ok {i}" for i in items]
+
+    messages = []
+    out = llm.split_on_oom(run, list(range(16)), lambda e: isinstance(e, FakeOOM),
+                           on_split=messages.append)
+    assert out == [f"ok {i}" for i in range(16)]          # every report, in order
+    # each half is tried whole before it is split again
+    assert sizes == [16, 8, 4, 4, 8, 4, 4]
+    assert len(messages) == 3
+
+
+def test_other_errors_and_single_reports_are_not_retried(llm):
+    def fails(items):
+        raise ValueError("not memory")
+    with pytest.raises(ValueError):
+        llm.split_on_oom(fails, [1, 2], lambda e: isinstance(e, FakeOOM))
+
+    def always_oom(items):
+        raise FakeOOM()
+    with pytest.raises(FakeOOM):
+        llm.split_on_oom(always_oom, [1, 2, 3], lambda e: isinstance(e, FakeOOM),
+                         on_split=lambda *_: None)
