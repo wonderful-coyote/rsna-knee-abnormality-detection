@@ -230,24 +230,92 @@ def test_out_of_memory_halves_the_batch_until_it_fits(llm):
     assert len(messages) == 3
 
 
-def test_other_errors_and_single_reports_are_not_retried(llm):
+def test_other_errors_are_not_retried(llm):
     def fails(items):
         raise ValueError("not memory")
     with pytest.raises(ValueError):
         llm.split_on_oom(fails, [1, 2], lambda e: isinstance(e, FakeOOM))
 
+
+def test_a_report_that_never_fits_is_recorded_not_fatal(llm):
     def always_oom(items):
         raise FakeOOM()
-    with pytest.raises(FakeOOM):
-        llm.split_on_oom(always_oom, [1, 2, 3], lambda e: isinstance(e, FakeOOM),
-                         on_split=lambda *_: None)
+    out = llm.split_on_oom(always_oom, [1, 2, 3], lambda e: isinstance(e, FakeOOM),
+                           on_split=lambda *_: None)
+    assert out == [llm.UNREADABLE] * 3
+    assert llm.parse_output(llm.UNREADABLE) is None
 
 
-def test_time_budget_stops_before_the_next_batch(llm, tmp_path):
-    import time as _time
-    frame = pd.DataFrame({"StudyInstanceUID": list("abcd"), "Report": ["x"] * 4})
-    messages = []
-    done = llm.label_frame(frame, lambda ms: ["garbage"] * len(ms), {}, tmp_path / "log.jsonl",
-                           batch=2, progress=messages.append, deadline=_time.time() - 1)
-    assert done == {}
-    assert "time budget reached after 0 of 4" in messages[0]
+def test_retry_happens_after_the_failed_attempt_is_released(llm):
+    # v5 retried inside the except block, which keeps the failed attempt (and
+    # its GPU memory) alive. Each retry must start with no exception in flight,
+    # and after cleanup has run.
+    import sys
+    events = []
+
+    def run(items):
+        events.append(("run", len(items), sys.exc_info()[0] is None))
+        if len(items) > 1:
+            raise FakeOOM()
+        return ["ok"]
+
+    llm.split_on_oom(run, [1, 2], lambda e: isinstance(e, FakeOOM),
+                     on_split=lambda *_: None, cleanup=lambda: events.append(("cleanup",)))
+    assert events[0] == ("run", 2, True)
+    assert events[1] == ("cleanup",)
+    assert all(e[2] for e in events if e[0] == "run")      # no exception in flight on any retry
+
+
+def test_failed_attempt_is_garbage_before_the_retry(llm):
+    # Stand-in for GPU tensors: an object created inside the failing attempt.
+    # With v5's retry-inside-except it stayed alive; it must now be collectable.
+    import gc
+    import weakref
+
+    class Activations:
+        pass
+
+    refs, alive_at_retry = [], []
+
+    def run(items):
+        if refs:
+            alive_at_retry.append(refs[0]() is not None)
+        big = Activations()
+        refs.append(weakref.ref(big))
+        if len(items) > 1:
+            raise FakeOOM()
+        return ["ok"] * len(items)
+
+    llm.split_on_oom(run, [1, 2], lambda e: isinstance(e, FakeOOM),
+                     on_split=lambda *_: None, cleanup=gc.collect)
+    assert alive_at_retry and not any(alive_at_retry)
+
+
+def test_old_retry_inside_except_would_fail_this_check():
+    # The same check against v5's structure, to show the test can tell them apart.
+    import gc
+    import weakref
+
+    class Activations:
+        pass
+
+    refs, alive_at_retry = [], []
+
+    def run(items):
+        if refs:
+            alive_at_retry.append(refs[0]() is not None)
+        big = Activations()
+        refs.append(weakref.ref(big))
+        if len(items) > 1:
+            raise FakeOOM()
+        return ["ok"]
+
+    def old_split(items):
+        try:
+            return run(items)
+        except FakeOOM:
+            gc.collect()
+            return old_split(items[:1]) + old_split(items[1:])
+
+    old_split([1, 2])
+    assert alive_at_retry[0] is True

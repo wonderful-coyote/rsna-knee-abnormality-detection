@@ -38,7 +38,7 @@
 # Qwen3-8B is released under Apache 2.0, which satisfies rule 3.6.c.
 # =============================================================================
 
-SCRIPT_VERSION = "labels_llm.py  v5  (2026-09-25)"
+SCRIPT_VERSION = "labels_llm.py  v6  (2026-09-25)"
 
 # =============================================================================
 # SETTINGS - the only lines you should normally change
@@ -352,23 +352,42 @@ def label_frame(frame, generate, done, log_path, batch=8, progress=print, deadli
     return done
 
 
-def split_on_oom(run, items, is_oom, on_split=print):
+UNREADABLE = ""   # a reply that parse_output rejects: recorded as a failure
+
+
+def split_on_oom(run, items, is_oom, on_split=print, cleanup=lambda: None):
     """run(items) -> list of results; halve the batch and retry when memory runs out.
 
     Reports are sorted shortest first, so batches get longer as the run goes
     on, and memory use grows with batch size x length. v2 crashed on its
     second batch this way. A fixed batch size cannot suit both ends, so the
     batch shrinks only for the reports that need it.
+
+    v5 retried INSIDE the `except` block. While an exception is being
+    handled, Python keeps the failed attempt's whole call stack alive,
+    including its gigabytes of GPU tensors, so every retry started with less
+    memory than the last (797, 317, 157, 77, then 15 MB free) until not even
+    one report fitted. The retry now happens after the handler has exited and
+    `cleanup` has returned the memory.
     """
+    failed = False
     try:
         return run(items)
     except Exception as error:
-        if not is_oom(error) or len(items) == 1:
+        if not is_oom(error):
             raise
-        half = len(items) // 2
-        on_split(f"  out of GPU memory on {len(items)} reports; retrying as {half} + {len(items) - half}")
-        return (split_on_oom(run, items[:half], is_oom, on_split)
-                + split_on_oom(run, items[half:], is_oom, on_split))
+        failed = True
+    # Outside the handler: the failed attempt is unreachable now, so this frees it.
+    cleanup()
+    if len(items) == 1:
+        # One report still too long even with memory freed: record it as
+        # unreadable and keep going, rather than lose a multi-hour run.
+        on_split("  one report does not fit in GPU memory even alone; recorded as unreadable")
+        return [UNREADABLE]
+    half = len(items) // 2
+    on_split(f"  out of GPU memory on {len(items)} reports; retrying as {half} + {len(items) - half}")
+    return (split_on_oom(run, items[:half], is_oom, on_split, cleanup)
+            + split_on_oom(run, items[half:], is_oom, on_split, cleanup))
 
 
 def load_model(model_id):
@@ -425,13 +444,17 @@ def load_model(model_id):
         return tokenizer.batch_decode(new, skip_special_tokens=True)
 
     def is_oom(error):
-        if isinstance(error, torch.cuda.OutOfMemoryError):
-            torch.cuda.empty_cache()
-            return True
-        return False
+        return isinstance(error, torch.cuda.OutOfMemoryError)
+
+    def cleanup():
+        import gc
+        gc.collect()                 # drop the failed attempt's tensors...
+        torch.cuda.empty_cache()     # ...and hand their memory back to the GPU
 
     def generate(message_lists):
-        return split_on_oom(generate_once, list(message_lists), is_oom)
+        replies = split_on_oom(generate_once, list(message_lists), is_oom, cleanup=cleanup)
+        torch.cuda.empty_cache()     # start every batch from a tidy GPU
+        return replies
 
     return generate
 

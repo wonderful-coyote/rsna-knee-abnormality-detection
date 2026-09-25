@@ -1228,6 +1228,19 @@ with instructions; the next version, with this one's output attached, continues.
 Each version's saved answers include the earlier ones, so only the latest ever
 needs attaching.
 
+**The full run (v5) crashed after about 3,000 reports**, on the longest reports
+at the end of the length-sorted queue. The batch splitter did split, but each
+retry had **less** free memory than the one before: 797, 317, 157, 77, then 15 MB,
+until not even one report fitted. Splitting should free memory, so something was
+holding it. It was the retry itself: it ran *inside* Python's error handler, and
+while an error is being handled Python keeps the whole failed attempt alive,
+including its gigabytes of GPU data, so the error can still be inspected. v6
+leaves the handler first, then collects the garbage and frees the GPU cache, and
+only then retries. A test builds an object inside a failing attempt and checks it
+is gone before the retry; the same test run against v5's structure shows it still
+alive. And a single report that cannot fit even alone is now recorded as
+unreadable instead of ending a multi-hour run.
+
 
 ---
 
@@ -1749,6 +1762,7 @@ you will meet again.
 | 26 | Let the language model load wherever it fitted | 1,447.6 s per report, about 20 h for 58, with no warning | A silent fallback is a bug: check the hardware before starting and where things landed after loading, and refuse to continue on the slow path |
 | 27 | One fixed batch size for reports sorted by length | out of GPU memory on the second batch | Memory need grows with batch size times length: leave headroom, and shrink the batch when it overflows instead of crashing |
 | 28 | Any CSV with a study id and label columns counted as a label source | the submission file was listed, scored as all `nan` | Say what a thing is, not what it looks like: exclude files that hold test studies by name |
+| 29 | Retried a failed GPU batch from inside the error handler | each retry had less memory free (797 to 15 MB) until one report could not fit; a 4-hour run crashed | An exception keeps the failed attempt alive while it is handled: leave the handler, free memory, then retry. And never let one item end a long run |
 
 ---
 
