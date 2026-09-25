@@ -945,6 +945,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>The degeneration hypothesis:</strong> the model separately records meniscal degeneration without a tear, so we can test whether the expert labels count it.</li>
 </ul>
 <p><strong>Design for trust:</strong> the trial reads only the 58 first (about 10 minutes) and prints its speed; every answer is saved as it arrives, so a run that hits the 9-hour limit resumes; an unreadable reply is recorded as a failure, never guessed. The output has exactly the rule reader's format, and training v4 has a <code>LABELS_FILE</code> setting to choose between them.</p>
+<div class="caveat"><b>First attempt: 1,447.6 seconds per report</b>After 8 reports the trial projected about 20 hours for the 58, so it was stopped. The model needs 16.4 GB and one T4 holds about 15 GB; when a model does not fit, the loading library quietly puts the rest on the CPU, hundreds of times slower, and prints nothing. That is the suspected cause. Version 2 prints the GPUs it sees and where each part of the model landed, and refuses to run if any part is on the CPU or disk. On two T4s, 8 reports should take about 15 seconds (an estimate).</div>
 </section>
 
 <section class="ch col" id="c13">
@@ -1354,6 +1355,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="r">23</td><td>Submission notebook saved with Internet on</td><td>Kaggle refused to submit it</td><td>The Internet setting belongs to each notebook: on for training (ImageNet weights), off for submission</td></tr>
 <tr><td class="r">24</td><td>Said sending reports to an outside AI service was a rules risk (2.4.b)</td><td>the host posted that it is allowed (2.6.b)</td><td>Read the host's clarifications before building on your own reading of a rule</td></tr>
 <tr><td class="r">25</td><td>Said the labels were "the most likely ceiling"</td><td>forum results show image models exceeding their labels, and better labels alone not helping</td><td>Your own numbers explain your own model; check what others have measured</td></tr>
+<tr><td class="r">26</td><td>Let the language model load wherever it fitted</td><td>1,447.6 s per report, about 20 h for 58, with no warning</td><td>A silent fallback is a bug: check the hardware first, check where things landed, refuse the slow path</td></tr>
 </table></div>
 </section>
 

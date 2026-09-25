@@ -38,14 +38,14 @@
 # Qwen3-8B is released under Apache 2.0, which satisfies rule 3.6.c.
 # =============================================================================
 
-SCRIPT_VERSION = "labels_llm.py  v1  (2026-09-24)"
+SCRIPT_VERSION = "labels_llm.py  v2  (2026-09-25)"
 
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
 GOLD_ONLY = True            # TRIAL: only the 58 expert-labelled reports. False = all 4,407.
 MODEL_ID = "Qwen/Qwen3-8B"  # if it will not load, try "Qwen/Qwen2.5-7B-Instruct"
-BATCH = 8                   # reports per step
+BATCH = 16                  # reports per step; more is faster until memory runs out
 MAX_NEW_TOKENS = 320        # the JSON answer needs about 200
 
 import json
@@ -335,6 +335,17 @@ def label_frame(frame, generate, done, log_path, batch=8, progress=print):
 def load_model(model_id):
     """Local copy if one is attached as an input, otherwise download (Internet ON)."""
     import torch
+
+    # A model that does not fit on the GPUs is quietly split onto the CPU,
+    # where it runs hundreds of times slower and nothing says so. v1 did
+    # exactly that: 1,448 seconds per report, about 20 hours for 58. So the
+    # hardware is checked first and the placement is checked after loading.
+    gpus = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
+    print(f"GPUs: {len(gpus)} {gpus}")
+    if not gpus:
+        raise RuntimeError("No GPU. Settings -> Accelerator -> GPU T4 x2. "
+                           "On the CPU this model needs about 20 hours for 58 reports.")
+
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     local = [p.parent for p in find_files(lambda n: n == "config.json")
@@ -346,8 +357,18 @@ def load_model(model_id):
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
     model = AutoModelForCausalLM.from_pretrained(
-        source, torch_dtype=torch.float16, device_map="auto")   # T4s: fp16, both GPUs
+        source, dtype=torch.float16, device_map="auto")   # T4s: fp16, spread over both GPUs
     model.eval()
+    placement = {}
+    for device in getattr(model, "hf_device_map", {}).values():
+        placement[str(device)] = placement.get(str(device), 0) + 1
+    print(f"model placement (layers per device): {placement}")
+    if "cpu" in placement or "disk" in placement:
+        raise RuntimeError(
+            "Part of the model did not fit on the GPU and was put on the CPU or disk, "
+            "which is hundreds of times slower. Use Accelerator 'GPU T4 x2' (two GPUs, "
+            "about 30 GB together); a single T4 or a P100 has about 15 GB and this model "
+            "needs 16.4 GB. Or set MODEL_ID to a smaller model.")
 
     @torch.no_grad()
     def generate(message_lists):

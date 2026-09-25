@@ -22,7 +22,8 @@ fooling ourselves: a result that is not in this table did not happen.
 | L6 | 2026-09 | rule reader: headings, Turkish/German morphology | round 6 | 0.606 | not measured | |
 | L7 | 2026-09 | rule reader: Greek, context suppression | round 7 | 0.644 | not measured | |
 | L8 | 2026-09-22 | rule reader: direct-term suffixes; 3 hypotheses tested, all contradicted | labels_from_reports v8 | **0.650** | pending (measured by labels_llm v1) | used for T1 |
-| L9 | pending | Qwen3-8B reads the reports (open model, inside Kaggle) | labels_llm v1 | pending | pending | trial on the 58 first |
+| L9a | 2026-09-25 | Qwen3-8B, trial on the 58 | labels_llm v1 | stopped | stopped | **1,447.6 s per report** after 8 (about 20 h for 58). Suspected cause: model partly on the CPU (one GPU or none). v2 checks and refuses |
+| L9 | pending | Qwen3-8B, trial on the 58, placement checked | labels_llm v2 | pending | pending | expect about 2 s per report on GPU T4 x2 (estimate) |
 
 ## Image models
 

@@ -188,3 +188,17 @@ def test_whole_run_on_a_synthetic_mount(tmp_path, capsys):
     assert "source A: labels-from-reports/labels_from_reports.csv  (our rule reader)" in printed
     assert "HYPOTHESIS: meniscal degeneration" in printed
     assert "1.000" in printed                            # the stand-in reads these perfectly
+
+
+def test_refuses_to_run_without_a_gpu(llm):
+    # v1 fell back to the CPU without a word and took 1,448 s per report.
+    torch = pytest.importorskip("torch")
+    if torch.cuda.is_available():
+        pytest.skip("this machine has a GPU")
+    with pytest.raises(RuntimeError, match="No GPU"):
+        llm.load_model("Qwen/Qwen3-8B")
+
+
+def test_placement_check_names_cpu_and_disk(llm):
+    source = SCRIPT.read_text()
+    assert '"cpu" in placement or "disk" in placement' in source

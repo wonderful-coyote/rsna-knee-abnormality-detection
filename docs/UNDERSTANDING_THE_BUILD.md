@@ -1155,6 +1155,15 @@ prints its speed. Every answer is saved as it arrives, so a run that hits the
 as a failure, never guessed at. The output file has exactly the rule reader's
 format, and training v4 has a `LABELS_FILE` setting to choose between them.
 
+**First attempt (v1): 1,447.6 seconds per report.** After 8 reports the trial
+projected about 20 hours for the 58, so it was stopped. The model needs 16.4 GB
+and one T4 holds about 15 GB. When a model does not fit, the loading library
+quietly places the remainder on the CPU, which is hundreds of times slower, and
+prints nothing about it. That is the suspected cause (a single GPU or none
+selected); v2 confirms or rules it out by printing the GPUs it sees and where
+each part of the model landed, and **refuses to run** if any part is on the CPU
+or disk. On two T4s, 8 reports should take about 15 seconds (an estimate).
+
 ---
 
 ## Chapter 13. Stage 2: preprocessing the images
@@ -1672,6 +1681,7 @@ you will meet again.
 | 23 | Submission notebook saved with Internet on | Kaggle refused to submit it | The Internet setting belongs to each notebook: on for training (to fetch ImageNet weights), off for submission |
 | 24 | Said sending reports to an outside AI service was a rules risk (2.4.b) | the host posted that it is allowed (2.6.b) | Read the host's clarifications in the forum before building on your own reading of a rule |
 | 25 | Said the labels were "the most likely ceiling" | forum results show image models exceeding their labels, and better labels alone not helping | Your own numbers explain your own model; check what others have measured before ranking the work |
+| 26 | Let the language model load wherever it fitted | 1,447.6 s per report, about 20 h for 58, with no warning | A silent fallback is a bug: check the hardware before starting and where things landed after loading, and refuse to continue on the slow path |
 
 ---
 
