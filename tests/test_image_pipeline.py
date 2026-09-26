@@ -17,6 +17,7 @@ The DICOMs are synthetic. Rule 2.4.b forbids redistributing competition data.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -95,7 +96,7 @@ def test_every_script_prints_its_version(path):
 
 # --- synthetic DICOM writer -----------------------------------------------------
 def write_dicom(path, pixels, row, col, position, laterality="", description="",
-                instance=1):
+                instance=1, spacing=(0.5, 0.5)):
     from pydicom.dataset import FileDataset, FileMetaDataset
     from pydicom.uid import ExplicitVRLittleEndian, generate_uid
 
@@ -115,7 +116,8 @@ def write_dicom(path, pixels, row, col, position, laterality="", description="",
     ds.ImageOrientationPatient = [*map(float, row), *map(float, col)]
     ds.ImagePositionPatient = [float(v) for v in position]
     ds.InstanceNumber = instance
-    ds.PixelSpacing = [0.5, 0.5]
+    if spacing is not None:
+        ds.PixelSpacing = [float(spacing[0]), float(spacing[1])]
     if laterality:
         ds.Laterality = laterality
     ds.SeriesDescription = description
@@ -289,6 +291,143 @@ def test_missing_plane_pixels_cannot_change_the_output(mdl):
         torch.testing.assert_close(model(x, mask), model(y, mask))
 
 
+# --- 2b. v4: physical grid, crop around the knee, second series ---------------------
+V3_COMMIT = "8f47fd3"      # the last commit whose preprocess_images.py is v3
+
+
+def write_phantom(folder, spacing, fov_mm, disk_mm=30.0, centre_mm=(0.0, 0.0), n=4,
+                  write_spacing=True):
+    """An axial series showing a bright disk on a dark background.
+
+    The disk's size and place are given in MILLIMETRES, so series written at
+    different pixel sizes show the same object, as two scanners would.
+    """
+    pixels_across = int(round(fov_mm / spacing))
+    grid = (np.arange(pixels_across) + 0.5) * spacing - fov_mm / 2
+    yy, xx = np.meshgrid(grid, grid, indexing="ij")
+    disk = ((yy - centre_mm[0]) ** 2 + (xx - centre_mm[1]) ** 2) <= (disk_mm / 2) ** 2
+    image = np.where(disk, 1000, 20).astype(np.int16)
+    for k in range(n):
+        write_dicom(folder / f"1.2.{k}.dcm", image, (1, 0, 0), (0, 1, 0), [0.0, 0.0, 4.0 * k],
+                    instance=k, spacing=(spacing, spacing) if write_spacing else None)
+
+
+def bright_extent(volume):
+    """(height, width, centre row, centre col) of the bright region of the middle slice."""
+    ys, xs = np.nonzero(volume[len(volume) // 2] > 127)
+    return np.ptp(ys) + 1, np.ptp(xs) + 1, ys.mean(), xs.mean()
+
+
+def test_crop_off_is_pixel_identical_to_v3(vol, tmp_path):
+    # Every model up to the 0.886 submission was trained on v3 images, and the
+    # submission script now shares this block. With crop_mm=None the output
+    # must not change by a single pixel, compared against v3's own code.
+    try:
+        v3_source = subprocess.run(["git", "show", f"{V3_COMMIT}:kaggle/preprocess_images.py"],
+                                   cwd=KAGGLE.parent, capture_output=True, text=True, check=True).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        pytest.skip("git history with the v3 script is not available")
+    namespace: dict = {}
+    exec(re.search(r"# ==== SHARED BLOCK: volume =+\n.*?# ==== END SHARED BLOCK: volume =+\n",
+                   v3_source, re.S).group(0), namespace)
+    write_series(tmp_path / "s", "Coronal", n=9, size=30, flip_row=True, bright=True)
+    old, *_ = namespace["load_series"](tmp_path / "s", 5, 16)
+    new, *_ = vol.load_series(tmp_path / "s", 5, 16)
+    np.testing.assert_array_equal(old, new)
+
+
+def test_same_knee_same_size_whatever_the_scanner(vol, tmp_path):
+    # One disk, 30 mm across, scanned at 0.5 mm and at 0.25 mm per pixel, with
+    # different fields of view. On the fixed grid (100 mm in 64 px) it must be
+    # the same size: 30 / (100 / 64) = 19.2 pixels.
+    write_phantom(tmp_path / "coarse", spacing=0.5, fov_mm=120)
+    write_phantom(tmp_path / "fine", spacing=0.25, fov_mm=180)
+    coarse, *_ = vol.load_series(tmp_path / "coarse", 4, 64, crop_mm=100)
+    fine, *_ = vol.load_series(tmp_path / "fine", 4, 64, crop_mm=100)
+    for volume in (coarse, fine):
+        height, width, *_ = bright_extent(volume)
+        assert abs(height - 19.2) <= 1.5 and abs(width - 19.2) <= 1.5
+    assert np.abs(coarse.astype(int) - fine.astype(int)).mean() < 8
+
+
+def test_whole_image_mode_does_not_keep_the_scale(vol, tmp_path):
+    # The reason for v4, measured: shrinking whole images makes the same disk
+    # a different size on each scanner.
+    write_phantom(tmp_path / "small", spacing=0.5, fov_mm=100)
+    write_phantom(tmp_path / "large", spacing=0.5, fov_mm=200)
+    small, *_ = vol.load_series(tmp_path / "small", 4, 64)
+    large, *_ = vol.load_series(tmp_path / "large", 4, 64)
+    assert bright_extent(small)[0] > 1.7 * bright_extent(large)[0]
+
+
+def test_crop_is_centred_on_the_knee(vol, tmp_path):
+    # The disk sits 40 mm off-centre in a 200 mm view; the 100 mm window must
+    # follow it rather than cut it off.
+    write_phantom(tmp_path / "s", spacing=0.5, fov_mm=200, disk_mm=40, centre_mm=(40.0, -40.0))
+    volume, *_ = vol.load_series(tmp_path / "s", 4, 64, crop_mm=100)
+    height, width, cy, cx = bright_extent(volume)
+    assert abs(cy - 31.5) <= 2 and abs(cx - 31.5) <= 2
+    assert abs(height - 40 * 64 / 100) <= 2
+
+
+def test_small_field_of_view_is_padded_not_stretched(vol, tmp_path):
+    # A 50 mm view inside a 100 mm window fills the middle half; the rest is zero.
+    write_phantom(tmp_path / "s", spacing=0.5, fov_mm=50, disk_mm=20)
+    volume, *_ = vol.load_series(tmp_path / "s", 4, 64, crop_mm=100)
+    assert volume.shape == (4, 64, 64)
+    assert (volume[:, :, :15] == 0).all() and (volume[:, :, -15:] == 0).all()
+    assert abs(bright_extent(volume)[0] - 20 * 64 / 100) <= 1.5
+
+
+def test_missing_pixel_spacing_falls_back_to_the_whole_image(vol, tmp_path):
+    write_phantom(tmp_path / "s", spacing=0.5, fov_mm=100, write_spacing=False)
+    cropped, *_ = vol.load_series(tmp_path / "s", 4, 64, crop_mm=100)
+    whole, *_ = vol.load_series(tmp_path / "s", 4, 64)
+    np.testing.assert_array_equal(cropped, whole)
+
+
+def _series_table(kinds):
+    """One plane's series: kinds like "FN" = one fluid-sensitive, one not."""
+    return pd.DataFrame([{ID: "1", "SeriesInstanceUID": f"s{i}{k}", "Anatomical_Plane": "Sagittal",
+                          "Fluid_Sensitive": int(k == "F")} for i, k in enumerate(kinds)],
+                        columns=[ID, "SeriesInstanceUID", "Anatomical_Plane", "Fluid_Sensitive"])
+
+
+@pytest.mark.parametrize("kinds,primary,secondary", [
+    ("FN", ["s0F", "s1N"], ["s1N"]),                  # the usual case: one of each
+    ("NF", ["s1F", "s0N"], ["s0N"]),                  # order in the table does not matter
+    ("FF", ["s0F", "s1F"], []),                       # no second kind: secondary stays empty
+    ("N", ["s0N"], []),                               # primary took the only series
+    ("NN", ["s0N", "s1N"], ["s1N"]),                  # never the series primary took
+    ("", [], []),
+])
+def test_series_groups_never_repeat_primarys_choice(vol, kinds, primary, secondary):
+    table = _series_table(kinds)
+    assert vol.candidate_series(table, "Sagittal", "primary") == primary
+    assert vol.candidate_series(table, "Sagittal", "secondary") == secondary
+    assert vol.candidate_series(table, "Sagittal") == primary       # default is primary
+
+
+def test_prepare_study_records_the_scanners_field_of_view(vol, tmp_path):
+    comp, table = _study(tmp_path, "9.4", "R", 0.0)
+    _, meta = vol.prepare_study(comp, "train", "9.4", table, 3, 24, crop_mm=12)
+    assert meta["Sagittal_fov_mm"] == 12.0 and meta["Sagittal_pixel_mm"] == 0.5
+
+
+def test_preprocess_refuses_a_cache_over_the_output_limit(tmp_path):
+    # Found out before 40 minutes of work, not after.
+    inputs = tmp_path / "input"
+    make_competition(inputs, n_train=2, n_test=1)
+    source = configure(PREPROCESS.read_text(), {"SIZE = 224 ": "SIZE = 400 "})
+    path = tmp_path / "pre.py"
+    path.write_text(source)
+    result = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, timeout=300,
+                            env={**os.environ, "KNEE_INPUT_ROOT": str(inputs),
+                                 "KNEE_WORKING": str(tmp_path)})
+    assert result.returncode != 0 and "over the 19.0 GB limit" in result.stderr
+    assert not (tmp_path / "cache_images.npy").exists()
+
+
 # --- 3. end to end ---------------------------------------------------------------------
 def configure(source, replacements):
     # Anchored to the start of a line, so a comment that quotes a setting
@@ -313,7 +452,7 @@ def make_competition(root, n_train=12, n_test=3):
                 for fluid in (0, 1):
                     series = f"{study}.{p}.{fluid}"
                     write_series(comp / f"{split}_series" / study / series, plane, n=5,
-                                 seed=s * 10 + p,
+                                 seed=s * 10 + p + 1000 * fluid,   # the two series differ
                                  # study 3 has no side tag: its side must come from position
                                  laterality="" if s == 3 else ("L" if s % 2 else "R"),
                                  offset_x=-80.0 if s == 3 else 0.0)
@@ -367,14 +506,28 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     # step 2 - its output lands inside the input root, as "+ Add Input" would place it
     pre_out = inputs / "preprocess_images"
     pre_out.mkdir()
-    out = run(PREPROCESS, configure(PREPROCESS.read_text(), {
-        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 24 ": "N_SLICES = 4 ",
-        "SIZE = 160 ": "SIZE = 32 ", "WORKERS = 4 ": "WORKERS = 2 "}),
-        {**env, "KNEE_WORKING": str(pre_out)}, tmp_path)
+    settings = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 24 ": "N_SLICES = 4 ",
+                "SIZE = 224 ": "SIZE = 32 ", "CROP_MM = 160 ": "CROP_MM = 12 ",
+                "WORKERS = 4 ": "WORKERS = 2 "}
+    out = run(PREPROCESS, configure(PREPROCESS.read_text(), settings),
+              {**env, "KNEE_WORKING": str(pre_out)}, tmp_path)
     assert out.splitlines()[0].startswith("preprocess_images.py  v")
+    assert "SCANNER FIELD OF VIEW" in out and (pre_out / "cache_preview.png").exists()
     index = pd.read_csv(pre_out / "cache_index.csv")
     cache = np.load(pre_out / "cache_images.npy", mmap_mode="r")
     assert cache.shape == (12, 3, 4, 32, 32)
+    assert json.loads((pre_out / "cache_config.json").read_text())["crop_mm"] == 12
+
+    # the second series per plane, in its own output folder, as a second notebook
+    pre2_out = inputs / "preprocess_images_2"
+    pre2_out.mkdir()
+    run(PREPROCESS, configure(PREPROCESS.read_text(), {
+        **settings, 'SLOT_GROUP = "primary"': 'SLOT_GROUP = "secondary"'}),
+        {**env, "KNEE_WORKING": str(pre2_out)}, tmp_path)
+    assert not (pre2_out / "cache_images.npy").exists()
+    second = np.load(pre2_out / "cache2_images.npy", mmap_mode="r")
+    assert second.shape == cache.shape and not np.array_equal(second, cache)
+    assert pd.read_csv(pre2_out / "cache2_index.csv")["planes"].tolist() == index["planes"].tolist()
     assert index.loc[1, "planes"] == 1                         # sagittal only
     assert set(index["planes"]) == {1, 7}
     assert set(index["laterality"]) == {"L", "R"}
@@ -385,6 +538,7 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     train_out = inputs / "train_image_model"
     train_out.mkdir()
     out = run(TRAIN, configure(TRAIN.read_text(), {
+        'LABELS_FILE = "labels_llm.csv"': 'LABELS_FILE = "labels_from_reports.csv"',
         "EPOCHS = 12": "EPOCHS = 1", "BATCH = 4 ": "BATCH = 2 ",
         "PRETRAINED = True ": "PRETRAINED = False ", "VALID_FRACTION = 0.1 ": "VALID_FRACTION = 0.34 ",
         "WORKERS = 2": "WORKERS = 0"}),
@@ -392,12 +546,14 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     assert "6 studies with real labels held out" in out
     saved = torch.load(train_out / "knee_model_best.pt", map_location="cpu", weights_only=False)
     assert saved["labels"] == LABELS and saved["n_slices"] == 4 and saved["size"] == 32
+    assert saved["crop_mm"] == 12              # so the submission crops test images the same way
 
     # step 4
     sub_out = tmp_path / "submission"
     sub_out.mkdir()
-    run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
-        {**env, "KNEE_WORKING": str(sub_out)}, tmp_path)
+    out = run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
+              {**env, "KNEE_WORKING": str(sub_out)}, tmp_path)
+    assert "12 mm around the knee" in out
     sample = pd.read_csv(inputs / "competitions" / "rsna-knee-abnormality-detection"
                          / "sample_submission.csv")
     submission = pd.read_csv(sub_out / "submission.csv")
@@ -417,10 +573,11 @@ def test_submission_matches_training_preprocessing(tmp_path, vol):
     series = pd.read_csv(comp / "train_series.csv", dtype=str)
     series["Fluid_Sensitive"] = series["Fluid_Sensitive"].astype(int)
     sub = load_block(SUBMIT, "volume")
-    a, meta_a = vol.prepare_study(comp, "train", "1.9.False.0", series, 4, 32)
-    b, meta_b = sub.prepare_study(comp, "train", "1.9.False.0", series, 4, 32)
-    np.testing.assert_array_equal(a, b)
-    assert meta_a == meta_b and meta_a["planes"] == 7
+    for crop in (None, 12):
+        a, meta_a = vol.prepare_study(comp, "train", "1.9.False.0", series, 4, 32, crop)
+        b, meta_b = sub.prepare_study(comp, "train", "1.9.False.0", series, 4, 32, crop)
+        np.testing.assert_array_equal(a, b)
+        assert meta_a == meta_b and meta_a["planes"] == 7
 
 
 # --- 03_which_knee.py diagnostic ------------------------------------------------------

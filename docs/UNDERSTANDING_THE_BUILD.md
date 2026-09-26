@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (language-model labels: REAL AUC 0.874, public leaderboard 0.886). Every number
+**Last updated: 2026-09-26** (preprocessing v4 built: 224 px on a fixed physical grid around the knee). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -871,7 +871,7 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 205 automated tests, run locally on synthetic data
+tests/                          <- 230 automated tests, run locally on synthetic data
 docs/                           <- competition facts, data facts, this guide + its web version,
                                    EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                       <- standing instructions every Claude session reads first
@@ -1409,6 +1409,108 @@ where the side came from, the x position, and any errors.
 **Parallelism:** 4 worker processes read studies at once, one per CPU core. One
 bad study is caught and recorded, and never stops the other 4,406.
 
+### 13.9 Version 4: more pixels on the knee (built; trial next)
+
+**The problem.** v3 shrinks each *whole* image to 160 x 160. A 640-pixel slice
+covering 179 mm becomes about 1.1 mm per pixel, and because scanners use
+different fields of view and matrix sizes, the scale differs from scanner to
+scanner: the same meniscus can be 40 pixels wide on one and 90 on another. The
+leading teams feed crops of 336 pixels. Medial Meniscus (0.844) and Lateral
+Meniscus (0.775) are still among our weaker findings, and thin tears are exactly
+what coarse pixels lose.
+
+**What v4 does**, for each series:
+
+1. Put every slice on a **fixed physical grid**: `CROP_MM / SIZE` = 160 / 224 =
+   **0.71 mm per pixel**, whatever the scanner. The `PixelSpacing` tag says how
+   many millimetres each original pixel covers, so the resampling factor is
+   known exactly. Area averaging when shrinking, linear interpolation when
+   enlarging.
+2. **Find the knee**: average all kept slices into one image, and take the
+   centre of its bright part (anything above 20% of the way from dark to
+   bright). MRI background is dark and tissue is not. If that finds almost
+   nothing, use the image centre.
+3. **Cut a 224 x 224 window** (160 x 160 mm) around that centre, the same
+   window on every slice. If the window would run past the image edge it slides
+   back inside; a field of view smaller than 160 mm is padded with zeros, never
+   stretched.
+
+Everything else is unchanged: series choice, slice order, 24 evenly spaced
+slices, orientation flips, laterality, brightness normalisation.
+
+**Sizes, chosen by the 20 GB output limit:**
+
+| Option | Size of the cache | Verdict |
+|---|---|---|
+| v3: whole image, 160 px | 8.1 GB | scale varies by scanner |
+| whole image, 224 px | 15.9 GB | more pixels, but still a different scale per scanner |
+| **fixed grid, 224 px over 160 mm (chosen)** | **15.9 GB** | same scale everywhere, 0.71 mm per pixel |
+| fixed grid, 336 px | 35.8 GB | does not fit with 3 planes x 24 slices |
+| two series per plane in one cache, 224 px | 31.9 GB | does not fit: second series goes in a second notebook |
+
+**A second series per plane, as a second notebook.** The same script with
+`SLOT_GROUP = "secondary"` takes, for each plane, the series that is **not**
+fat-suppressed (T1, plain PD, T2), which shows anatomy and fracture lines
+differently. It writes `cache2_*` files, so both outputs can be attached to one
+training notebook without clashing. If a plane has no fat-suppressed series,
+the primary cache already used the first plain one, so the secondary starts
+from the next and never repeats it.
+
+**Why 160 mm**, a judgement call to be checked: knee fields of view are
+typically 140 to 180 mm; the sample slice measured in Chapter 2 covered 179 mm.
+160 mm keeps the joint, the patella in front and the popliteal fossa behind
+(Baker's cysts), and drops mostly thigh, calf and air. The trial prints every
+plane's field-of-view distribution and the share of series that had to be
+padded, so the choice is checked on the data, not assumed.
+
+**Checks built in:**
+- **Refuses to start** if a full run would exceed 19 GB, instead of failing
+  after 40 minutes.
+- **Prints the scanners' field of view and pixel size** per plane.
+- **Saves and shows a preview image** (middle slice of each plane for four
+  studies), because no number can tell you a crop cut the knee in half and one
+  glance can.
+- **`CROP_MM = None` reproduces v3 pixel for pixel.** The submission script
+  shares this code, and the 0.886 model was trained on v3 images; a test
+  compares the new code with v3's own code, taken from the git history.
+
+**What had to change elsewhere, and only that:** training v5 copies `crop_mm`
+from the cache into the checkpoint, and the submission (v4) reads it back, so
+test images are cropped exactly as training images were; checkpoints without it
+(the 0.886 model) still get whole images. Training v5 also makes
+`labels_llm.csv` the default label file.
+
+**Tests** (synthetic, 230 in total now): the same 30 mm disk scanned at 0.5 and
+at 0.25 mm per pixel comes out the same size (19.2 pixels); whole-image mode
+does not; an off-centre disk ends up centred; a 50 mm view is padded, not
+stretched; a missing `PixelSpacing` falls back to the whole image; the
+secondary group never repeats the primary's series (six cases); an oversized
+setting is refused before anything is written; and the three scripts run end to
+end with cropping on, including the secondary notebook. Each new test was
+checked by breaking the feature on purpose: centring on the image instead of the
+knee, dropping the physical grid, letting secondary repeat primary, and
+stretching a small view each made its test fail.
+
+**Speed:** 0.064 s per series for v3 against 0.099 s for v4 on a local 640 x 640,
+30-slice synthetic series. On Kaggle, reading files from network storage
+dominates (about 0.6 s per series in v2), so the full run should stay near
+35 to 40 minutes; an estimate, which the trial measures.
+
+**Plan:** T3 trains on the primary v4 cache alone, so it measures more pixels on
+the knee and nothing else against T2's 0.874. The crop and the higher
+resolution change together, deliberately: they are one idea (more pixels on
+the knee), and the crop is what makes 224 fit in 20 GB. T4 then adds the
+secondary series. On a 224-pixel cache an epoch should take roughly twice as
+long as at 160 (an estimate: twice the pixels per image).
+
+**A suggestion I withdrew before building it.** I had proposed keeping
+consecutive slices around the centre of the stack instead of 24 spread evenly.
+On a sagittal stack that is wrong: sagittal slices step from one side of the
+knee to the other, and the medial and lateral menisci and compartments sit
+towards the two ends, so a central block would drop the structures four
+findings are about. Most series have 24 to 31 slices, so 24 evenly spaced
+already keeps about four in five. Mistake 32.
+
 ---
 
 ## Chapter 14. Stage 3: training the model
@@ -1819,7 +1921,7 @@ track, which rewards runtime.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (205, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (230, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
 | **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
@@ -1902,6 +2004,7 @@ you will meet again.
 | 29 | Retried a failed GPU batch from inside the error handler | each retry had less memory free (797 to 15 MB) until one report could not fit; a 4-hour run crashed | An exception keeps the failed attempt alive while it is handled: leave the handler, free memory, then retry. And never let one item end a long run |
 | 30 | Attached the notebook's latest version (the trial) instead of the crashed full run to resume from | the first log line said `58 already read`, not about 3,000; the run re-read 4,349 reports, about 4 hours more than needed | Kaggle attaches the latest version unless you pick one; read the resume count on the first line before walking away, and make the script say which file it resumed from |
 | 31 | Predicted little or no gain from better labels | T2 gained +0.125 REAL AUC from the labels alone | A forum team's null result came from a model already at 0.903; results transfer between regimes badly. Predict, then measure, and record when the prediction was wrong |
+| 32 | Proposed keeping consecutive slices around the centre of the stack | caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments | Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane |
 
 ---
 
@@ -1917,6 +2020,7 @@ you will meet again.
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
+| Preprocessing v4 (224 px, fixed grid, crop) | built and tested; trial on Kaggle next | full cache 15.9 GB; `CROP_MM = None` identical to v3 |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 
@@ -1937,14 +2041,15 @@ by a submission. One change at a time, and every result goes into
 1. **Done: language-model labels.** REAL AUC 0.749 to 0.874, public leaderboard
    0.754 to 0.886 (Sections 14.10 and 15.4). From here on, `labels_llm.csv` is
    the default label file, and 0.874 / 0.886 is the baseline to beat.
-2. **Rebuild the image input,** the larger part of the gap:
-   - **crop to the knee** at higher resolution (224, then 336 pixels) instead of
-     shrinking the whole image to 160;
-   - **more than one series per plane**: fat-suppressed *and* non-fat-suppressed,
-     with a mask for the ones a study lacks;
-   - **consecutive slices** around the centre of the stack, not 24 spread evenly.
-   This means a new cache, so it is planned before it is run: the 20 GB output cap
-   decides how many slices and pixels fit.
+2. **Rebuild the image input** (preprocessing v4 built, Section 13.9):
+   - **T3: more pixels on the knee.** 224 pixels on a fixed 0.71 mm grid, cropped
+     around the knee, instead of the whole image shrunk to 160. Trial, full run,
+     then train v5 on it with nothing else changed.
+   - **T4: a second series per plane** (the non-fat-suppressed one), from a
+     second notebook running the same script with `SLOT_GROUP = "secondary"`.
+     Training has to be taught to use both caches first.
+   - Slices stay 24 evenly spaced (the "consecutive slices" idea was withdrawn:
+     mistake 32).
 3. **A stronger pretrained backbone:** DINOv2-small, which the leading teams use,
    is publicly available and Apache-2.0 licensed. Compare with ResNet18 on the same
    cache, nothing else changed.
@@ -2233,6 +2338,8 @@ Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
 | **F1** | harmonic mean of precision and recall |
 | **Fat suppression / fluid-sensitive** | sequences where fat is dark and fluid bright |
 | **Feature vector** | a list of numbers summarising an input (512 per slice here) |
+| **Field of view (FOV)** | how many millimetres of patient an image covers; knees are usually 140 to 180 mm |
+| **Pixel spacing** | millimetres per pixel, from the DICOM `PixelSpacing` tag; v4 resamples every image to 0.71 mm |
 | **Hedge** | wording that expresses uncertainty ("possible", "likely") |
 | **ImageNet** | 1.2 million labelled photos used to pretrain image networks |
 | **Leakage** | evaluation information entering training |
@@ -2269,7 +2376,8 @@ Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
 | Notebook | Accelerator | Internet | Inputs | Runtime |
 |---|---|---|---|---|
 | labels_from_reports | None (CPU) | Off | competition | ~3 min |
-| preprocess_images | None (CPU) | Off | competition | ~34 min full (set `LIMIT = None`) |
+| preprocess_images | None (CPU) | Off | competition | v2: ~34 min full; v4 (224 px): trial first, estimate 35-40 min (set `LIMIT = None`) |
+| preprocess_images_2 (same script, `SLOT_GROUP = "secondary"`) | None (CPU) | Off | competition | as above; writes `cache2_*` |
 | labels_llm | GPU T4 x2 | **On** (model download) | competition (+ labels notebook, public label sets to compare; + an earlier labels_llm version to resume) | trial ~10 min; full run about 6.5 h |
 | train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch; `LABELS_FILE` picks the labels |
 | make_submission | GPU | **Off** | competition + training notebook | v3: 0.1 min on the public 3 studies (v2 took 14.1) |

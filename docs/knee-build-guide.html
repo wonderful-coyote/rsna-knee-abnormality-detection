@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-26 · language-model labels: REAL AUC 0.874, public leaderboard 0.886 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-26 · preprocessing v4 built: 224 px on a fixed physical grid around the knee · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -742,7 +742,7 @@ Impression:         1. Tear of the posterior horn ...  &lt;- the summary</pre>
   preprocess_images.py          STEP 2: DICOMs -&gt; image cache
   train_image_model.py          STEP 3: labels + cache -&gt; model
   make_submission.py            STEP 4: model + test -&gt; submission.csv
-tests/                        205 automated tests on synthetic data
+tests/                        230 automated tests on synthetic data
 docs/                         competition facts, data facts, this guide,
                               EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                     standing instructions every Claude session reads first
@@ -1087,6 +1087,29 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p>MRI has no absolute brightness scale, and the data spans 16 sites. Each series is rescaled: values below the 0.5th percentile become 0, above the 99.5th become 255, linear in between. Percentiles rather than minimum and maximum ignore a few extreme pixels.</p>
 <h3>The cache</h3>
 <p>All studies go into one NumPy array of shape (4,407, 3, 24, 160, 160) in bytes: 1.8 MB per study, <strong>8.1 GB</strong> total. It is <strong>memory-mapped</strong>, read piece by piece, so it never has to fit in memory. A small index CSV records planes found, side, where the side came from, x position and any errors. Four worker processes read studies at once; one bad study is recorded and never stops the other 4,406.</p>
+<h3>Version 4: more pixels on the knee (built; trial next)</h3>
+<p><strong>The problem.</strong> v3 shrinks each <em>whole</em> image to 160 x 160: about 1.1 mm per pixel, at a different scale on every scanner, so the same meniscus can be 40 pixels wide on one and 90 on another. Leading teams feed 336-pixel crops, and both meniscus findings are still among our weaker ones.</p>
+<ol class="steps">
+<li>Put every slice on a <strong>fixed physical grid</strong>: 160 mm / 224 px = <strong>0.71 mm per pixel</strong> on every scanner, using the <code>PixelSpacing</code> tag.</li>
+<li><strong>Find the knee</strong>: average the kept slices and take the centre of the bright part (MRI background is dark). Nothing found: the image centre.</li>
+<li><strong>Cut a 224 x 224 window</strong> (160 x 160 mm) there, the same on every slice; it slides back inside at the edges, and a smaller field of view is padded with zeros, never stretched.</li>
+</ol>
+<div class="tbl"><table>
+<tr><th>Option</th><th class="r">Cache size</th><th>Verdict</th></tr>
+<tr><td>v3: whole image, 160 px</td><td class="r">8.1 GB</td><td>scale varies by scanner</td></tr>
+<tr><td>whole image, 224 px</td><td class="r">15.9 GB</td><td>more pixels, still a different scale per scanner</td></tr>
+<tr><td class="hl">fixed grid, 224 px over 160 mm (chosen)</td><td class="r hl">15.9 GB</td><td>same scale everywhere, 0.71 mm per pixel</td></tr>
+<tr><td>fixed grid, 336 px</td><td class="r">35.8 GB</td><td>does not fit with 3 planes x 24 slices</td></tr>
+<tr><td>two series per plane in one cache</td><td class="r">31.9 GB</td><td>does not fit: a second notebook instead</td></tr>
+</table></div>
+<p><strong>A second series per plane, as a second notebook:</strong> the same script with <code>SLOT_GROUP = "secondary"</code> takes the series that is <em>not</em> fat-suppressed (T1, plain PD, T2) and writes <code>cache2_*</code> files, so both can be attached to one training notebook. It never repeats the primary's series.</p>
+<p><strong>Why 160 mm</strong> (a judgement call to be checked): knee fields of view are typically 140 to 180 mm; 160 keeps the joint, the patella and the popliteal fossa, and drops mostly thigh, calf and air. The trial prints each plane's field-of-view distribution and the share of series padded.</p>
+<div class="why"><b>Checks built in</b>It refuses to start if a full run would exceed 19 GB; prints the scanners' field of view and pixel size; saves and shows a preview (middle slice of each plane, four studies), because no number can tell you a crop cut the knee in half; and <code>CROP_MM = None</code> reproduces v3 pixel for pixel, tested against v3's own code from the git history, since the submission shares this code and the 0.886 model was trained on v3 images.</div>
+<p><strong>Elsewhere, only this:</strong> training v5 copies <code>crop_mm</code> into the checkpoint and the submission (v4) reads it back, so test images are cropped exactly like training images; checkpoints without it still get whole images. Training v5 also makes <code>labels_llm.csv</code> the default.</p>
+<p><strong>Tests</strong> (230 in total): the same 30 mm disk scanned at 0.5 and 0.25 mm per pixel comes out the same size, and in whole-image mode it does not; an off-centre disk ends up centred; a small view is padded; a missing <code>PixelSpacing</code> falls back to the whole image; the secondary never repeats the primary (six cases); an oversized setting is refused; the scripts run end to end with cropping on. Breaking each feature on purpose made its test fail.</p>
+<p><strong>Speed:</strong> 0.064 s per series (v3) against 0.099 s (v4) locally; on Kaggle file reading dominates (about 0.6 s per series), so the full run should stay near 35 to 40 minutes, an estimate the trial measures.</p>
+<p><strong>Plan:</strong> T3 trains on the primary v4 cache alone, measuring more pixels on the knee against T2's 0.874; crop and resolution change together because they are one idea and the crop is what makes 224 fit. T4 adds the secondary series.</p>
+<div class="caveat"><b>A suggestion withdrawn before building</b>I had proposed keeping consecutive slices around the centre of the stack. On a sagittal stack that is wrong: its slices step from one side of the knee to the other, and the menisci and compartments sit towards the two ends, so a central block would drop the structures four findings are about. Most series have 24 to 31 slices, so 24 evenly spaced already keeps about four in five (mistake 32).</div>
 </section>
 
 <section class="ch col" id="c14">
@@ -1396,7 +1419,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">16</span>How we test and validate</h2>
 <div class="tbl"><table>
 <tr><th>Layer</th><th>Catches</th><th>Example</th></tr>
-<tr><td><strong>Automated tests</strong> (205)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
+<tr><td><strong>Automated tests</strong> (230)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
 <tr><td><strong>Synthetic end-to-end run</strong></td><td>pieces that do not fit together</td><td>all three image scripts on fake DICOMs laid out like the competition</td></tr>
 <tr><td><strong>Drift tests</strong></td><td>copies of shared code, or of this guide, diverging</td><td>the volume block identical in preprocess and submission; this page and the Markdown share chapters and date</td></tr>
 <tr><td><strong>Trial runs on real data</strong></td><td>environment and data surprises</td><td><code>LIMIT = 50</code>; stopping after epoch 0</td></tr>
@@ -1457,6 +1480,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="r">29</td><td>Retried a failed GPU batch from inside the error handler</td><td>each retry had less memory free (797 to 15 MB); a 4-hour run crashed</td><td>An exception keeps the failed attempt alive: leave the handler, free memory, then retry; never let one item end a long run</td></tr>
 <tr><td class="r">30</td><td>Attached the notebook's latest version (the trial) instead of the crashed full run to resume from</td><td>first log line said <code>58 already read</code>, not about 3,000; 4,349 reports re-read, about 4 hours more than needed</td><td>Kaggle attaches the latest version unless you pick one; read the resume count on the first line before walking away, and make the script name the file it resumed from</td></tr>
 <tr><td class="r">31</td><td>Predicted little or no gain from better labels</td><td>T2 gained +0.125 REAL AUC from the labels alone</td><td>A forum team's null result came from a model already at 0.903; results transfer between regimes badly. Predict, then measure, and record when the prediction was wrong</td></tr>
+<tr><td class="r">32</td><td>Proposed keeping consecutive slices around the centre of the stack</td><td>caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments</td><td>Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane</td></tr>
 </table></div>
 </section>
 
@@ -1473,6 +1497,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training (v2)</td><td>done</td><td>best epoch 4: derived AUC 0.800, <strong>REAL AUC 0.749</strong></td></tr>
 <tr><td>Training on language-model labels (v4)</td><td>done</td><td>best epoch 5: <strong>REAL AUC 0.874</strong> (+0.125, labels alone)</td></tr>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
+<tr><td>Preprocessing v4 (224 px, fixed grid, crop)</td><td>built and tested; Kaggle trial next</td><td>full cache 15.9 GB; <code>CROP_MM = None</code> identical to v3</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 <tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760)</td></tr>
 </table></div>
@@ -1484,7 +1509,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p><strong>Re-ranked after the forum reading.</strong> Each change is judged by the REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed by a submission. One change at a time; every result goes into <code>docs/EXPERIMENTS.md</code>.</p>
 <ol class="steps">
 <li><strong>Done: language-model labels.</strong> REAL AUC 0.749 to 0.874, public leaderboard 0.754 to 0.886. From here on, <code>labels_llm.csv</code> is the default label file, and 0.874 / 0.886 is the baseline to beat.</li>
-<li><strong>Rebuild the image input,</strong> the larger part of the gap: crop to the knee at 224, then 336 pixels; more than one series per plane (fat-suppressed and not), with a mask for missing ones; consecutive slices around the centre of the stack. A new cache, planned against the 20 GB output cap before it is run.</li>
+<li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; training must learn to use both caches first. Slices stay 24 evenly spaced (mistake 32).</li>
 <li><strong>A stronger pretrained backbone:</strong> DINOv2-small (public, Apache-2.0), compared with ResNet18 on the same cache and nothing else changed.</li>
 <li><strong>Train properly:</strong> five-fold cross-validation, early stopping (the two runs peaked at epochs 4 and 5 of 12), and explicit handling of report silence.</li>
 <li><strong>Ensembles:</strong> the five fold models, then different recipes.</li>
@@ -1613,6 +1638,8 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <div><dt>F1</dt><dd>harmonic mean of precision and recall</dd></div>
 <div><dt>Fat suppression</dt><dd>sequences where fat is dark and fluid bright ("fluid-sensitive")</dd></div>
 <div><dt>Feature vector</dt><dd>numbers summarising an input; 512 per slice here</dd></div>
+<div><dt>Field of view (FOV)</dt><dd>millimetres of patient an image covers; knees usually 140 to 180 mm</dd></div>
+<div><dt>Pixel spacing</dt><dd>millimetres per pixel, from the DICOM <code>PixelSpacing</code> tag; v4 resamples every image to 0.71 mm</dd></div>
 <div><dt>Hedge</dt><dd>wording expressing uncertainty ("possible", "likely")</dd></div>
 <div><dt>ImageNet</dt><dd>1.2 million labelled photos used to pretrain image networks</dd></div>
 <div><dt>Leakage</dt><dd>evaluation information entering training</dd></div>
@@ -1645,7 +1672,8 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <div class="tbl"><table>
 <tr><th>Notebook</th><th>Accelerator</th><th>Internet</th><th>Inputs</th><th>Runtime</th></tr>
 <tr><td>labels_from_reports</td><td>CPU</td><td>Off</td><td>competition</td><td>~3 min</td></tr>
-<tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>~34 min full</td></tr>
+<tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>v2 ~34 min; v4 trial first, estimate 35-40 min</td></tr>
+<tr><td>preprocess_images_2 (<code>SLOT_GROUP = "secondary"</code>)</td><td>CPU</td><td>Off</td><td>competition</td><td>as above; writes <code>cache2_*</code></td></tr>
 <tr><td>labels_llm</td><td>GPU T4 x2</td><td><strong>On</strong></td><td>competition (+ label files to compare; + an earlier version to resume)</td><td>trial ~10 min; full run about 6.5 h</td></tr>
 <tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks</td><td>~3.6 min / epoch; <code>LABELS_FILE</code> picks the labels</td></tr>
 <tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook</td><td>v3: 0.1 min on 3 public studies (v2 took 14.1)</td></tr>

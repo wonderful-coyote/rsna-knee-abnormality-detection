@@ -39,7 +39,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v3  (2026-09-24)"
+SCRIPT_VERSION = "make_submission.py  v4  (2026-09-26)"
 
 BATCH = 8
 WORKERS = 4
@@ -194,20 +194,96 @@ def detect_laterality(ds):
     return "U", ("conflict" if found else "unknown")
 
 
-def candidate_series(series_rows, plane):
-    """Series ids for one plane, fluid-sensitive first.
+def candidate_series(series_rows, plane, group="primary"):
+    """Series ids for one plane, in the order to try them.
+
+    primary:   fluid-sensitive first, then anything else in the plane. This is
+               the one series per plane every model so far has used.
+    secondary: the series that are NOT fluid-sensitive (T1, plain PD, T2), for
+               a second slot per plane. If the plane has no fluid-sensitive
+               series, primary already took the first of these, so secondary
+               starts from the next one and never repeats primary's choice.
 
     Fluid-sensitive and fat-suppressed are the same column in this dataset -
     they agree on all 24,371 series - so one preference covers both.
     """
     rows = series_rows[series_rows["Anatomical_Plane"] == plane]
-    preferred = rows[rows["Fluid_Sensitive"] == 1]
-    rest = rows[rows["Fluid_Sensitive"] != 1]
-    return [str(s) for s in pd.concat([preferred, rest])["SeriesInstanceUID"]]
+    preferred = [str(s) for s in rows[rows["Fluid_Sensitive"] == 1]["SeriesInstanceUID"]]
+    rest = [str(s) for s in rows[rows["Fluid_Sensitive"] != 1]["SeriesInstanceUID"]]
+    if group == "primary":
+        return preferred + rest
+    if group == "secondary":
+        return rest if preferred else rest[1:]
+    raise ValueError(f"unknown series group {group!r}")
 
 
-def load_series(series_dir, n_slices, size):
-    """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm)."""
+def _pixel_spacing(ds):
+    """(mm between rows, mm between columns), or None if the header lacks it."""
+    try:
+        row_mm, col_mm = (float(v) for v in ds.PixelSpacing)
+        return (row_mm, col_mm) if row_mm > 0 and col_mm > 0 else None
+    except Exception:
+        return None
+
+
+def _to_physical_grid(frame, spacing, pixel_mm):
+    """Resample one slice so every pixel covers pixel_mm x pixel_mm of the patient.
+
+    Scanners use different fields of view and matrix sizes, so the same
+    meniscus can be 40 pixels wide on one and 90 on another. On a fixed
+    physical grid it is the same size everywhere. Area averaging when
+    shrinking (no jagged artefacts), linear interpolation when enlarging.
+    """
+    height = max(1, int(round(frame.shape[0] * spacing[0] / pixel_mm)))
+    width = max(1, int(round(frame.shape[1] * spacing[1] / pixel_mm)))
+    shrinking = height * width < frame.shape[0] * frame.shape[1]
+    return cv2.resize(frame, (width, height),
+                      interpolation=cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR)
+
+
+def _window(length, centre, size):
+    """(source start, source end, destination start) for one axis of a crop.
+
+    Longer than the window: take `size` pixels centred on `centre`, slid back
+    inside the image rather than padding past its edge. Shorter: keep it all
+    and centre it in the window; the rest stays zero.
+    """
+    if length <= size:
+        return 0, length, (size - length) // 2
+    start = int(np.clip(round(centre - size / 2), 0, length - size))
+    return start, start + size, 0
+
+
+def _crop_on_knee(volume, size):
+    """Cut the same size x size window from every slice, centred on the knee.
+
+    The knee is found as the bright part of the average of all slices: MRI
+    background is dark, tissue is not. If that finds almost nothing (a blank
+    or odd series), the window falls back to the image centre.
+    """
+    projection = volume.mean(axis=0)
+    low, high = np.percentile(projection, [1, 99])
+    ys, xs = np.nonzero(projection > low + 0.2 * (high - low))
+    if high > low and len(ys) >= 0.01 * projection.size:
+        centre = (ys.mean(), xs.mean())
+    else:
+        centre = ((projection.shape[0] - 1) / 2, (projection.shape[1] - 1) / 2)
+    y0, y1, dy = _window(volume.shape[1], centre[0], size)
+    x0, x1, dx = _window(volume.shape[2], centre[1], size)
+    out = np.zeros((volume.shape[0], size, size), volume.dtype)
+    out[:, dy:dy + y1 - y0, dx:dx + x1 - x0] = volume[:, y0:y1, x0:x1]
+    return out
+
+
+def load_series(series_dir, n_slices, size, crop_mm=None):
+    """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm).
+
+    crop_mm=None: each whole slice is shrunk to size x size (every model up to
+    and including the 0.886 submission was trained this way).
+    crop_mm=160:  each slice is put on a fixed grid of crop_mm / size mm per
+    pixel, and a size x size window (crop_mm x crop_mm of patient) is cut
+    around the knee. Smaller fields of view are padded with zeros.
+    """
     paths = _dicom_files(series_dir)
     if not paths:
         raise FileNotFoundError(f"no .dcm files in {series_dir}")
@@ -223,6 +299,8 @@ def load_series(series_dir, n_slices, size):
     centre_x = float(np.median(centres)) if centres else None
 
     keep = np.linspace(0, len(headers) - 1, n_slices).round().astype(int)
+    # One spacing for the whole series, so every slice lands on the same grid.
+    spacing = _pixel_spacing(headers[keep[0]][0]) if crop_mm else None
     frames, first = [], None
     for index in keep:
         ds = pydicom.dcmread(str(headers[index][1]))
@@ -233,7 +311,11 @@ def load_series(series_dir, n_slices, size):
         slope = float(getattr(ds, "RescaleSlope", 1) or 1)
         intercept = float(getattr(ds, "RescaleIntercept", 0) or 0)
         frame = pixels.astype(np.float32) * slope + intercept
-        frames.append(cv2.resize(frame, (size, size), interpolation=cv2.INTER_AREA))
+        if spacing:
+            frames.append(_to_physical_grid(frame, spacing, crop_mm / size))
+        else:
+            # Whole image (v3), or no pixel spacing in the header to crop by.
+            frames.append(cv2.resize(frame, (size, size), interpolation=cv2.INTER_AREA))
     volume = np.stack(frames)
 
     # Put every image the same way round. Scanners disagree about which way an
@@ -247,6 +329,10 @@ def load_series(series_dir, n_slices, size):
         if col[np.argmax(np.abs(col))] < 0:
             volume = volume[:, ::-1, :]
 
+    # Crop after flipping, so the window is found on the image as the model sees it.
+    if spacing:
+        volume = _crop_on_knee(volume, size)
+
     # MRI has no absolute intensity scale, and this data spans 16 sites.
     low, high = np.percentile(volume, [0.5, 99.5])
     if high <= low:
@@ -255,11 +341,14 @@ def load_series(series_dir, n_slices, size):
     return np.ascontiguousarray((volume * 255).astype(np.uint8)), first, centre_x
 
 
-def prepare_study(comp_dir, split, study_id, series_table, n_slices, size):
+def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
+                  crop_mm=None, group="primary"):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
     and its bit is left unset in meta['planes'], so the model can ignore it.
+    crop_mm and group: see load_series and candidate_series. The defaults
+    reproduce v3 exactly.
     """
     volume = np.zeros((3, n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
@@ -268,16 +357,23 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size):
     votes, centres = [], []
 
     for k, plane in enumerate(PLANES):
-        for series_id in candidate_series(rows, plane):
+        for series_id in candidate_series(rows, plane, group):
             folder = comp_dir / f"{split}_series" / str(study_id) / series_id
             if not folder.exists():
                 continue
             try:
-                volume[k], ds, centre_x = load_series(folder, n_slices, size)
+                volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm)
             except Exception as exc:
                 meta["error"] += f"{plane}:{type(exc).__name__};"
                 continue
             meta["planes"] |= 1 << k
+            # The scanner's own field of view and pixel size, for the report:
+            # they decide how much a fixed crop pads or throws away.
+            spacing = _pixel_spacing(ds)
+            if spacing:
+                meta[f"{plane}_fov_mm"] = round(min(int(ds.Rows) * spacing[0],
+                                                    int(ds.Columns) * spacing[1]), 1)
+                meta[f"{plane}_pixel_mm"] = round(min(spacing), 3)
             if centre_x is not None:
                 centres.append(centre_x)
             side, source = detect_laterality(ds)
@@ -407,8 +503,12 @@ if CHECKPOINT is None:
 
 saved = torch.load(CHECKPOINT, map_location="cpu", weights_only=False)
 N, S = saved["n_slices"], saved["size"]
+# Checkpoints before train v5 have no crop_mm: they were trained on whole
+# images, and None reproduces exactly that.
+CROP_MM = saved.get("crop_mm")
 print(f"model: {saved['arch']}  epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
       f"  REAL AUC {saved['real_auc']:.3f}  ({saved['script_version']})")
+print(f"images: {N} slices x {S} px, " + (f"{CROP_MM} mm around the knee" if CROP_MM else "whole image"))
 if saved["labels"] != LABELS:
     raise ValueError("The checkpoint was trained with a different label order than this "
                      "script. Use the same version of both files.")
@@ -452,7 +552,8 @@ EMPTY = SERIES.iloc[0:0]
 def work(study_id):
     """Same preparation as training, via the shared block above."""
     try:
-        volume, meta = prepare_study(COMP, "test", study_id, GROUPS.get(study_id, EMPTY), N, S)
+        volume, meta = prepare_study(COMP, "test", study_id, GROUPS.get(study_id, EMPTY), N, S,
+                                     CROP_MM)
     except Exception as exc:
         volume = np.zeros((3, N, S, S), np.uint8)
         meta = {"planes": 0, "laterality": "U", "error": f"study:{type(exc).__name__}"}

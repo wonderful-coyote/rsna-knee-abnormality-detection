@@ -42,9 +42,9 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_image_model.py  v4  (2026-09-24)"
+SCRIPT_VERSION = "train_image_model.py  v5  (2026-09-26)"
 
-LABELS_FILE = "labels_from_reports.csv"   # rule reader. "labels_llm.csv" = language-model reader
+LABELS_FILE = "labels_llm.csv"   # language-model reader (T2: +0.125). "labels_from_reports.csv" = rule reader
 
 EPOCHS = 12
 BATCH = 4                 # studies per step; each is 72 images, so 288 per step
@@ -199,7 +199,8 @@ REPORT_LABELS = pd.read_csv(find_file(LABELS_FILE,
                             dtype={ID: str})
 print(f"training labels: {LABELS_FILE}")
 print(f"inputs found in {time.time() - SCRIPT_START:.1f} s")
-print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px")
+print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px, "
+      + (f"{CONFIG['crop_mm']} mm around the knee" if CONFIG.get("crop_mm") else "whole image"))
 print(f"  made by: {CONFIG.get('script_version', 'unknown version')}")
 if " v1 " in CONFIG.get("script_version", ""):
     print("  WARNING: this cache was made by preprocess v1, which found the knee's side for")
@@ -399,6 +400,7 @@ for epoch in range(EPOCHS):
         best, marker = current, "  <- best so far, saved"
         torch.save({"model": model.state_dict(), "labels": LABELS,
                     "n_slices": CONFIG["n_slices"], "size": CONFIG["size"],
+                    "crop_mm": CONFIG.get("crop_mm"),
                     "canonicalise_laterality": CANONICALISE_LATERALITY,
                     "arch": "resnet18-attention-v1", "epoch": epoch,
                     "derived_auc": derived_auc, "real_auc": real_auc,

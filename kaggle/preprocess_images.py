@@ -16,28 +16,36 @@
 # saves a small, fixed-size version of every study:
 #
 #     for each study, for each of the 3 planes (sagittal, coronal, axial):
-#         pick one series (fat-suppressed if there is one - fluid shows bright,
-#             which is where tears, effusion and bruising show up)
+#         pick one series (which one: SLOT_GROUP below)
 #         put the slices in anatomical order
 #         keep 24 evenly spaced slices
-#         shrink each to 160 x 160 pixels
+#         put each slice on a fixed physical grid (CROP_MM / SIZE mm per pixel)
+#         cut a SIZE x SIZE window around the knee
 #         turn every image the same way round (scanners disagree)
 #         rescale brightness to 0-255 (MRI has no absolute brightness scale)
 #
-# Result: one array of 4,407 x 3 x 24 x 160 x 160 bytes, about 8 GB (1.8 MB
-# per study). Kaggle keeps up to 20 GB of notebook output, which is the ceiling
-# on how far slices and pixels can be raised later.
+# -----------------------------------------------------------------------------
+# WHAT CHANGED IN v4, AND WHY
 #
-# Why these sizes: 24 slices and 160 px are a deliberate first choice, small
-# enough to train quickly. A tear can be thin, so a later version may need
-# more slices or pixels. Change it by measuring, not by guessing: re-run with
-# bigger numbers and see whether the REAL score in step 3 goes up.
+# v3 shrank each WHOLE image to 160 x 160: about 1.1 mm per pixel, and a
+# different scale on every scanner. The leading teams feed about three times
+# as many pixels per knee. v4 puts every slice on the same physical grid and
+# keeps 224 x 224 pixels covering 160 x 160 mm around the knee: 0.71 mm per
+# pixel, the same on every scanner. A meniscus is then the same size in pixels
+# whichever hospital scanned it, and thin tears get more pixels.
+#
+# The 20 GB output limit decides the sizes: 4,407 x 3 x 24 x 224 x 224 bytes
+# is 15.9 GB. A second series per plane would not fit in the same notebook,
+# so it is a second notebook running this same script with
+# SLOT_GROUP = "secondary", writing cache2_* files instead of cache_*.
+#
+# CROP_MM = None reproduces v3 exactly (whole image, shrunk).
 # =============================================================================
 #
 # PIPELINE - four notebooks, run in this order:
 #
-#   1  labels_from_reports.py   CPU  Internet OFF   reports        -> labels CSV
-#   2  preprocess_images.py     CPU  Internet OFF   569 GB DICOMs  -> ~8 GB image cache 
+#   1  labels_llm.py            GPU  Internet ON    reports        -> labels CSV
+#   2  preprocess_images.py     CPU  Internet OFF   569 GB DICOMs  -> image cache (16 GB)
 #   3  train_image_model.py     GPU  Internet ON    labels + cache -> model checkpoint
 #   4  make_submission.py       GPU  Internet OFF   model + test   -> submission.csv
 #
@@ -52,12 +60,16 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "preprocess_images.py  v3  (2026-09-24)"
+SCRIPT_VERSION = "preprocess_images.py  v4  (2026-09-26)"
 
 LIMIT = 50        # TRIAL: first 50 studies only. Set to None for the real run.
 N_SLICES = 24     # slices kept per plane
-SIZE = 160        # pixels per side
+SIZE = 224        # pixels per side (v3: 160)
+CROP_MM = 160     # millimetres of patient kept around the knee; None = whole image (v3)
+SLOT_GROUP = "primary"   # "primary": fat-suppressed series first (the usual one)
+                         # "secondary": the other series per plane, in its own notebook
 WORKERS = 4       # Kaggle CPU notebooks have 4 cores
+MAX_OUTPUT_GB = 19.0   # Kaggle keeps at most 20 GB of output: refuse to start above this
 
 # ==== SHARED BLOCK: volume ===================================================
 # This block is IDENTICAL in preprocess_images.py and make_submission.py, and a
@@ -209,20 +221,96 @@ def detect_laterality(ds):
     return "U", ("conflict" if found else "unknown")
 
 
-def candidate_series(series_rows, plane):
-    """Series ids for one plane, fluid-sensitive first.
+def candidate_series(series_rows, plane, group="primary"):
+    """Series ids for one plane, in the order to try them.
+
+    primary:   fluid-sensitive first, then anything else in the plane. This is
+               the one series per plane every model so far has used.
+    secondary: the series that are NOT fluid-sensitive (T1, plain PD, T2), for
+               a second slot per plane. If the plane has no fluid-sensitive
+               series, primary already took the first of these, so secondary
+               starts from the next one and never repeats primary's choice.
 
     Fluid-sensitive and fat-suppressed are the same column in this dataset -
     they agree on all 24,371 series - so one preference covers both.
     """
     rows = series_rows[series_rows["Anatomical_Plane"] == plane]
-    preferred = rows[rows["Fluid_Sensitive"] == 1]
-    rest = rows[rows["Fluid_Sensitive"] != 1]
-    return [str(s) for s in pd.concat([preferred, rest])["SeriesInstanceUID"]]
+    preferred = [str(s) for s in rows[rows["Fluid_Sensitive"] == 1]["SeriesInstanceUID"]]
+    rest = [str(s) for s in rows[rows["Fluid_Sensitive"] != 1]["SeriesInstanceUID"]]
+    if group == "primary":
+        return preferred + rest
+    if group == "secondary":
+        return rest if preferred else rest[1:]
+    raise ValueError(f"unknown series group {group!r}")
 
 
-def load_series(series_dir, n_slices, size):
-    """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm)."""
+def _pixel_spacing(ds):
+    """(mm between rows, mm between columns), or None if the header lacks it."""
+    try:
+        row_mm, col_mm = (float(v) for v in ds.PixelSpacing)
+        return (row_mm, col_mm) if row_mm > 0 and col_mm > 0 else None
+    except Exception:
+        return None
+
+
+def _to_physical_grid(frame, spacing, pixel_mm):
+    """Resample one slice so every pixel covers pixel_mm x pixel_mm of the patient.
+
+    Scanners use different fields of view and matrix sizes, so the same
+    meniscus can be 40 pixels wide on one and 90 on another. On a fixed
+    physical grid it is the same size everywhere. Area averaging when
+    shrinking (no jagged artefacts), linear interpolation when enlarging.
+    """
+    height = max(1, int(round(frame.shape[0] * spacing[0] / pixel_mm)))
+    width = max(1, int(round(frame.shape[1] * spacing[1] / pixel_mm)))
+    shrinking = height * width < frame.shape[0] * frame.shape[1]
+    return cv2.resize(frame, (width, height),
+                      interpolation=cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR)
+
+
+def _window(length, centre, size):
+    """(source start, source end, destination start) for one axis of a crop.
+
+    Longer than the window: take `size` pixels centred on `centre`, slid back
+    inside the image rather than padding past its edge. Shorter: keep it all
+    and centre it in the window; the rest stays zero.
+    """
+    if length <= size:
+        return 0, length, (size - length) // 2
+    start = int(np.clip(round(centre - size / 2), 0, length - size))
+    return start, start + size, 0
+
+
+def _crop_on_knee(volume, size):
+    """Cut the same size x size window from every slice, centred on the knee.
+
+    The knee is found as the bright part of the average of all slices: MRI
+    background is dark, tissue is not. If that finds almost nothing (a blank
+    or odd series), the window falls back to the image centre.
+    """
+    projection = volume.mean(axis=0)
+    low, high = np.percentile(projection, [1, 99])
+    ys, xs = np.nonzero(projection > low + 0.2 * (high - low))
+    if high > low and len(ys) >= 0.01 * projection.size:
+        centre = (ys.mean(), xs.mean())
+    else:
+        centre = ((projection.shape[0] - 1) / 2, (projection.shape[1] - 1) / 2)
+    y0, y1, dy = _window(volume.shape[1], centre[0], size)
+    x0, x1, dx = _window(volume.shape[2], centre[1], size)
+    out = np.zeros((volume.shape[0], size, size), volume.dtype)
+    out[:, dy:dy + y1 - y0, dx:dx + x1 - x0] = volume[:, y0:y1, x0:x1]
+    return out
+
+
+def load_series(series_dir, n_slices, size, crop_mm=None):
+    """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm).
+
+    crop_mm=None: each whole slice is shrunk to size x size (every model up to
+    and including the 0.886 submission was trained this way).
+    crop_mm=160:  each slice is put on a fixed grid of crop_mm / size mm per
+    pixel, and a size x size window (crop_mm x crop_mm of patient) is cut
+    around the knee. Smaller fields of view are padded with zeros.
+    """
     paths = _dicom_files(series_dir)
     if not paths:
         raise FileNotFoundError(f"no .dcm files in {series_dir}")
@@ -238,6 +326,8 @@ def load_series(series_dir, n_slices, size):
     centre_x = float(np.median(centres)) if centres else None
 
     keep = np.linspace(0, len(headers) - 1, n_slices).round().astype(int)
+    # One spacing for the whole series, so every slice lands on the same grid.
+    spacing = _pixel_spacing(headers[keep[0]][0]) if crop_mm else None
     frames, first = [], None
     for index in keep:
         ds = pydicom.dcmread(str(headers[index][1]))
@@ -248,7 +338,11 @@ def load_series(series_dir, n_slices, size):
         slope = float(getattr(ds, "RescaleSlope", 1) or 1)
         intercept = float(getattr(ds, "RescaleIntercept", 0) or 0)
         frame = pixels.astype(np.float32) * slope + intercept
-        frames.append(cv2.resize(frame, (size, size), interpolation=cv2.INTER_AREA))
+        if spacing:
+            frames.append(_to_physical_grid(frame, spacing, crop_mm / size))
+        else:
+            # Whole image (v3), or no pixel spacing in the header to crop by.
+            frames.append(cv2.resize(frame, (size, size), interpolation=cv2.INTER_AREA))
     volume = np.stack(frames)
 
     # Put every image the same way round. Scanners disagree about which way an
@@ -262,6 +356,10 @@ def load_series(series_dir, n_slices, size):
         if col[np.argmax(np.abs(col))] < 0:
             volume = volume[:, ::-1, :]
 
+    # Crop after flipping, so the window is found on the image as the model sees it.
+    if spacing:
+        volume = _crop_on_knee(volume, size)
+
     # MRI has no absolute intensity scale, and this data spans 16 sites.
     low, high = np.percentile(volume, [0.5, 99.5])
     if high <= low:
@@ -270,11 +368,14 @@ def load_series(series_dir, n_slices, size):
     return np.ascontiguousarray((volume * 255).astype(np.uint8)), first, centre_x
 
 
-def prepare_study(comp_dir, split, study_id, series_table, n_slices, size):
+def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
+                  crop_mm=None, group="primary"):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
     and its bit is left unset in meta['planes'], so the model can ignore it.
+    crop_mm and group: see load_series and candidate_series. The defaults
+    reproduce v3 exactly.
     """
     volume = np.zeros((3, n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
@@ -283,16 +384,23 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size):
     votes, centres = [], []
 
     for k, plane in enumerate(PLANES):
-        for series_id in candidate_series(rows, plane):
+        for series_id in candidate_series(rows, plane, group):
             folder = comp_dir / f"{split}_series" / str(study_id) / series_id
             if not folder.exists():
                 continue
             try:
-                volume[k], ds, centre_x = load_series(folder, n_slices, size)
+                volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm)
             except Exception as exc:
                 meta["error"] += f"{plane}:{type(exc).__name__};"
                 continue
             meta["planes"] |= 1 << k
+            # The scanner's own field of view and pixel size, for the report:
+            # they decide how much a fixed crop pads or throws away.
+            spacing = _pixel_spacing(ds)
+            if spacing:
+                meta[f"{plane}_fov_mm"] = round(min(int(ds.Rows) * spacing[0],
+                                                    int(ds.Columns) * spacing[1]), 1)
+                meta[f"{plane}_pixel_mm"] = round(min(spacing), 3)
             if centre_x is not None:
                 centres.append(centre_x)
             side, source = detect_laterality(ds)
@@ -328,6 +436,7 @@ import multiprocessing as mp
 import time
 
 print(SCRIPT_VERSION)
+PREFIX = {"primary": "cache", "secondary": "cache2"}[SLOT_GROUP]
 search_started = time.time()
 COMP = find_competition_dir()
 print(f"inputs found in {time.time() - search_started:.1f} s")
@@ -336,6 +445,17 @@ STUDIES = pd.read_csv(COMP / "train.csv", dtype={ID: str})[ID].tolist()
 if LIMIT:
     STUDIES = STUDIES[:LIMIT]
     print(f"TRIAL RUN: first {LIMIT} studies only. Set LIMIT = None for the real run.")
+print(f"series group: {SLOT_GROUP}  ->  {PREFIX}_* files")
+print(f"{N_SLICES} slices x {SIZE} px" + (f", {CROP_MM} mm around the knee = {CROP_MM / SIZE:.2f} mm"
+                                          f" per pixel" if CROP_MM else ", whole image"))
+
+# Check the output fits BEFORE spending 40 minutes making it. The full run's
+# size is what matters, even during the trial.
+full_gb = 4407 * 3 * N_SLICES * SIZE * SIZE / 1e9
+print(f"full-run cache size: {full_gb:.1f} GB  (Kaggle keeps at most 20 GB)")
+if full_gb > MAX_OUTPUT_GB:
+    raise ValueError(f"A full run would write {full_gb:.1f} GB, over the {MAX_OUTPUT_GB} GB limit."
+                     " Lower SIZE or N_SLICES.")
 
 # Grouping once up front avoids filtering 24,371 rows for every single study.
 GROUPS = {study: rows for study, rows in SERIES.groupby(ID)}
@@ -346,7 +466,7 @@ def work(study_id):
     started = time.time()
     try:
         volume, meta = prepare_study(COMP, "train", study_id, GROUPS.get(study_id, EMPTY),
-                                     N_SLICES, SIZE)
+                                     N_SLICES, SIZE, CROP_MM, SLOT_GROUP)
     except Exception as exc:    # one bad study must never stop the other 4,406
         volume = np.zeros((3, N_SLICES, SIZE, SIZE), np.uint8)
         meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown",
@@ -357,7 +477,7 @@ def work(study_id):
 
 # One big file rather than 4,407 small ones: a single memory-mapped array is
 # faster to read during training and simpler to attach as an input.
-images = np.lib.format.open_memmap(WORKING / "cache_images.npy", mode="w+", dtype=np.uint8,
+images = np.lib.format.open_memmap(WORKING / f"{PREFIX}_images.npy", mode="w+", dtype=np.uint8,
                                    shape=(len(STUDIES), 3, N_SLICES, SIZE, SIZE))
 rows = []
 started = time.time()
@@ -374,25 +494,45 @@ with mp.get_context("fork").Pool(WORKERS) as pool:
 images.flush()
 
 index = pd.DataFrame(rows)
-index.to_csv(WORKING / "cache_index.csv", index=False)
-with open(WORKING / "cache_config.json", "w") as handle:
-    json.dump({"n_slices": N_SLICES, "size": SIZE, "n_studies": len(STUDIES),
-               "planes": list(PLANES), "script_version": SCRIPT_VERSION}, handle, indent=2)
+index.to_csv(WORKING / f"{PREFIX}_index.csv", index=False)
+with open(WORKING / f"{PREFIX}_config.json", "w") as handle:
+    json.dump({"n_slices": N_SLICES, "size": SIZE, "crop_mm": CROP_MM, "group": SLOT_GROUP,
+               "n_studies": len(STUDIES), "planes": list(PLANES),
+               "script_version": SCRIPT_VERSION}, handle, indent=2)
 
 # =============================================================================
 # REPORT - check these before training on the cache
 # =============================================================================
 n = len(index)
 print("\n" + "=" * 78)
-print(f"  CACHE: {n} studies,  {(WORKING / 'cache_images.npy').stat().st_size / 1e9:.1f} GB,"
+print(f"  CACHE ({SLOT_GROUP}): {n} studies,"
+      f"  {(WORKING / f'{PREFIX}_images.npy').stat().st_size / 1e9:.1f} GB,"
       f"  {(time.time() - started) / 60:.0f} min")
 print("=" * 78)
 for k, plane in enumerate(PLANES):
     have = int(((index["planes"].to_numpy() >> k) & 1).sum())
     print(f"  {plane:9} found in {have:>5} studies ({have / n:.1%})")
 none = int((index["planes"] == 0).sum())
-print(f"  NO usable plane at all: {none} studies"
-      + ("  <- these will be skipped in training" if none else ""))
+if SLOT_GROUP == "primary":
+    note = "  <- these will be skipped in training" if none else ""
+else:
+    note = "  (expected here: not every study has a second series)"
+print(f"  NO usable plane at all: {none} studies{note}")
+
+# What the scanners actually captured, so the crop can be judged on evidence:
+# a field of view smaller than CROP_MM is padded; a pixel far smaller than
+# CROP_MM / SIZE means detail is being averaged away.
+if CROP_MM:
+    print(f"\n  SCANNER FIELD OF VIEW (mm) and PIXEL SIZE (mm); crop keeps {CROP_MM} mm"
+          f" at {CROP_MM / SIZE:.2f} mm per pixel")
+    for plane in PLANES:
+        fov = index.get(f"{plane}_fov_mm", pd.Series(dtype=float)).dropna()
+        px = index.get(f"{plane}_pixel_mm", pd.Series(dtype=float)).dropna()
+        if len(fov):
+            q = fov.quantile([0.1, 0.5, 0.9])
+            print(f"    {plane:9} field of view {q[0.1]:5.0f} / {q[0.5]:5.0f} / {q[0.9]:5.0f}"
+                  f"  (10th / median / 90th)   pixel median {px.median():.2f}"
+                  f"   padded (view < {CROP_MM} mm): {(fov < CROP_MM).mean():.0%}")
 
 print("\n  LATERALITY (which knee) - used to mirror left knees onto right ones:")
 for side, count in index["laterality"].value_counts().items():
@@ -419,7 +559,23 @@ if len(errors):
     for kind, count in kinds.items():
         print(f"    {kind:30} {count}")
 print(f"\n  median {index['seconds'].median():.2f} s per study")
-print("""
+
+# LOOK AT THE PICTURES. Numbers cannot tell you the crop cut the knee in half;
+# one glance can. Middle slice of each plane for the first 4 usable studies.
+picks = index.index[index["planes"] > 0][:4]
+if len(picks):
+    tiles = [np.concatenate([images[i, k, N_SLICES // 2] for k in range(3)], axis=1) for i in picks]
+    preview = np.concatenate(tiles, axis=0)
+    cv2.imwrite(str(WORKING / f"{PREFIX}_preview.png"), preview)
+    print(f"\n  preview: {PREFIX}_preview.png  (rows = studies; sagittal, coronal, axial)")
+    try:
+        from IPython.display import Image, display
+        display(Image(filename=str(WORKING / f"{PREFIX}_preview.png")))
+    except Exception:
+        pass
+print(f"""
+Check: every plane found in ~100% of studies (primary), no crop cutting the
+knee off in the preview, fields of view near or above {CROP_MM} mm.
 Next: Save Version -> Save & Run All, so this output is kept. The training
 notebook attaches it with + Add Input -> Your Work.
 """)
