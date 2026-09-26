@@ -2137,8 +2137,7 @@ and each model's recomputed REAL AUC equals the one in its checkpoint to three
 decimals (250 tests in total).
 
 **The result: REAL AUC 0.885, public leaderboard 0.904**, both +0.011 over the
-better single model (T3: 0.868 and 0.893 would be the comparison on the board,
-T2: 0.874 on the 58). Unlike T3 against T2, the two yardsticks agree in sign and
+better single model (T2's 0.874 on the 58; T3's 0.893 on the board). Unlike T3 against T2, the two yardsticks agree in sign and
 in size, and per finding the ensemble is above both members on five (Lateral
 Meniscus, Lateral OA, Effusion, Baker's, Contusion) and below both on none, the
 signature of averaging two models whose mistakes partly differ. The submission
