@@ -2053,6 +2053,10 @@ time.
   little data; or ResNet18 with this recipe is the limit. T4 is still worth
   checking as a third ensemble member: it saw images the others did not, and a
   slightly weaker model with different mistakes can still help an average.
+- **As an ensemble member it helps**: T2 + T4 scored REAL AUC **0.888** (T2 +
+  T3: 0.885), above both members on 8 of 12 findings. The submission reproduced
+  T4's REAL AUC exactly (0.863), so the 6-slot path from both caches through to
+  the submission is verified. The three-model check comes next.
 
 ---
 

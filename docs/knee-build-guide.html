@@ -1396,6 +1396,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="hl">Macro</td><td class="r hl">0.868</td><td class="r hl">0.863</td><td class="r hl">-0.005</td></tr>
 </table></div>
 <div class="caveat"><b>A second null result</b>REAL AUC 0.868 to 0.863 is noise, but the derived AUC fell 0.843 to 0.828 on 434 studies with the same labels: if anything T4 is a little worse alone. Per finding it goes both ways (ACL, MCL, Contusion up; Medial Meniscus down 0.13, the largest move so far). Epoch 7 had the highest REAL AUC but the derived AUC chose epoch 5, as the rule requires. Two image-side changes have now not helped a single model while the ensemble did; T4 is still worth checking as a third ensemble member, since it saw images the others did not.</div>
+<p><strong>As an ensemble member it helps:</strong> T2 + T4 scored REAL AUC <strong>0.888</strong> (T2 + T3: 0.885), above both members on 8 of 12 findings. The submission reproduced T4's REAL AUC exactly (0.863), so the 6-slot path from both caches through to the submission is verified.</p>
 </section>
 
 <section class="ch col" id="c15">
