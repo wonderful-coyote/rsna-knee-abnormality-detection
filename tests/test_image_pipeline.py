@@ -85,7 +85,8 @@ def test_label_lists_agree_with_the_labels_script(mdl):
     assert mdl.LABELS == labels_ns["LABELS"] == LABELS
 
 
-@pytest.mark.parametrize("path", [KAGGLE / "labels_from_reports.py", PREPROCESS, TRAIN, SUBMIT])
+@pytest.mark.parametrize("path", [KAGGLE / "labels_from_reports.py", PREPROCESS, TRAIN, SUBMIT,
+                                  KAGGLE / "04_inspect_series.py"])
 def test_every_script_prints_its_version(path):
     # The user once ran a stale copy from an old browser tab. The first line of
     # output now says which version ran.
@@ -713,6 +714,24 @@ def test_which_knee_runs_on_a_competition_mount(tmp_path):
                             env={**os.environ, "KNEE_INPUT_ROOT": str(inputs)}, timeout=300)
     assert result.returncode == 0, result.stderr[-3000:]
     assert "PUBLIC TEST STUDIES" in result.stdout
+
+
+# --- 04_inspect_series.py diagnostic -----------------------------------------------------
+@pytest.mark.slow
+def test_inspect_series_finds_an_axial_slice_inside_a_coronal_series(tmp_path):
+    inputs = tmp_path / "input"
+    comp = make_competition(inputs, n_train=4, n_test=1)
+    folder = comp / "train_series" / "1.9.False.3" / "1.9.False.3.1.1"      # a coronal series
+    row, col, _ = PLANE_GEOMETRY["Axial"]
+    write_dicom(folder / "9.9.9.dcm", np.zeros((24, 24)), row, col, [0.0, 0.0, 50.0], instance=99)
+    result = subprocess.run([sys.executable, str(KAGGLE / "04_inspect_series.py")], capture_output=True,
+                            text=True, timeout=300, env={**os.environ, "KNEE_INPUT_ROOT": str(inputs)})
+    assert result.returncode == 0, result.stderr[-3000:]
+    out = result.stdout
+    assert "study 3: 1.9.False.3" in out
+    assert re.search(r"5 x  Coronal   normal \(0.0, 1.0, 0.0\).*\n\s+1 x  Axial", out)   # the scout is seen
+    # ...and it would have been 3 of the 24 kept slices, which v5's first-slice check misses
+    assert "keeps: {'Coronal': 21, 'Axial': 3}" in out
 
 
 # --- finding inputs without walking the DICOM folders ----------------------------------

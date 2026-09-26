@@ -866,12 +866,13 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   01_look_at_the_data.py          diagnostic: what is in the data
   02_read_the_reports.py          diagnostic: languages, headings, negation
   03_which_knee.py                diagnostic: where is left/right recorded
+  04_inspect_series.py            diagnostic: which plane every slice of one study really is
   labels_from_reports.py          STEP 1: reports -> labels (rule reader)
   labels_llm.py                   STEP 1b: reports -> labels (language model)
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 238 automated tests, run locally on synthetic data
+tests/                          <- 240 automated tests, run locally on synthetic data
 docs/                           <- competition facts, data facts, this guide + its web version,
                                    EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                       <- standing instructions every Claude session reads first
@@ -1508,10 +1509,11 @@ remains a later option.
 
 **What the preview showed.** The v4 trial's preview put four studies side by
 side, sagittal, coronal and axial. In the fourth, the image in the **coronal**
-column was a round cross-section of the knee (the femoral condyles, the popliteal
-vessels below): an **axial** image. The crop could not do that; it only cuts a
-window. The series itself was labelled `Coronal` in `train_series.csv`, and every
-version so far trusted that label.
+column looked like a round cross-section of the knee (the femoral condyles, the
+popliteal vessels below): what an **axial** image looks like. The crop could not
+do that; it only cuts a window. I concluded that the series was labelled
+`Coronal` in `train_series.csv` by mistake, and built a check for that. The v5
+trial (below) did not support the conclusion.
 
 **How a series' true plane is known.** Each DICOM header says which way the
 image's rows and columns run in the patient (`ImageOrientationPatient`). Their
@@ -1543,8 +1545,24 @@ empty; with the check off the old choice stands; and a planted mislabelled
 series is counted in the report. Disabling the check, or loosening the
 threshold to 0.5, made the tests fail.
 
-**How common it is** will be known from the full run's report. The v4 trial
-cannot say: the preview showed four of the fifty studies. Mistake 33.
+
+**The v5 trial: the check found nothing, and the picture did not change.** On
+the same 50 studies it reported **0** wrong labels, and the fourth study's
+coronal column still showed the same cross-section. So my diagnosis, a wrong
+CSV label, was not supported. The check reads only the **first** slice's header,
+so three explanations remain: (a) the series' orientation tags are missing or
+unclear, so the check had nothing to overrule with; (b) the folder **mixes**
+orientations, for example scout images saved inside the coronal series, so the
+first slice is coronal but the middle one shown is not; or (c) it is a genuine,
+unusual coronal slice and I misread the picture.
+
+**`04_inspect_series.py`** settles it: it reads every header of every series of
+one study and prints, per series, the slices grouped by the plane their geometry
+says, and which planes the 24 kept slices would be. Mechanism (b) is real in
+principle: in a test, one axial slice planted in a coronal folder became **3 of
+the 24 kept slices**, and v5's first-slice check did not notice. The v5 check
+stays (it is cheap and harmless); what to change next waits for the diagnostic's
+answer. Mistake 33.
 
 **Plan:** T3 trains on the primary v4 cache alone, so it measures more pixels on
 the knee and nothing else against T2's 0.874. The crop and the higher
@@ -1971,7 +1989,7 @@ track, which rewards runtime.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (238, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (240, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
 | **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
@@ -2055,7 +2073,7 @@ you will meet again.
 | 30 | Attached the notebook's latest version (the trial) instead of the crashed full run to resume from | the first log line said `58 already read`, not about 3,000; the run re-read 4,349 reports, about 4 hours more than needed | Kaggle attaches the latest version unless you pick one; read the resume count on the first line before walking away, and make the script say which file it resumed from |
 | 31 | Predicted little or no gain from better labels | T2 gained +0.125 REAL AUC from the labels alone | A forum team's null result came from a model already at 0.903; results transfer between regimes badly. Predict, then measure, and record when the prediction was wrong |
 | 32 | Proposed keeping consecutive slices around the centre of the stack | caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments | Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane |
-| 33 | Trusted the CSV's plane labels without checking them against the images | the v4 preview showed an axial image in a coronal slot | Metadata is data too: check it against the images' own geometry, and look at the pictures, which caught what every number missed |
+| 33 | Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it | the v5 check found 0 wrong labels and the picture did not change | A picture shows *that* something is wrong, not *why*. Confirm the cause with a diagnostic (here `04_inspect_series.py`) before building a fix |
 
 ---
 
@@ -2071,7 +2089,7 @@ you will meet again.
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
-| Preprocessing v5 (224 px, fixed grid, crop, plane check) | v4 trial passed; v5 trial, then full runs (primary and secondary) | full cache 15.9 GB; field of view median 160 mm, as cropped |
+| Preprocessing v5 (224 px, fixed grid, crop, plane check) | v5 trial passed, but the odd coronal image is unexplained; `04_inspect_series.py` first, then full runs | full cache 15.9 GB; field of view median 160 mm, as cropped |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 
@@ -2433,6 +2451,7 @@ Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
 | train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch; `LABELS_FILE` picks the labels |
 | make_submission | GPU | **Off** | competition + training notebook | v3: 0.1 min on the public 3 studies (v2 took 14.1) |
 | 03_which_knee (diagnostic) | None (CPU) | Off | competition | ~5 min |
+| 04_inspect_series (diagnostic) | None (CPU) | Off | competition | about 1 min; `STUDY_INDEX` picks the study |
 
 ## Appendix B. Commit history, as a story
 
