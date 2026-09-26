@@ -1100,7 +1100,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>whole image, 224 px</td><td class="r">15.9 GB</td><td>more pixels, still a different scale per scanner</td></tr>
 <tr><td class="hl">fixed grid, 224 px over 160 mm (chosen)</td><td class="r hl">15.9 GB</td><td>same scale everywhere, 0.71 mm per pixel</td></tr>
 <tr><td>fixed grid, 336 px</td><td class="r">35.8 GB</td><td>does not fit with 3 planes x 24 slices</td></tr>
-<tr><td>two series per plane in one cache</td><td class="r">31.9 GB</td><td>does not fit: a second notebook instead</td></tr>
+<tr><td>two series per plane in one cache</td><td class="r">31.8 GB</td><td>does not fit: a second notebook instead</td></tr>
 </table></div>
 <p><strong>A second series per plane, as a second notebook:</strong> the same script with <code>SLOT_GROUP = "secondary"</code> takes the series that is <em>not</em> fat-suppressed (T1, plain PD, T2) and writes <code>cache2_*</code> files, so both can be attached to one training notebook. It never repeats the primary's series.</p>
 <p><strong>Why 160 mm</strong> (a judgement call to be checked): knee fields of view are typically 140 to 180 mm; 160 keeps the joint, the patella and the popliteal fossa, and drops mostly thigh, calf and air. The trial prints each plane's field-of-view distribution and the share of series padded.</p>

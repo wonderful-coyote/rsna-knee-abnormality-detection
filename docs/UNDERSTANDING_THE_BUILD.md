@@ -1446,7 +1446,7 @@ slices, orientation flips, laterality, brightness normalisation.
 | whole image, 224 px | 15.9 GB | more pixels, but still a different scale per scanner |
 | **fixed grid, 224 px over 160 mm (chosen)** | **15.9 GB** | same scale everywhere, 0.71 mm per pixel |
 | fixed grid, 336 px | 35.8 GB | does not fit with 3 planes x 24 slices |
-| two series per plane in one cache, 224 px | 31.9 GB | does not fit: second series goes in a second notebook |
+| two series per plane in one cache, 224 px | 31.8 GB | does not fit: second series goes in a second notebook |
 
 **A second series per plane, as a second notebook.** The same script with
 `SLOT_GROUP = "secondary"` takes, for each plane, the series that is **not**
