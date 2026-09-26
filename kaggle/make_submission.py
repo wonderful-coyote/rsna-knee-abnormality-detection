@@ -26,6 +26,9 @@
 # a submission. The same run checks that this script prepares images exactly as
 # training did: each model's REAL AUC here should match the one it saved.
 #
+# v8: a model trained with a second series per plane (train v8, 6 slots) gets
+# both series prepared for every test study; older 3-slot models are unchanged.
+#
 # When you run it, you will see only 3 test studies. That is the public
 # sample. When you SUBMIT, Kaggle re-runs this notebook on the hidden test
 # set, so the real run is longer and may meet images the sample did not have.
@@ -51,7 +54,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v7  (2026-09-26)"
+SCRIPT_VERSION = "make_submission.py  v8  (2026-09-26)"
 
 BATCH = 8
 WORKERS = 4
@@ -544,18 +547,24 @@ def canonicalise(volume, laterality):
     After preprocessing, sagittal slices run along the patient's left-right
     axis, and coronal and axial image rows run left-right too. So mirroring is
     one reversal per plane. Unknown laterality is left untouched.
+
+    Slots come in plane order, repeated for each series group: slot k is plane
+    k % 3 (sagittal, coronal, axial, then the second series of each).
     """
     if laterality != "L":
         return volume
     mirrored = volume.copy()
-    mirrored[0] = mirrored[0][::-1]         # sagittal: reverse slice order
-    mirrored[1] = mirrored[1][:, :, ::-1]   # coronal: flip each image left-right
-    mirrored[2] = mirrored[2][:, :, ::-1]   # axial: flip each image left-right
+    for k in range(len(volume)):
+        if k % 3 == 0:
+            mirrored[k] = mirrored[k][::-1]           # sagittal: reverse slice order
+        else:
+            mirrored[k] = mirrored[k][:, :, ::-1]     # coronal, axial: flip left-right
     return np.ascontiguousarray(mirrored)
 
 
-def plane_mask(planes_bits):
-    return np.array([bool(planes_bits & (1 << k)) for k in range(3)])
+def plane_mask(planes_bits, n_slots=3):
+    """Which slots hold a series: bit k of planes_bits is slot k."""
+    return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
 
 
 class KneeNet(nn.Module):
@@ -568,20 +577,22 @@ class KneeNet(nn.Module):
     things in a sagittal and an axial image.
     """
 
-    def __init__(self, n_labels=12, pretrained=False):
+    def __init__(self, n_labels=12, pretrained=False, n_slots=3):
         super().__init__()
         weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
         backbone = torchvision.models.resnet18(weights=weights)
         backbone.fc = nn.Identity()
         self.encoder = backbone
-        self.plane_embed = nn.Parameter(torch.zeros(3, 512))
+        # One learned tag per slot: which plane AND which kind of series (fat-
+        # suppressed or not), since the same tissue looks different in each.
+        self.plane_embed = nn.Parameter(torch.zeros(n_slots, 512))
         self.attend = nn.Linear(512, 128)
         self.gate = nn.Linear(512, 128)
         self.score = nn.Linear(128, 1)
         self.head = nn.Sequential(nn.LayerNorm(512), nn.Dropout(0.2), nn.Linear(512, n_labels))
 
     def forward(self, x, mask):
-        # x: (batch, 3 planes, slices, H, W) uint8.  mask: (batch, 3) bool.
+        # x: (batch, slots, slices, H, W) uint8.  mask: (batch, slots) bool.
         b, p, s, h, w = x.shape
         images = (x.float() / 255.0 - GREY_MEAN) / GREY_STD
         images = images.reshape(b * p * s, 1, h, w).expand(-1, 3, -1, -1)
@@ -652,7 +663,8 @@ for path in find_all("knee_model_best.pt"):
         continue
     seen.add(signature)
     prep = (saved["n_slices"], saved["size"], saved.get("crop_mm"),
-            saved.get("use_geometry", False), saved["canonicalise_laterality"])
+            saved.get("use_geometry", False), saved["canonicalise_laterality"],
+            saved.get("n_slots", 3))
     MODELS.append({"path": path, "saved": saved, "prep": prep})
 if not MODELS:
     raise FileNotFoundError("knee_model_best.pt not found. "
@@ -660,11 +672,12 @@ if not MODELS:
 
 print(f"{len(MODELS)} model(s)" + ("  -> their predictions are averaged" if len(MODELS) > 1 else ""))
 for m, model_info in enumerate(MODELS):
-    saved, (n, s, crop, geometry, _) = model_info["saved"], model_info["prep"]
+    saved, (n, s, crop, geometry, _, slots) = model_info["saved"], model_info["prep"]
     print(f"  [{m}] epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
           f"  REAL AUC {saved['real_auc']:.3f}  ({saved['script_version']})")
     print(f"      images: {n} slices x {s} px, " + (f"{crop} mm around the knee" if crop else "whole image")
-          + (", series chosen by geometry" if geometry else ""))
+          + (", series chosen by geometry" if geometry else "")
+          + (", second series per plane (6 slots)" if slots == 6 else ""))
 
 SERIES = pd.read_csv(COMP / "test_series.csv", dtype={ID: str, "SeriesInstanceUID": str})
 TEST = pd.read_csv(COMP / "test.csv", dtype={ID: str})
@@ -715,12 +728,18 @@ def work(job):
     job = (study id, "train" or "test", preparation): passed with each study,
     because the workers cannot see anything set after they started.
     """
-    study_id, split, (n, s, crop, geometry, mirror) = job
+    study_id, split, (n, s, crop, geometry, mirror, slots) = job
+    rows = SERIES_BY_STUDY[split].get(study_id, EMPTY)
     try:
-        volume, meta = prepare_study(COMP, split, study_id, SERIES_BY_STUDY[split].get(study_id, EMPTY),
-                                     n, s, crop, "primary", geometry)
+        volume, meta = prepare_study(COMP, split, study_id, rows, n, s, crop, "primary", geometry)
+        if slots == 6:
+            # The second series per plane, exactly as preprocess_images_2 made it.
+            # The side comes from the primary series, as in training.
+            second, meta2 = prepare_study(COMP, split, study_id, rows, n, s, crop, "secondary", geometry)
+            volume = np.concatenate([volume, second])
+            meta["planes"] |= meta2["planes"] << 3
     except Exception as exc:
-        volume = np.zeros((3, n, s, s), np.uint8)
+        volume = np.zeros((slots, n, s, s), np.uint8)
         meta = {"planes": 0, "laterality": "U", "error": f"study:{type(exc).__name__}"}
     if mirror:
         volume = canonicalise(volume, meta["laterality"])
@@ -738,15 +757,15 @@ pool = mp.get_context("fork").Pool(WORKERS)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 use_amp = device.type == "cuda"
 for model_info in MODELS:
-    net = KneeNet(len(LABELS), pretrained=False)   # weights come from the checkpoint
+    net = KneeNet(len(LABELS), pretrained=False, n_slots=model_info["prep"][5])   # weights from the checkpoint
     net.load_state_dict(model_info["saved"]["model"])
     model_info["net"] = net.to(device).eval()
 
 
 @torch.no_grad()
-def predict(nets, batch):
+def predict(nets, batch, n_slots):
     volumes = torch.from_numpy(np.stack([v for _, v, _ in batch])).to(device)
-    masks = torch.from_numpy(np.stack([plane_mask(m["planes"]) for _, _, m in batch])).to(device)
+    masks = torch.from_numpy(np.stack([plane_mask(m["planes"], n_slots) for _, _, m in batch])).to(device)
     out = []
     for net in nets:
         with torch.autocast(device.type, enabled=use_amp):
@@ -777,7 +796,7 @@ def run_models(split, studies, show_progress=False):
             else:
                 batch.append(item)
             if len(batch) == BATCH or (done == len(studies) and batch):
-                for m, probabilities in zip(members, predict(nets, batch)):
+                for m, probabilities in zip(members, predict(nets, batch, prep[5])):
                     for (sid, _, _), row in zip(batch, probabilities):
                         per_model[m][sid] = row
                 batch = []

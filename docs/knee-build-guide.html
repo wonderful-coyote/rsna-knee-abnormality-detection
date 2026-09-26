@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-26 · ensemble of T2 and T3: REAL AUC 0.885, public leaderboard 0.904 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-26 · T4 built: training v8 and submission v8, a second series per plane · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -743,7 +743,7 @@ Impression:         1. Tear of the posterior horn ...  &lt;- the summary</pre>
   preprocess_images.py          STEP 2: DICOMs -&gt; image cache
   train_image_model.py          STEP 3: labels + cache -&gt; model
   make_submission.py            STEP 4: model + test -&gt; submission.csv
-tests/                        250 automated tests on synthetic data
+tests/                        257 automated tests on synthetic data
 docs/                         competition facts, data facts, this guide,
                               EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                     standing instructions every Claude session reads first
@@ -1381,6 +1381,14 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </table></div>
 <div class="caveat"><b>A null result</b>REAL AUC 0.874 to 0.868 and derived AUC 0.838 to 0.843 (comparable this time: same labels) are both well inside the noise. Per finding the changes go both ways (MCL and PF OA +0.05, Synovitis -0.10), as noise does. The idea that thin meniscal tears were lost at 160 pixels is not confirmed (Medial Meniscus +0.03). With this backbone and recipe, more pixels alone do not help measurably; the limit is elsewhere: the backbone, one series per plane, the recipe, or the labels. The v6 cache stays as the base: it also fixed the oblique-series choice.</div>
 <div class="why"><b>On the leaderboard: 0.893</b>The best public score so far (T2: 0.886). But REAL AUC says T3 is 0.006 worse and the board says 0.007 better, each inside its noise: the honest reading is that they perform about the same. The REAL-to-board gap grew to +0.025. <strong>Changes worth less than about 0.02 cannot be seen by either yardstick</strong>, so the next experiments should be ones that could move the score by more. The label change (+0.125 and +0.132, same sign on both) is what a real effect looks like.</div>
+<h3>T4: a second series per plane (built; run next)</h3>
+<p><strong>Why:</strong> T3 showed more pixels of the <em>same</em> images do not help measurably. T4 adds <em>different</em> images: for each plane the series that is <strong>not</strong> fat-suppressed (T1, plain PD, T2), which shows anatomy, cortical fracture lines and meniscal shape. Available for 96.7% of studies sagittally, 73.7% coronally, 19.4% axially.</p>
+<ul>
+<li><strong>Six slots</strong> per study instead of three, each with its own learned tag (plane and kind of image); a missing slot is masked out; left knees are mirrored slot by slot. Three-slot models (T2, T3) are unchanged.</li>
+<li><strong>Training v8</strong> refuses a second cache that does not line up with the first (size, crop, geometry, studies, order), and uses <strong>micro-batches</strong>: four studies per step, two at a time through the GPU with gradients added up, so each pass holds 288 images, as T3's did. Everything else as T3; roughly 15 minutes an epoch (an estimate).</li>
+<li><strong>Submission v8</strong> prepares both series for a 6-slot model and still handles 3-slot ones, so T2 + T3 + T4 can be averaged.</li>
+</ul>
+<p><strong>Tests</strong> (257 in total) cover mirroring and masks per slot, missing slots ignored, old checkpoints loading, the second-cache check, and end to end: training on both caches with the gradient accumulation really running, and a 6-slot + 3-slot ensemble whose REAL AUCs are each reproduced. Blanking the second series in the submission made that check fail. Two slips were caught on the way, one of them <code>&gt;&gt;</code> on a pandas column: mistake 17 again.</p>
 </section>
 
 <section class="ch col" id="c15">
@@ -1453,7 +1461,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">16</span>How we test and validate</h2>
 <div class="tbl"><table>
 <tr><th>Layer</th><th>Catches</th><th>Example</th></tr>
-<tr><td><strong>Automated tests</strong> (250)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
+<tr><td><strong>Automated tests</strong> (257)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
 <tr><td><strong>Synthetic end-to-end run</strong></td><td>pieces that do not fit together</td><td>all three image scripts on fake DICOMs laid out like the competition</td></tr>
 <tr><td><strong>Drift tests</strong></td><td>copies of shared code, or of this guide, diverging</td><td>the volume block identical in preprocess and submission; this page and the Markdown share chapters and date</td></tr>
 <tr><td><strong>Trial runs on real data</strong></td><td>environment and data surprises</td><td><code>LIMIT = 50</code>; stopping after epoch 0</td></tr>
@@ -1499,7 +1507,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="r">14</td><td>F1-only hypothesis verdict</td><td>a clear gain called "inconclusive"</td><td>Check your test can see the effect</td></tr>
 <tr><td class="r">15</td><td>Suppressed counted as gaps</td><td>500 fake "Contusion gaps"</td><td>Keep categories that mean different things apart</td></tr>
 <tr><td class="r">16</td><td>Stale browser tab</td><td>an old script re-run</td><td>Print a version line first</td></tr>
-<tr><td class="r">17</td><td><code>&gt;&gt;</code> on a pandas column</td><td>caught by the end-to-end test</td><td>Run the whole chain on fake data first</td></tr>
+<tr><td class="r">17</td><td><code>&gt;&gt;</code> on a pandas column (twice: preprocess v2, then train v8)</td><td>caught by the end-to-end test, both times</td><td>Run the whole chain on fake data first; a recurring slip is why that test exists</td></tr>
 <tr><td class="r">18</td><td>Undefined AUC, no checkpoint</td><td>caught by the end-to-end test</td><td>Handle the degenerate case explicitly</td></tr>
 <tr><td class="r">19</td><td>Side known for 52% of knees</td><td>trial laterality report</td><td>Look in several places and cross-check</td></tr>
 <tr><td class="r">20</td><td>Cache size stated as 1 GB</td><td>the real run wrote 8.1 GB</td><td>Cross-check an estimate against the trial you have</td></tr>
@@ -1534,6 +1542,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training on language-model labels (v4)</td><td>done</td><td>best epoch 5: <strong>REAL AUC 0.874</strong> (+0.125, labels alone)</td></tr>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
+<tr><td>T4: second series per plane (train v8, submit v8)</td><td>built and tested; run next</td><td>about 3 hours on a T4 (an estimate)</td></tr>
 <tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.904</strong>: the best so far</td></tr>
 <tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
@@ -1547,7 +1556,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p><strong>Re-ranked after the forum reading.</strong> Each change is judged by the REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed by a submission. One change at a time; every result goes into <code>docs/EXPERIMENTS.md</code>.</p>
 <ol class="steps">
 <li><strong>Done: language-model labels.</strong> REAL AUC 0.749 to 0.874, public leaderboard 0.754 to 0.886. From here on, <code>labels_llm.csv</code> is the default label file, and 0.874 / 0.886 is the baseline to beat.</li>
-<li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; training must learn to use both caches first. Slices stay 24 evenly spaced (mistake 32).</li>
+<li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; training v8 and submission v8 built, run next. Slices stay 24 evenly spaced (mistake 32).</li>
 <li><strong>A stronger pretrained backbone:</strong> DINOv2-small (public, Apache-2.0), compared with ResNet18 on the same cache and nothing else changed.</li>
 <li><strong>Train properly:</strong> five-fold cross-validation, early stopping (the two runs peaked at epochs 4 and 5 of 12), and explicit handling of report silence.</li>
 <li><strong>Ensembles:</strong> first T2 + T3 (make_submission v7), then the five fold models, then different recipes.</li>
@@ -1714,7 +1723,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>v2 ~34 min; v6 (224 px) 27 min</td></tr>
 <tr><td>preprocess_images_2 (<code>SLOT_GROUP = "secondary"</code>)</td><td>CPU</td><td>Off</td><td>competition</td><td>22 min; writes <code>cache2_*</code></td></tr>
 <tr><td>labels_llm</td><td>GPU T4 x2</td><td><strong>On</strong></td><td>competition (+ label files to compare; + an earlier version to resume)</td><td>trial ~10 min; full run about 6.5 h</td></tr>
-<tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks</td><td>~3.6 min / epoch; <code>LABELS_FILE</code> picks the labels</td></tr>
+<tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks (+ preprocess_images_2 for <code>SECOND_SERIES</code>)</td><td>3.6 min / epoch at 160 px, 7.4 at 224; v8 with two series about 15 (estimate)</td></tr>
 <tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook(s); older models as private datasets</td><td>v6: 0.2 min on 3 public studies; v7 adds about a minute per preparation for the check on the 58</td></tr>
 <tr><td>03_which_knee</td><td>CPU</td><td>Off</td><td>competition</td><td>~5 min</td></tr>
 <tr><td>04_inspect_series</td><td>CPU</td><td>Off</td><td>competition</td><td>about 1 min; <code>STUDY_INDEX</code> picks the study</td></tr>

@@ -7,6 +7,8 @@
 #   + Add Input -> the competition
 #   + Add Input -> Your Work -> labels_from_reports     (step 1)
 #   + Add Input -> Your Work -> preprocess_images       (step 2)
+#   + Add Input -> Your Work -> preprocess_images_2     (step 2, SLOT_GROUP secondary;
+#                                                        only when SECOND_SERIES = True)
 # Internet is needed ONCE, to download the ImageNet starting weights.
 # Runtime: roughly 3-5 minutes per epoch on a T4. It stops by itself before
 # TIME_BUDGET_MIN minutes, so it cannot overrun the 9-hour GPU session.
@@ -42,12 +44,16 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_image_model.py  v7  (2026-09-26)"
+SCRIPT_VERSION = "train_image_model.py  v8  (2026-09-26)"
 
 LABELS_FILE = "labels_llm.csv"   # language-model reader (T2: +0.125). "labels_from_reports.csv" = rule reader
 
+SECOND_SERIES = True      # also read the second series per plane (cache2_*, preprocess_images_2):
+                          # 6 slots per study instead of 3. False = one series per plane (T3)
 EPOCHS = 12
-BATCH = 4                 # studies per step; each is 72 images, so 288 per step
+BATCH = 4                 # studies per optimiser step
+MICRO_BATCH = 2           # studies per pass through the GPU; gradients add up to BATCH.
+                          # 2 x 144 images (6 slots) = 288, as T3 had with 4 x 72
 LR = 3e-4                 # learning rate: how big each correction is
 PRETRAINED = True         # start from ImageNet weights (needs Internet ON)
 CANONICALISE_LATERALITY = True   # mirror left knees onto right ones
@@ -85,18 +91,24 @@ def canonicalise(volume, laterality):
     After preprocessing, sagittal slices run along the patient's left-right
     axis, and coronal and axial image rows run left-right too. So mirroring is
     one reversal per plane. Unknown laterality is left untouched.
+
+    Slots come in plane order, repeated for each series group: slot k is plane
+    k % 3 (sagittal, coronal, axial, then the second series of each).
     """
     if laterality != "L":
         return volume
     mirrored = volume.copy()
-    mirrored[0] = mirrored[0][::-1]         # sagittal: reverse slice order
-    mirrored[1] = mirrored[1][:, :, ::-1]   # coronal: flip each image left-right
-    mirrored[2] = mirrored[2][:, :, ::-1]   # axial: flip each image left-right
+    for k in range(len(volume)):
+        if k % 3 == 0:
+            mirrored[k] = mirrored[k][::-1]           # sagittal: reverse slice order
+        else:
+            mirrored[k] = mirrored[k][:, :, ::-1]     # coronal, axial: flip left-right
     return np.ascontiguousarray(mirrored)
 
 
-def plane_mask(planes_bits):
-    return np.array([bool(planes_bits & (1 << k)) for k in range(3)])
+def plane_mask(planes_bits, n_slots=3):
+    """Which slots hold a series: bit k of planes_bits is slot k."""
+    return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
 
 
 class KneeNet(nn.Module):
@@ -109,20 +121,22 @@ class KneeNet(nn.Module):
     things in a sagittal and an axial image.
     """
 
-    def __init__(self, n_labels=12, pretrained=False):
+    def __init__(self, n_labels=12, pretrained=False, n_slots=3):
         super().__init__()
         weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
         backbone = torchvision.models.resnet18(weights=weights)
         backbone.fc = nn.Identity()
         self.encoder = backbone
-        self.plane_embed = nn.Parameter(torch.zeros(3, 512))
+        # One learned tag per slot: which plane AND which kind of series (fat-
+        # suppressed or not), since the same tissue looks different in each.
+        self.plane_embed = nn.Parameter(torch.zeros(n_slots, 512))
         self.attend = nn.Linear(512, 128)
         self.gate = nn.Linear(512, 128)
         self.score = nn.Linear(128, 1)
         self.head = nn.Sequential(nn.LayerNorm(512), nn.Dropout(0.2), nn.Linear(512, n_labels))
 
     def forward(self, x, mask):
-        # x: (batch, 3 planes, slices, H, W) uint8.  mask: (batch, 3) bool.
+        # x: (batch, slots, slices, H, W) uint8.  mask: (batch, slots) bool.
         b, p, s, h, w = x.shape
         images = (x.float() / 255.0 - GREY_MEAN) / GREY_STD
         images = images.reshape(b * p * s, 1, h, w).expand(-1, 3, -1, -1)
@@ -198,6 +212,24 @@ REPORT_LABELS = pd.read_csv(find_file(LABELS_FILE,
                                       "Your Work -> the notebook that made " + LABELS_FILE),
                             dtype={ID: str})
 print(f"training labels: {LABELS_FILE}")
+
+
+def check_second_cache(config, config2, index, index2):
+    """Refuse a second cache that does not line up with the first.
+
+    Row i of each cache must be the same study, prepared at the same size
+    with the same crop, or slot 4 would silently hold another knee.
+    """
+    if config2.get("group") != "secondary":
+        raise ValueError("cache2 was not made with SLOT_GROUP = 'secondary'.")
+    for key in ("n_studies", "n_slices", "size", "crop_mm", "use_geometry"):
+        if config.get(key) != config2.get(key):
+            raise ValueError(f"the two caches differ in {key}: {config.get(key)} vs {config2.get(key)}."
+                             " Build both with the same preprocess settings.")
+    if len(index) != len(index2) or not (index[ID].to_numpy() == index2[ID].to_numpy()).all():
+        raise ValueError("the two caches list different studies, or in a different order.")
+
+
 print(f"inputs found in {time.time() - SCRIPT_START:.1f} s")
 print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px, "
       + (f"{CONFIG['crop_mm']} mm around the knee" if CONFIG.get("crop_mm") else "whole image"))
@@ -207,6 +239,19 @@ if " v1 " in CONFIG.get("script_version", ""):
     print("  only about half the studies. Re-run preprocess_images.py v2 and re-attach it.")
 if CONFIG["n_studies"] < 4000:
     print("  WARNING: this looks like a TRIAL cache (LIMIT was set). Fine for a test run only.")
+
+IMAGES2 = None
+if SECOND_SERIES:
+    hint = "Your Work -> preprocess_images_2 (the same script with SLOT_GROUP = 'secondary')"
+    IMAGES2 = find_file("cache2_images.npy", hint)
+    INDEX2 = pd.read_csv(find_file("cache2_index.csv", hint), dtype={ID: str})
+    CONFIG2 = json.loads(find_file("cache2_config.json", hint).read_text())
+    check_second_cache(CONFIG, CONFIG2, INDEX, INDEX2)
+    INDEX["planes2"] = INDEX2["planes"].to_numpy()
+    have = [f"{plane} {((INDEX2['planes'].to_numpy() >> k) & 1).mean():.0%}"   # numpy: pandas has no >>
+            for k, plane in enumerate(("sagittal", "coronal", "axial"))]
+    print(f"second series (cache2): {', '.join(have)} of studies  ->  6 slots per study")
+N_SLOTS = 6 if SECOND_SERIES else 3
 
 # -----------------------------------------------------------------------------
 # THE 58 ARE NEVER TRAINED ON
@@ -266,7 +311,7 @@ class Knees(Dataset):
     def __init__(self, frame, targets, weights):
         self.frame = frame.reset_index(drop=True)
         self.targets, self.weights = targets, weights
-        self.images = None      # opened lazily, once per loader worker
+        self.images = self.images2 = None      # opened lazily, once per loader worker
 
     def __len__(self):
         return len(self.frame)
@@ -276,9 +321,16 @@ class Knees(Dataset):
             self.images = np.load(IMAGES, mmap_mode="r")
         row = self.frame.iloc[i]
         volume = np.array(self.images[int(row["index"])])
+        bits = int(row["planes"])
+        if SECOND_SERIES:
+            if self.images2 is None:
+                self.images2 = np.load(IMAGES2, mmap_mode="r")
+            volume = np.concatenate([volume, np.array(self.images2[int(row["index"])])])
+            bits |= int(row["planes2"]) << 3
         if CANONICALISE_LATERALITY:
+            # The primary series' side: both series image the same knee.
             volume = canonicalise(volume, row["laterality"])
-        return (torch.from_numpy(volume), torch.from_numpy(plane_mask(int(row["planes"]))),
+        return (torch.from_numpy(volume), torch.from_numpy(plane_mask(bits, N_SLOTS)),
                 torch.from_numpy(np.nan_to_num(self.targets[i])),
                 torch.from_numpy(self.weights[i]))
 
@@ -298,7 +350,7 @@ valid_loader = loader(valid_derived, valid_t, valid_w, False)
 real_loader = loader(real_rows, real_t, np.ones_like(real_t), False)
 
 try:
-    model = KneeNet(len(LABELS), pretrained=PRETRAINED).to(device)
+    model = KneeNet(len(LABELS), pretrained=PRETRAINED, n_slots=N_SLOTS).to(device)
 except Exception as exc:
     raise RuntimeError(
         "Could not download the ImageNet starting weights. In Kaggle: Settings -> "
@@ -374,19 +426,27 @@ for epoch in range(EPOCHS):
         # Brightness jitter: 16 sites, 16 scanners, 16 ideas of "normal" contrast.
         volume = (volume.float() * torch.empty(len(volume), 1, 1, 1, 1, device=device)
                   .uniform_(0.85, 1.15)).clamp_(0, 255)
-        with torch.autocast(device.type, enabled=use_amp):
-            logits = model(volume, mask)
-        loss = F.binary_cross_entropy_with_logits(logits.float(), target,
-                                                  pos_weight=pos_weight, reduction="none")
-        loss = (loss * weight).sum() / weight.sum().clamp(min=1)
+        # MICRO_BATCH studies at a time through the GPU, gradients added up, one
+        # optimiser step per BATCH. Each part's loss is divided by the WHOLE
+        # batch's weight, so the parts sum to exactly the full-batch loss.
         optimiser.zero_grad(set_to_none=True)
-        scaler.scale(loss).backward()
+        denominator = weight.sum().clamp(min=1)
+        loss_value = 0.0
+        for part in range(0, len(volume), MICRO_BATCH):
+            piece = slice(part, part + MICRO_BATCH)
+            with torch.autocast(device.type, enabled=use_amp):
+                logits = model(volume[piece], mask[piece])
+            loss = F.binary_cross_entropy_with_logits(logits.float(), target[piece],
+                                                      pos_weight=pos_weight, reduction="none")
+            loss = (loss * weight[piece]).sum() / denominator
+            scaler.scale(loss).backward()
+            loss_value += loss.item()
         scaler.unscale_(optimiser)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(optimiser)
         scaler.update()
         schedule.step()
-        total += loss.item()
+        total += loss_value
 
     derived_auc = mean_auc(aucs(valid_t, predict(valid_loader)))
     real_per_label = aucs(real_t, predict(real_loader))
@@ -402,6 +462,7 @@ for epoch in range(EPOCHS):
                     "n_slices": CONFIG["n_slices"], "size": CONFIG["size"],
                     "crop_mm": CONFIG.get("crop_mm"),
                     "use_geometry": CONFIG.get("use_geometry", False),
+                    "n_slots": N_SLOTS, "second_series": SECOND_SERIES,
                     "canonicalise_laterality": CANONICALISE_LATERALITY,
                     "arch": "resnet18-attention-v1", "epoch": epoch,
                     "derived_auc": derived_auc, "real_auc": real_auc,

@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (ensemble of T2 and T3: REAL AUC 0.885, public leaderboard 0.904). Every number
+**Last updated: 2026-09-26** (T4 built: training v8 and submission v8, a second series per plane). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -872,7 +872,7 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 250 automated tests, run locally on synthetic data
+tests/                          <- 257 automated tests, run locally on synthetic data
 docs/                           <- competition facts, data facts, this guide + its web version,
                                    EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                       <- standing instructions every Claude session reads first
@@ -1955,6 +1955,55 @@ experiments should be ones that could move the score by more: a second series
 per plane, a stronger backbone, ensembles. The label change (+0.125 and +0.132,
 same sign on both) is what a real effect looks like.
 
+
+### 14.12 T4: a second series per plane (built; run next)
+
+**Why.** T3 said more pixels of the *same* images do not help measurably. T4
+adds *different* images: for each plane, the series that is **not**
+fat-suppressed (T1, plain PD, T2). Fat-suppressed images show fluid and oedema;
+T1 and plain PD show anatomy, cortical fracture lines and meniscal shape, and
+radiologists read both. The secondary cache (Section 13.10) has one for 96.7% of
+studies in the sagittal plane, 73.7% coronal and 19.4% axial.
+
+**How the model sees it.** Six **slots** per study instead of three: sagittal,
+coronal, axial (fat-suppressed first), then the same three planes for the second
+series. Each slot has its own learned tag, so the model knows both the plane and
+the kind of image; a slot a study lacks is masked out exactly as a missing plane
+always was. Left knees are mirrored slot by slot according to each slot's plane,
+using the primary series' side. A three-slot model is unchanged, so T2 and T3
+still load, alone or in an ensemble.
+
+**Training v8** (`SECOND_SERIES = True`):
+- reads `cache2_*` beside `cache_*`, and **refuses** a second cache that does
+  not line up with the first: a different size, crop or geometry setting, or
+  different studies or order, would put another knee in slot four without any
+  error;
+- **micro-batches**: four studies per optimiser step as before, but two at a time
+  through the GPU with their gradients added up. Each part's loss is divided by
+  the whole batch's weight, so the parts sum to exactly the full-batch loss. Two
+  studies of 6 x 24 slices is 288 images per pass, the same as T3's 4 x 72,
+  whose memory is known to fit on a T4;
+- everything else as T3: labels, split, 12 epochs, settings. An epoch should take
+  about twice T3's, roughly 15 minutes (an estimate), so about 3 hours.
+
+**Submission v8** prepares both series for a 6-slot model (the second exactly as
+`preprocess_images_2` did) and still handles 3-slot models, so T2 + T3 + T4 can be
+averaged.
+
+**Tests** (257 in total): mirroring every slot by its plane and back; one mask
+bit per slot; a 6-slot network is finite and ignores missing slots entirely;
+3-slot checkpoints still load; the second-cache check refuses a primary cache,
+a different size and a different order; and end to end, training on both caches
+with micro-batches of one (so the gradient accumulation really runs), the
+submission preparing both series, and an ensemble of a 6-slot and a 3-slot model
+whose REAL AUCs are each reproduced. Replacing the second series with blanks in
+the submission made the reproduction check fail, as it should.
+
+**Two slips the tests caught:** a helper pasted flush against the next line of
+code (found because a test could not extract it), and `>>` on a pandas column,
+which is mistake 17 again, caught by the end-to-end test exactly as the first
+time.
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -2164,7 +2213,7 @@ settings travel with each study, and a test checks the order.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (250, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (257, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
 | **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
@@ -2232,7 +2281,7 @@ you will meet again.
 | 14 | F1-only hypothesis verdict | a clear improvement called "inconclusive" | Check your test can detect the effect you are looking for |
 | 15 | Suppressed matches counted as vocabulary gaps | 500 fake "Contusion gaps" | Keep categories that mean different things apart |
 | 16 | Stale browser tab | an old script re-run, old numbers | Print a version line first |
-| 17 | `>>` on a pandas column | caught by the end-to-end test | Run the whole chain on fake data before the real one |
+| 17 | `>>` on a pandas column (twice: preprocess v2, then train v8) | caught by the end-to-end test, both times | Run the whole chain on fake data before the real one; a recurring slip is why that test exists |
 | 18 | Undefined AUC meant no checkpoint was saved | caught by the end-to-end test | Handle the degenerate case explicitly |
 | 19 | Side known for only 52% of knees | trial laterality report | Look for the information in several places and cross-check them |
 | 20 | Cache size stated as 1 GB | the real run wrote 8.1 GB | Cross-check an estimate against the trial you already have |
@@ -2266,6 +2315,7 @@ you will meet again.
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
+| T4: second series per plane (train v8, submit v8) | built and tested; run next | about 3 hours on a T4 (an estimate) |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
@@ -2294,7 +2344,7 @@ by a submission. One change at a time, and every result goes into
      then train v5 on it with nothing else changed.
    - **T4: a second series per plane** (the non-fat-suppressed one), from a
      second notebook running the same script with `SLOT_GROUP = "secondary"`.
-     Training has to be taught to use both caches first.
+     Training v8 and submission v8 built (Section 14.12); run next.
    - Slices stay 24 evenly spaced (the "consecutive slices" idea was withdrawn:
      mistake 32).
 3. **A stronger pretrained backbone:** DINOv2-small, which the leading teams use,
@@ -2630,7 +2680,7 @@ Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
 | preprocess_images | None (CPU) | Off | competition | v2: ~34 min full; v6 (224 px): 27 min full (set `LIMIT = None`) |
 | preprocess_images_2 (same script, `SLOT_GROUP = "secondary"`) | None (CPU) | Off | competition | 22 min full; writes `cache2_*` |
 | labels_llm | GPU T4 x2 | **On** (model download) | competition (+ labels notebook, public label sets to compare; + an earlier labels_llm version to resume) | trial ~10 min; full run about 6.5 h |
-| train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch; `LABELS_FILE` picks the labels |
+| train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook (+ preprocess_images_2 for `SECOND_SERIES`) | 3.6 min per epoch at 160 px, 7.4 at 224; v8 with two series about 15 (an estimate) |
 | make_submission | GPU | **Off** | competition + training notebook(s); older models as private datasets | v6: 0.2 min on the public 3 studies; v7 adds about a minute per preparation for the check on the 58 |
 | 03_which_knee (diagnostic) | None (CPU) | Off | competition | ~5 min |
 | 04_inspect_series (diagnostic) | None (CPU) | Off | competition | about 1 min; `STUDY_INDEX` picks the study |
