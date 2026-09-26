@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (make_submission v7: ensembles of several models, checked on the 58 first). Every number
+**Last updated: 2026-09-26** (ensemble of T2 and T3: REAL AUC 0.885, public leaderboard 0.904). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2087,6 +2087,7 @@ public board, up from 0.754.
 | T1, rule-reader labels | 0.749 | 0.754 | +0.005 |
 | T2, language-model labels | 0.874 | **0.886** | +0.012 |
 | T3, 224 px cache (Section 14.11) | 0.868 | **0.893** | +0.025 |
+| Ensemble T2 + T3 (Section 15.5) | 0.885 | **0.904** | +0.019 |
 
 Twice now the REAL AUC has predicted the public score to within about 0.01, well
 inside either number's noise (the public board is about 30% of the hidden test).
@@ -2134,6 +2135,16 @@ images; the submission with both finds two models and two preparations, skips a
 duplicate, and writes exactly the average of the two single-model submissions;
 and each model's recomputed REAL AUC equals the one in its checkpoint to three
 decimals (250 tests in total).
+
+**The result: REAL AUC 0.885, public leaderboard 0.904**, both +0.011 over the
+better single model (T3: 0.868 and 0.893 would be the comparison on the board,
+T2: 0.874 on the 58). Unlike T3 against T2, the two yardsticks agree in sign and
+in size, and per finding the ensemble is above both members on five (Lateral
+Meniscus, Lateral OA, Effusion, Baker's, Contusion) and below both on none, the
+signature of averaging two models whose mistakes partly differ. The submission
+also recomputed each member's REAL AUC exactly as saved in training (0.874 and
+0.868), which verifies that test images are prepared exactly like training
+images, for both preparations.
 
 **Two bugs the tests caught first**, both the same lesson (mistake 34): the
 worker processes that read DICOMs are *copies of the program at the moment the
@@ -2256,7 +2267,7 @@ you will meet again.
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
-| Ensemble T2 + T3 (make_submission v7) | built and tested; Kaggle run next | scored on the 58 before submitting |
+| Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
@@ -2305,8 +2316,8 @@ competition allows it and it is how the field learns.
 
 ## Chapter 20. Risks and honest limits
 
-- **We are about 0.07 AUC behind the leaders** (0.893 against 0.956 to 0.959 on
-  the public board when last checked; it was 0.2 before the language-model
+- **We are about 0.055 AUC behind the leaders** (0.904 against 0.956 to 0.959
+  on the public board when last checked; it was 0.2 before the language-model
   labels).
 - **Our yardsticks cannot see small changes.** The 58 track the public board to
   within about 0.02, and T3 against T2 moved them in opposite directions. Only

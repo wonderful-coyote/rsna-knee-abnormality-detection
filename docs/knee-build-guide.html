@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-26 · make_submission v7: ensembles of several models, checked on the 58 first · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-26 · ensemble of T2 and T3: REAL AUC 0.885, public leaderboard 0.904 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1429,6 +1429,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>T1, rule-reader labels</td><td class="r">0.749</td><td class="r">0.754</td><td class="r">+0.005</td></tr>
 <tr><td class="hl">T2, language-model labels</td><td class="r">0.874</td><td class="r hl">0.886</td><td class="r">+0.012</td></tr>
 <tr><td class="hl">T3, 224 px cache</td><td class="r">0.868</td><td class="r hl">0.893</td><td class="r">+0.025</td></tr>
+<tr><td class="hl">Ensemble T2 + T3</td><td class="r">0.885</td><td class="r hl">0.904</td><td class="r">+0.019</td></tr>
 </table></div>
 <p>Twice now the REAL AUC has predicted the public score to within about 0.01, well inside either number's noise (the public board is about 30% of the hidden test). The distance to the leaders (0.956 to 0.959 when last checked) is now about 0.07.</p>
 <div class="why"><b>The fix, v3</b>Search the shallowest folders first, stop at the first hit, and never enter <code>train_series/</code> or <code>test_series/</code>. Tests plant a file only inside a DICOM folder and check the search cannot find it. Nothing needs re-running: the same files are found, so every output is the same. It matters for the hidden test run and for the efficiency track, which rewards runtime.</div>
@@ -1442,6 +1443,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </ul>
 <p><strong>Attaching an older model:</strong> Kaggle attaches one version per notebook, so the older training version becomes a private dataset (its Output, <em>New Dataset</em>, Private) and is attached like any input. <strong>Tests:</strong> the ensemble writes exactly the average of the single-model submissions, skips duplicates, and reproduces each model's saved REAL AUC.</p>
 <div class="caveat"><b>Two bugs the tests caught first</b>The DICOM-reading workers are copies of the program at the moment the pool starts. First, settings passed through a variable set later would never have reached them. Then the pool was started before the function it runs was defined: the workers died and the run waited forever, which on Kaggle would burn the 9-hour limit. Found by attaching a debugger to the stuck processes; the settings now travel with each study, and a test checks the order (mistake 34).</div>
+<div class="why"><b>The result: REAL AUC 0.885, public leaderboard 0.904</b>Both +0.011 over the better single model. Unlike T3 against T2, the two yardsticks agree in sign and size, and per finding the ensemble is above both members on five (Lateral Meniscus, Lateral OA, Effusion, Baker's, Contusion) and below both on none. The submission also recomputed each member's REAL AUC exactly as saved in training (0.874 and 0.868): test images are prepared exactly like training images, for both preparations.</div>
 </section>
 
 <!-- PART V -->
@@ -1532,7 +1534,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training on language-model labels (v4)</td><td>done</td><td>best epoch 5: <strong>REAL AUC 0.874</strong> (+0.125, labels alone)</td></tr>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
-<tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>built and tested; Kaggle run next</td><td>scored on the 58 before submitting</td></tr>
+<tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.904</strong>: the best so far</td></tr>
 <tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 <tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760)</td></tr>
@@ -1558,7 +1560,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">20</span>Risks and honest limits</h2>
 <ul>
 <li><strong>Our yardsticks cannot see small changes.</strong> The 58 track the public board to within about 0.02, and T3 against T2 moved them in opposite directions. Only changes worth more than about 0.02 can be judged without more validation data.</li>
-<li><strong>We are about 0.07 AUC behind the leaders</strong> (0.893 against 0.956 to 0.959 on the public board when last checked; it was 0.2 before the language-model labels). With under four weeks left, only large changes are worth our GPU time.</li>
+<li><strong>We are about 0.055 AUC behind the leaders</strong> (0.904 against 0.956 to 0.959 on the public board when last checked; it was 0.2 before the language-model labels). With under four weeks left, only large changes are worth our GPU time.</li>
 <li><strong>Label noise still limits the model.</strong> The language-model labels are right about 75% of the time by F1 (the rule reader's were 65%), and swapping them in was worth +0.125. The model averages away random errors, not systematic ones.</li>
 <li><strong>The 58 informed the label prompt.</strong> The language model's definitions were written from what we learned on the 58. The public leaderboard (0.886 against a REAL AUC of 0.874) shows this did not flatter the score, but a paper must still say it.</li>
 <li><strong>The 58 are a small, noisy yardstick.</strong> A few hundredths on one finding is usually not real.</li>
