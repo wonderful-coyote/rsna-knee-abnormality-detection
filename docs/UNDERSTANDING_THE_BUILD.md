@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (preprocessing v6: 224 px around the knee, series chosen by their own geometry). Every number
+**Last updated: 2026-09-26** (T3: 224 px cache trained, REAL AUC 0.868, no measurable change from 0.874). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1889,6 +1889,61 @@ in REAL AUC is the effect of the labels alone.
   second time the REAL AUC predicted the leaderboard (T1: 0.749 against 0.754;
   T2: 0.874 against 0.886), so it can be trusted to judge the next changes.
 
+
+### 14.11 The third training run: more pixels on the knee
+
+Same script family (v7), labels (`labels_llm.csv`), split and settings as T2;
+the one change was the cache: preprocess v6, 224 pixels on a 0.71 mm grid
+cropped around the knee, series chosen by their geometry (Section 13.9 and
+13.10), instead of whole images shrunk to 160.
+
+| Epoch | Loss | Derived AUC | REAL AUC | Saved? |
+|---|---|---|---|---|
+| 0 | 0.974 | 0.752 | 0.794 | yes |
+| 1 | 0.913 | 0.781 | 0.832 | yes |
+| 2 | 0.873 | 0.805 | 0.830 | yes |
+| 3 | 0.838 | 0.820 | 0.849 | yes |
+| 4 | 0.802 | 0.838 | 0.858 | yes |
+| 5 | 0.758 | 0.843 | 0.868 | yes: best |
+| 6 | 0.704 | 0.842 | 0.860 |  |
+| 7 | 0.633 | 0.836 | 0.860 |  |
+| 8 | 0.560 | 0.835 | 0.863 |  |
+| 9 | 0.508 | 0.826 | 0.851 |  |
+| 10 | 0.474 | 0.822 | 0.848 |  |
+| 11 | 0.460 | 0.820 | 0.844 |  |
+
+| Finding | T2, 160 px | T3, 224 px crop | Change |
+|---|---|---|---|
+| ACL | 0.955 | 0.903 | -0.052 |
+| MCL | 0.889 | 0.939 | +0.050 |
+| Medial Meniscus | 0.844 | 0.875 | +0.031 |
+| Lateral Meniscus | 0.775 | 0.755 | -0.020 |
+| Medial OA | 0.941 | 0.974 | +0.033 |
+| Lateral OA | 0.797 | 0.783 | -0.014 |
+| PF OA | 0.781 | 0.830 | +0.049 |
+| Effusion | 0.889 | 0.871 | -0.018 |
+| Synovitis | 0.835 | 0.740 | -0.095 |
+| Baker's | 0.976 | 0.973 | -0.003 |
+| Contusion | 0.888 | 0.879 | -0.009 |
+| Fracture | 0.921 | 0.896 | -0.025 |
+| **Macro** | **0.874** | **0.868** | **-0.006** |
+
+**A null result.** REAL AUC 0.874 to 0.868, derived AUC 0.838 to 0.843: both
+changes are well inside the noise (on 58 studies, under about 0.02 can be luck).
+This time the derived AUC *is* comparable between runs, because the labels are
+the same, and it barely moved either. Per finding the changes go both ways
+(MCL and PF OA +0.05, Synovitis -0.10, ACL -0.05), as noise does with 9 to 27
+positives. The hypothesis in 14.9 that thin meniscal tears were lost at 160
+pixels is **not confirmed**: Medial Meniscus moved +0.03. Both runs peaked at
+epoch 5. An epoch took 7.4 minutes against 3.6, twice as long, as estimated.
+
+**What it means.** With this backbone (ResNet18, pretrained on ordinary photos at
+224 pixels) and this recipe, more pixels on the knee alone do not help
+measurably. The limit is elsewhere: the backbone, one series per plane, the
+training recipe, or the labels and report silence. The v6 cache is kept as the
+base anyway: it also fixed the oblique-series choice, and its images are the
+same scale on every scanner.
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -2143,7 +2198,7 @@ you will meet again.
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
-| Training T3 on the v6 cache (train v7) | next | compare REAL AUC with T2's 0.874 |
+| Training T3 on the v6 cache (train v7) | done | best epoch 5: REAL AUC **0.868** (T2 0.874): no measurable change; submission to check on the larger public test |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 

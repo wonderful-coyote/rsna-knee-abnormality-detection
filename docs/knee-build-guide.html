@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-26 · preprocessing v6: 224 px around the knee, series chosen by their own geometry · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-26 · T3: 224 px cache trained, REAL AUC 0.868, no measurable change from 0.874 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1372,6 +1372,14 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </ul>
 <div class="caveat"><b>An honest caveat for the paper</b>The language model's prompt definitions (small effusions count; synovitis not inferred from effusion; marrow oedema from arthritis or fracture is not a contusion) were written from what we learned on the 58. The labels therefore carry a little knowledge of the 58, so 0.874 may be somewhat optimistic. The leaderboard is the independent check, which is why this model is submitted before anything else changes.</div>
 <div class="why"><b>The leaderboard answered it: 0.886</b>On the public test, slightly <em>above</em> the REAL AUC of 0.874. The 58 did not flatter the model. And for the second time the REAL AUC predicted the leaderboard (T1: 0.749 against 0.754; T2: 0.874 against 0.886), so it can be trusted to judge the next changes.</div>
+<h3>The third training run: more pixels on the knee</h3>
+<p>Same labels, split and settings as T2; the one change was the cache: 224 pixels on a 0.71 mm grid cropped around the knee, series chosen by their geometry, instead of whole images shrunk to 160. Best epoch 5 again; 7.4 minutes an epoch against 3.6.</p>
+<div class="tbl"><table>
+<tr><th>Finding</th><th class="r">T2, 160 px</th><th class="r">T3, 224 px crop</th><th class="r">Change</th></tr>
+<tr><td>ACL</td><td class="r">0.955</td><td class="r">0.903</td><td class="r">-0.052</td></tr><tr><td>MCL</td><td class="r">0.889</td><td class="r">0.939</td><td class="r">+0.050</td></tr><tr><td>Medial Meniscus</td><td class="r">0.844</td><td class="r">0.875</td><td class="r">+0.031</td></tr><tr><td>Lateral Meniscus</td><td class="r">0.775</td><td class="r">0.755</td><td class="r">-0.020</td></tr><tr><td>Medial OA</td><td class="r">0.941</td><td class="r">0.974</td><td class="r">+0.033</td></tr><tr><td>Lateral OA</td><td class="r">0.797</td><td class="r">0.783</td><td class="r">-0.014</td></tr><tr><td>PF OA</td><td class="r">0.781</td><td class="r">0.830</td><td class="r">+0.049</td></tr><tr><td>Effusion</td><td class="r">0.889</td><td class="r">0.871</td><td class="r">-0.018</td></tr><tr><td>Synovitis</td><td class="r">0.835</td><td class="r">0.740</td><td class="r">-0.095</td></tr><tr><td>Baker&#39;s</td><td class="r">0.976</td><td class="r">0.973</td><td class="r">-0.003</td></tr><tr><td>Contusion</td><td class="r">0.888</td><td class="r">0.879</td><td class="r">-0.009</td></tr><tr><td>Fracture</td><td class="r">0.921</td><td class="r">0.896</td><td class="r">-0.025</td></tr>
+<tr><td class="hl">Macro</td><td class="r hl">0.874</td><td class="r hl">0.868</td><td class="r hl">-0.006</td></tr>
+</table></div>
+<div class="caveat"><b>A null result</b>REAL AUC 0.874 to 0.868 and derived AUC 0.838 to 0.843 (comparable this time: same labels) are both well inside the noise. Per finding the changes go both ways (MCL and PF OA +0.05, Synovitis -0.10), as noise does. The idea that thin meniscal tears were lost at 160 pixels is not confirmed (Medial Meniscus +0.03). With this backbone and recipe, more pixels alone do not help measurably; the limit is elsewhere: the backbone, one series per plane, the recipe, or the labels. The v6 cache stays as the base: it also fixed the oblique-series choice.</div>
 </section>
 
 <section class="ch col" id="c15">
@@ -1511,7 +1519,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training on language-model labels (v4)</td><td>done</td><td>best epoch 5: <strong>REAL AUC 0.874</strong> (+0.125, labels alone)</td></tr>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
-<tr><td>Training T3 on the v6 cache (train v7)</td><td>next</td><td>compare REAL AUC with T2's 0.874</td></tr>
+<tr><td>Training T3 on the v6 cache (train v7)</td><td>done</td><td>best epoch 5: REAL AUC <strong>0.868</strong> (T2 0.874): no measurable change</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 <tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760)</td></tr>
 </table></div>
