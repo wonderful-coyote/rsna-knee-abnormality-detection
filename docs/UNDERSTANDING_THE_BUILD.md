@@ -2235,7 +2235,13 @@ the data differently: a natural first pair, and it costs no training.
 **Attaching an older model.** Kaggle attaches one version per notebook, and T2
 and T3 are two versions of the same training notebook. So the older one is
 turned into a private dataset: open that training version, Output, *New
-Dataset* (Private), then attach it like any input.
+Dataset* (Private), then attach it like any input. Once a notebook's output has
+a dataset, Kaggle offers *Add version* instead; **never** use it for a different
+model: attaching a dataset takes its newest version, so the old model would be
+silently replaced. Download the model file and upload it as a new private
+dataset instead. Which Kaggle version holds which model is tabled in
+`docs/EXPERIMENTS.md` ("Which Kaggle version holds what"): Kaggle versions,
+script versions and experiment names are three different numbering systems.
 
 **Tests:** in the synthetic end-to-end run a second model is trained on whole
 images; the submission with both finds two models and two preparations, skips a

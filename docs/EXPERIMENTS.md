@@ -57,3 +57,37 @@ fooling ourselves: a result that is not in this table did not happen.
 | P10 | 2026-09-26 | preprocess v6 full run, secondary (not fat-suppressed), same settings | **22 min, 15.9 GB**; second series found: sagittal 4,260 (96.7%), coronal 3,249 (73.7%), axial 857 (19.4%); 1 study with none; 0 unreadable; standard over oblique in 152 slots; preview shows T1/PD images (fat bright), as intended |
 | P11 | 2026-09-26 | submission v6 with the T3 checkpoint: crop and geometry on test scans, Internet off | 0.2 min, 3 rows x 13 columns, sides 2 by position + 1 by tag, 0 unreadable; public leaderboard **0.893** |
 | P12 | 2026-09-26 | submission v7, ensemble of 2, check on the 58 on | 1.1 min on the 3 public studies (the check on the 58, prepared two ways, is most of it); 0 unreadable; public leaderboard **0.904** |
+
+## Which Kaggle version holds what
+
+Three numbering systems meet here, and they must not be confused: **Kaggle
+versions** count every save of one notebook (cancelled ones included), **script
+versions** are the `SCRIPT_VERSION` line each script prints first, and
+**experiment names** (T1, E1, ...) are this ledger's. Kept so every result can be
+traced to the exact saved version that produced it.
+
+**train_image_model notebook**
+
+| Kaggle version | Run time | Experiment | Script | Kept as |
+|---|---|---|---|---|
+| Version 1 | 57 min | T1 | train v2 | (not reused) |
+| Version 2 | 44 min | T2 | train v4 | private dataset `knee-model-t2` |
+| Version 3 | cancelled at 0 s | none | | |
+| Version 4 | 1 h 29 min | T3 | train v7 | private dataset `knee-model-t3` |
+| Version 5 | cancelled at 0 s | none | | |
+| Version 6 | 2 h 45 min | T4 | train v8 | attached directly (latest version) |
+
+**make_submission notebook**
+
+| Kaggle version | Submits | Script | Public score |
+|---|---|---|---|
+| Version 3 | T1 | submit v3 | 0.754 |
+| Version 4 | T2 | submit v3 | 0.886 |
+| Version 5 | T3 | submit v6 | 0.893 |
+| Version 7 | E1 = T2 + T3 | submit v7 | 0.904 |
+| next save | E2 = T2 + T3 + T4 | submit v8 | pending |
+
+Older models are attached as private datasets made from their training version's
+output, because Kaggle attaches only one version of a notebook at a time. Never
+use "Add version" on such a dataset for a different model: attaching the dataset
+takes its newest version, so the old model would silently be replaced.
