@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-25 · the guide goes live on Vercel, behind a password · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-26 · language-model labels for all 4,407 studies · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -756,7 +756,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>Trial first, then commit.</strong> Run a small slice interactively (<code>LIMIT = 50</code>, or stop after epoch 0), then the full job as a background Save &amp; Run All.</li>
 </ol>
 <h3>What happened to the earlier library</h3>
-<p>Before the data was measured, the repo was scaffolded as a Python package (<code>src/</code>), including a second label reader that would send each report to a large language model through a paid batch API, with a queue for human review where the two readers disagreed. It is tested and still in the repo. We then restarted around paste-able scripts, and <strong>the language-model path was never run</strong>. The live pipeline uses the rule-based reader alone.</p>
+<p>Before the data was measured, the repo was scaffolded as a Python package (<code>src/</code>), including a second label reader that would send each report to a large language model through a paid batch API, with a queue for human review where the two readers disagreed. It is tested and still in the repo. We then restarted around paste-able scripts, and <strong>the language-model path in <code>src/</code> was never run</strong>. The language-model reader the live pipeline now uses is a separate, new script, <code>kaggle/labels_llm.py</code>, which runs an open model inside Kaggle (Chapter 12).</p>
 </section>
 
 <section class="ch col" id="c11">
@@ -934,7 +934,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </table></div>
 <div class="caveat"><b>Somewhat optimistic</b>The 58 were used both to improve the reader (we read its errors) and to measure it, so 0.650 is probably a little high for reports it has never seen.</div>
 <p><strong>Open lead:</strong> several Medial Meniscus misses call the meniscus <strong>degenerated</strong> rather than torn: Turkish "grade II dejenerasyon", Croatian "degenerativno promijenjen", Greek "εκφύλιση". The ground truth may count degeneration as positive. That is the next hypothesis for the harness.</p>
-<h3>A second reader: a language model (built, not yet run)</h3>
+<h3>A second reader: a language model</h3>
 <p><code>kaggle/labels_llm.py</code> asks an open language model, <strong>Qwen3-8B</strong>, to read every report and say, for each finding, whether the report calls it <strong>present</strong>, <strong>uncertain</strong>, <strong>absent</strong>, or does <strong>not mention</strong> it. It runs inside a Kaggle notebook on two T4 GPUs.</p>
 <div class="why"><b>Why an open model run inside Kaggle</b>The competition host has confirmed that sending reports to a commercial AI service is allowed (rule 2.6.b; see mistake 24, where I had said otherwise). We still run an open model because it is <strong>free</strong> and <strong>repeatable</strong>: a journal reviewer can re-run exactly this model in five years, while a commercial model version can be retired. Qwen3-8B is Apache-2.0 licensed, which satisfies rule 3.6.c.</div>
 <p><strong>What it carries over from the rule reader:</strong> the prompt's definitions encode what the hypothesis tests established. Small effusions count, synovitis is not inferred from effusion alone, and marrow oedema attributed to osteoarthritis or fracture is not a contusion.</p>
@@ -975,6 +975,26 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p><strong>Before the full run (v5): a time budget.</strong> All 4,407 reports take about 7 hours at the trial's speed (an estimate), close to Kaggle's 9-hour limit, and a background run that is cut off may lose its output. v5 stops starting new batches after 480 minutes, saves everything read so far and prints INCOMPLETE with instructions; the next version, with this one's output attached, continues. Each saved version includes the earlier answers, so only the latest ever needs attaching.</p>
 <div class="caveat"><b>The full run crashed after about 3,000 reports</b>On the longest reports, the batch splitter split, but each retry had <strong>less</strong> free memory than the last: 797, 317, 157, 77, then 15 MB. Splitting should free memory, so something held it: the retry ran <em>inside</em> Python's error handler, and while an error is being handled Python keeps the whole failed attempt alive, GPU data included. Version 6 leaves the handler first, frees the memory, then retries. A test builds an object inside a failing attempt and checks it is gone before the retry; against v5's structure the same test finds it still alive. A single report that cannot fit even alone is now recorded as unreadable instead of ending a multi-hour run.</div>
 <p><strong>Reproducibility, checked.</strong> Version 6's trial on the 58, in a fresh session, gave <strong>exactly</strong> the same F1 and target AUC as version 3's on every finding, to three decimals. The model always takes its single most likely answer (greedy decoding, no sampling), so the same report gets the same label every time. Expected, and now measured, which is what a paper needs; it also shows the memory fix changed no answers.</p>
+<h4>The full run: all 4,407 studies, none unreadable</h4>
+<div class="tbl"><table>
+<tr><td>Studies labelled</td><td>4,407 (58 carried over from the trial, 4,349 read in this run)</td></tr>
+<tr><td>Unreadable replies</td><td><strong>0</strong></td></tr>
+<tr><td>Time for the 4,349</td><td>about 6.4 hours: 5.3 s per report on average, 2.9 s for the shortest reports, about 7 s for the longest</td></tr>
+<tr><td>Memory</td><td>from about report 3,200, most groups of 16 overflowed and were read as 8 + 8; no group ever needed to go smaller, and nothing crashed</td></tr>
+</table></div>
+<ul>
+<li><strong>The v6 fix held.</strong> v5 crashed at about 3,008 in a cascade down to single reports. v6 went through the longest reports with every split stopping at 8 + 8: evidence the fix works on real data, not only in the test.</li>
+<li><strong>The score table is the trial's, not a new measurement.</strong> The 58 were read in the trial and carried over, so their scores match by construction. The reproducibility check above is the evidence that re-reading them would give the same answers.</li>
+<li><strong>Which input was attached changed the cost, not the result.</strong> The trial version was attached instead of the crashed full run, so the run resumed from 58 answers, not about 3,000, and re-read 4,349 reports: about 6.4 hours instead of about 2 (mistake 30). With greedy decoding the labels are the same either way, and every label now comes from one script version in one run, which is cleaner to report.</li>
+<li><strong>Languages, as the model named them:</strong> English 1,736, Spanish 682, Turkish 546, Croatian 380, Greek 321, German 262, Bulgarian 220, Dutch 153, French 81, Serbian 26. The earlier character-based guess could not name about 12% and guessed 2.3% Polish; the model names no Polish and 626 reports in Croatian, Bulgarian or Serbian, so those were probably the unnamed ones. Not checked by hand.</li>
+</ul>
+<p><strong>Improvements for version 7</strong>, for any future re-run; none changes an answer:</p>
+<ol class="steps">
+<li>After a group of 16 overflows, keep using groups of 8 instead of trying 16 and failing again: the stretch after report 3,200 would take about a third less time.</li>
+<li>Predict the time left from the recent speed, not the whole-run average: at report 3,408 it said "77 min to go" when the recent rate implied about 2 hours.</li>
+<li>Print which attached file it resumed from and how many answers it held, so a wrongly attached version shows on the first line.</li>
+<li>Print the right "Next" advice after a full run (v6 prints the trial's advice whatever the run was).</li>
+</ol>
 </section>
 
 <section class="ch col" id="c13">
@@ -1388,6 +1408,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="r">27</td><td>One fixed batch size for reports sorted by length</td><td>out of GPU memory on the second batch</td><td>Memory need grows with batch size times length: leave headroom, shrink the batch when it overflows</td></tr>
 <tr><td class="r">28</td><td>Any CSV with a study id and label columns counted as a label source</td><td>the submission file was listed, scored as all nan</td><td>Say what a thing is, not what it looks like: exclude files holding test studies by name</td></tr>
 <tr><td class="r">29</td><td>Retried a failed GPU batch from inside the error handler</td><td>each retry had less memory free (797 to 15 MB); a 4-hour run crashed</td><td>An exception keeps the failed attempt alive: leave the handler, free memory, then retry; never let one item end a long run</td></tr>
+<tr><td class="r">30</td><td>Attached the notebook's latest version (the trial) instead of the crashed full run to resume from</td><td>first log line said <code>58 already read</code>, not about 3,000; 4,349 reports re-read, about 4 hours more than needed</td><td>Kaggle attaches the latest version unless you pick one; read the resume count on the first line before walking away, and make the script name the file it resumed from</td></tr>
 </table></div>
 </section>
 
@@ -1403,7 +1424,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Preprocessing (v2)</td><td>saved on Kaggle</td><td>4,407 studies, 0 errors, side known for 98.3%</td></tr>
 <tr><td>Training (v2)</td><td>done</td><td>best epoch 4: derived AUC 0.800, <strong>REAL AUC 0.749</strong></td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
-<tr><td>Language-model labels (v3)</td><td>trial on the 58 done</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> (rule reader 0.650 / 0.760); full run next</td></tr>
+<tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760); retraining on them next</td></tr>
 </table></div>
 <p>The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline works end to end and our own measurement predicts the leaderboard. The distance to the top, about 0.2, is the problem the next weeks have to solve.</p>
 </section>
@@ -1412,7 +1433,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">19</span>What to try next, roughly in order of value</h2>
 <p><strong>Re-ranked after the forum reading.</strong> Each change is judged by the REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed by a submission. One change at a time; every result goes into <code>docs/EXPERIMENTS.md</code>.</p>
 <ol class="steps">
-<li><strong>Run the language-model reader on all 4,407 reports.</strong> The trial beat the rule reader (target AUC 0.837 against 0.760). About 7 hours at the trial's speed (an estimate); answers are saved as they arrive, so a run cut off at 9 hours resumes. Then <strong>retrain with only the labels changed</strong> (<code>LABELS_FILE = "labels_llm.csv"</code>), so the REAL AUC difference measures the labels alone.</li>
+<li><strong>Retrain with only the labels changed</strong> (<code>LABELS_FILE = "labels_llm.csv"</code>). The language-model labels now cover all 4,407 studies and beat the rule reader on the 58 (target AUC 0.837 against 0.760). Same cache, same split (seed 42 gives the same 3,915 / 434 studies), same settings, so the REAL AUC difference from 0.749 measures the labels alone. The derived AUC is <strong>not</strong> comparable between the two runs: each is scored against its own labels.</li>
 <li><strong>Rebuild the image input,</strong> the larger part of the gap: crop to the knee at 224, then 336 pixels; more than one series per plane (fat-suppressed and not), with a mask for missing ones; consecutive slices around the centre of the stack. A new cache, planned against the 20 GB output cap before it is run.</li>
 <li><strong>A stronger pretrained backbone:</strong> DINOv2-small (public, Apache-2.0), compared with ResNet18 on the same cache and nothing else changed.</li>
 <li><strong>Train properly:</strong> five-fold cross-validation, early stopping (the baseline peaked at epoch 4 of 12), and explicit handling of report silence.</li>
@@ -1469,8 +1490,8 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">22</span>Questions you should be able to answer</h2>
 <dl class="qa">
 <dt>Why not just train on the 58 labelled studies?</dt><dd>Fifty-eight is far too few to learn twelve findings from 3-D images, and it is the only honest yardstick we have. Train on it and nothing is left to measure with.</dd>
-<dt>Where do the training labels come from?</dt><dd>A multilingual rule-based reader of the reports, with negation, hedging, normality assertions, section filtering and context suppression. Macro F1 0.650 against the 58.</dd>
-<dt>Why rules and not a language model?</dt><dd>Free, offline, runs inside Kaggle, and every label traces to the words that produced it. A language-model reader was built but not used; it remains an option.</dd>
+<dt>Where do the training labels come from?</dt><dd>From the reports, read two ways. The baseline used a multilingual rule-based reader (negation, hedging, normality assertions, section filtering, context suppression): macro F1 0.650 against the 58. An open language model (Qwen3-8B, run inside Kaggle) now reads all 4,407 reports: macro F1 0.751, target AUC 0.837 against the rule reader's 0.760.</dd>
+<dt>Why two readers, rules and a language model?</dt><dd>The rule reader came first: free, offline, and every label traces to the words that produced it. The language model reads negation, hedging and ten languages better (better on 10 of 12 findings), but its errors are harder to inspect. Keeping both lets us measure each against the 58 and train on either with one setting changed, so the effect of the labels alone can be measured.</dd>
 <dt>How do you know the labels are good enough?</dt><dd>They are measured against the 58 every round, with counts beside rates. They are imperfect, so the model trains on soft targets reflecting how certain each label is.</dd>
 <dt>What does the model actually look at?</dt><dd>One fluid-sensitive series per plane, 24 slices each, 160 × 160, consistently oriented, with left knees mirrored to look like right knees.</dd>
 <dt>How do you know which knee it is?</dt><dd>The DICOM tag or description when present; otherwise the knee's x position, since DICOM x increases towards the patient's left and the knee sits off the midline. It agreed with the written side on 98.8% of 2,282 studies.</dd>
@@ -1572,7 +1593,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><th>Notebook</th><th>Accelerator</th><th>Internet</th><th>Inputs</th><th>Runtime</th></tr>
 <tr><td>labels_from_reports</td><td>CPU</td><td>Off</td><td>competition</td><td>~3 min</td></tr>
 <tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>~34 min full</td></tr>
-<tr><td>labels_llm</td><td>GPU T4 x2</td><td><strong>On</strong></td><td>competition (+ label files to compare)</td><td>trial ~10 min</td></tr>
+<tr><td>labels_llm</td><td>GPU T4 x2</td><td><strong>On</strong></td><td>competition (+ label files to compare; + an earlier version to resume)</td><td>trial ~10 min; full run about 6.5 h</td></tr>
 <tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks</td><td>~3.6 min / epoch; <code>LABELS_FILE</code> picks the labels</td></tr>
 <tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook</td><td>v3: 0.1 min on 3 public studies (v2 took 14.1)</td></tr>
 <tr><td>03_which_knee</td><td>CPU</td><td>Off</td><td>competition</td><td>~5 min</td></tr>

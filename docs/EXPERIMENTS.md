@@ -27,13 +27,14 @@ fooling ourselves: a result that is not in this table did not happen.
 | L9 | 2026-09-25 | Qwen3-8B, trial on the 58, memory headroom + split on overflow | labels_llm v3 | **0.751** | **0.837** (rule reader L8: 0.760) | 0 unreadable; 5.5-5.7 s/report; better on 10 of 12 findings; worse on MCL (0.874 vs 0.906) and Lateral Meniscus (0.781 vs 0.825); 25/240 expert positives silent; Effusion AUC 0.674; degeneration as weak positive: Medial 0.902 to 0.911, Lateral 0.781 to 0.817 |
 | L10a | 2026-09-25 | Qwen3-8B, all 4,407 reports | labels_llm v5 | crashed | crashed | 3,008+ read at 2.9-4.9 s each (about 4 h), then out of GPU memory on the longest reports; each split retry had less memory free (797 -> 317 -> 157 -> 77 -> 15 MB): the retry leaked the failed attempt. Fixed in v6 |
 | L9c | 2026-09-25 | reproducibility check: v6 trial on the 58, fresh session | labels_llm v6 | **0.751** | **0.837** | identical to L9 on every finding to 3 decimals: greedy decoding gives the same labels run to run; the memory fix changed no answers; 0 unreadable; 5.2 s/report |
-| L10 | pending | Qwen3-8B, all 4,407 reports | labels_llm v6 | | | |
+| L10 | 2026-09-26 | Qwen3-8B, all 4,407 reports; resumed from the trial's 58 (the trial version was attached, not the crashed L10a run, so 4,349 were re-read) | labels_llm v6 | **0.751** | **0.837** | complete: 4,407 studies, **0 unreadable**, no crash. 4,349 read in about 6.4 h (average 5.3 s/report: 2.9 early, about 7 at the end). From about report 3,200 most groups of 16 overflowed GPU memory and were read as 8 + 8, never smaller: the v6 fix held. Scores are the 58's, carried over from the trial, so identical to L9c by construction (not a new check). Languages as named by the model: English 1,736, Spanish 682, Turkish 546, Croatian 380, Greek 321, German 262, Bulgarian 220, Dutch 153, French 81, Serbian 26 (unverified). Used for T2 |
 
 ## Image models
 
 | ID | Date | Change from previous | Labels | Scripts | Best epoch | Derived AUC | REAL AUC (58) | Public LB | Notes |
 |---|---|---|---|---|---|---|---|---|---|
 | T1 | 2026-09-24 | baseline: ResNet18 + gated attention, 3 planes x 24 slices, 160 px, left knees mirrored, 12 epochs | L8 | preprocess v2, train v2 | 4 of 12 | 0.800 | **0.749** | **0.754** (submit v3) | overfits after epoch 4; per-finding REAL AUC in guide 14.9 |
+| T2 | pending | T1 with only the labels changed: `LABELS_FILE = "labels_llm.csv"` | L10 | preprocess v2, train v4 | | not comparable with T1 (different derived labels) | | | the REAL AUC difference from T1 measures the labels alone |
 
 ## Pipeline and runtime
 
