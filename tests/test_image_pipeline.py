@@ -135,8 +135,10 @@ PLANE_GEOMETRY = {
 
 
 def write_series(folder, plane, n=6, size=24, seed=0, laterality="", description="",
-                 bright=False, reverse_files=False, flip_row=False, offset_x=0.0):
-    row, col, axis = PLANE_GEOMETRY[plane]
+                 bright=False, reverse_files=False, flip_row=False, offset_x=0.0, geometry=None):
+    # geometry: write the slices as THAT plane whatever the folder is labelled,
+    # the way a series with a wrong CSV label looks.
+    row, col, axis = PLANE_GEOMETRY[geometry or plane]
     if flip_row:
         row = tuple(-v for v in row)
     order = range(n)[::-1] if reverse_files else range(n)
@@ -428,6 +430,90 @@ def test_preprocess_refuses_a_cache_over_the_output_limit(tmp_path):
     assert not (tmp_path / "cache_images.npy").exists()
 
 
+# --- 2c. v5: a series whose CSV plane label is wrong ------------------------------
+def _rotated(plane, degrees):
+    """The plane's (row, col) turned about the axis in its image, as a tilted scan is."""
+    row, col, _ = PLANE_GEOMETRY[plane]
+    a = np.radians(degrees)
+    row = np.array(row, float) * np.cos(a) + np.cross(col, row) * np.sin(a)
+    return SimpleNamespace(ImageOrientationPatient=[*row, *col])
+
+
+@pytest.mark.parametrize("plane", ["Sagittal", "Coronal", "Axial"])
+def test_plane_from_orientation(vol, plane):
+    row, col, _ = PLANE_GEOMETRY[plane]
+    assert vol.plane_from_orientation(SimpleNamespace(ImageOrientationPatient=[*row, *col])) == plane
+    # knee planes are routinely tilted 10-20 degrees: still the same plane
+    assert vol.plane_from_orientation(_rotated(plane, 20)) == plane
+    # halfway between two planes the geometry cannot overrule a label
+    assert vol.plane_from_orientation(_rotated(plane, 45)) is None
+
+
+def test_plane_from_orientation_without_geometry(vol):
+    assert vol.plane_from_orientation(SimpleNamespace()) is None
+
+
+def _mislabelled_study(root, second_is_coronal=True):
+    """A study whose first 'Coronal' series is really axial, as in the v4 preview."""
+    comp = root / "comp"
+    rows = []
+    for name, plane, fluid, geometry in (
+            ("s", "Sagittal", 1, None), ("a", "Axial", 1, None),
+            ("c1", "Coronal", 1, "Axial"),                 # labelled coronal, really axial
+            *((("c2", "Coronal", 0, None),) if second_is_coronal else ())):
+        write_series(comp / "train_series" / "7.1" / name, plane, n=3, geometry=geometry,
+                     seed=len(rows), laterality="R")
+        rows.append({ID: "7.1", "SeriesInstanceUID": name, "Fluid_Sensitive": fluid,
+                     "Anatomical_Plane": plane})
+    return comp, pd.DataFrame(rows)
+
+
+def test_mislabelled_series_is_skipped_for_the_next_one(vol, tmp_path):
+    comp, table = _mislabelled_study(tmp_path)
+    volume, meta = vol.prepare_study(comp, "train", "7.1", table, 3, 24, check_plane=True)
+    right, *_ = vol.load_series(comp / "train_series" / "7.1" / "c2", 3, 24)
+    np.testing.assert_array_equal(volume[1], right)
+    assert meta["plane_mismatch"] == "Coronal>Axial;" and meta["planes"] == 7
+
+
+def test_mislabelled_series_alone_leaves_the_slot_empty(vol, tmp_path):
+    # Missing is better than wrong: the model can ignore a missing plane, but
+    # an axial image in the coronal slot would be read as coronal anatomy.
+    comp, table = _mislabelled_study(tmp_path, second_is_coronal=False)
+    volume, meta = vol.prepare_study(comp, "train", "7.1", table, 3, 24, check_plane=True)
+    assert meta["planes"] == 0b101 and not volume[1].any()
+    assert meta["plane_mismatch"] == "Coronal>Axial;" and meta["error"] == ""
+
+
+def test_plane_check_off_keeps_the_old_choice(vol, tmp_path):
+    # The 0.886 model was trained without the check; its submission must
+    # prepare test studies the same way, mislabelled series included.
+    comp, table = _mislabelled_study(tmp_path)
+    volume, meta = vol.prepare_study(comp, "train", "7.1", table, 3, 24)
+    wrong, *_ = vol.load_series(comp / "train_series" / "7.1" / "c1", 3, 24)
+    np.testing.assert_array_equal(volume[1], wrong)
+    assert meta["plane_mismatch"] == ""
+
+
+@pytest.mark.slow
+def test_preprocess_report_counts_wrong_plane_labels(tmp_path):
+    inputs = tmp_path / "input"
+    comp = make_competition(inputs, n_train=2, n_test=1)
+    # Study 0's fat-suppressed "Coronal" series is rewritten as an axial stack.
+    folder = comp / "train_series" / "1.9.False.0" / "1.9.False.0.1.1"
+    for f in folder.iterdir():
+        f.unlink()
+    write_series(folder, "Coronal", n=5, geometry="Axial")
+    out = run(PREPROCESS, configure(PREPROCESS.read_text(), {
+        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 24 ": "N_SLICES = 4 ",
+        "SIZE = 224 ": "SIZE = 32 ", "CROP_MM = 160 ": "CROP_MM = 12 ", "WORKERS = 4 ": "WORKERS = 2 "}),
+        {**os.environ, "KNEE_INPUT_ROOT": str(inputs), "KNEE_WORKING": str(tmp_path)}, tmp_path)
+    assert "PLANE LABEL WRONG (CSV says one plane, the images another): 1 studies" in out
+    assert re.search(r"labelled Coronal\s+but really Axial\s+1 series\s+\(0 of those studies", out)
+    index = pd.read_csv(tmp_path / "cache_index.csv")
+    assert index.loc[0, "planes"] == 7               # the plain coronal series took the slot
+
+
 # --- 3. end to end ---------------------------------------------------------------------
 def configure(source, replacements):
     # Anchored to the start of a line, so a comment that quotes a setting
@@ -513,6 +599,7 @@ def test_three_notebooks_run_end_to_end(tmp_path):
               {**env, "KNEE_WORKING": str(pre_out)}, tmp_path)
     assert out.splitlines()[0].startswith("preprocess_images.py  v")
     assert "SCANNER FIELD OF VIEW" in out and (pre_out / "cache_preview.png").exists()
+    assert "PLANE LABEL WRONG (CSV says one plane, the images another): 0 studies" in out
     index = pd.read_csv(pre_out / "cache_index.csv")
     cache = np.load(pre_out / "cache_images.npy", mmap_mode="r")
     assert cache.shape == (12, 3, 4, 32, 32)
@@ -547,13 +634,14 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     saved = torch.load(train_out / "knee_model_best.pt", map_location="cpu", weights_only=False)
     assert saved["labels"] == LABELS and saved["n_slices"] == 4 and saved["size"] == 32
     assert saved["crop_mm"] == 12              # so the submission crops test images the same way
+    assert saved["check_plane"] is True
 
     # step 4
     sub_out = tmp_path / "submission"
     sub_out.mkdir()
     out = run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
               {**env, "KNEE_WORKING": str(sub_out)}, tmp_path)
-    assert "12 mm around the knee" in out
+    assert "12 mm around the knee, plane labels checked" in out
     sample = pd.read_csv(inputs / "competitions" / "rsna-knee-abnormality-detection"
                          / "sample_submission.csv")
     submission = pd.read_csv(sub_out / "submission.csv")

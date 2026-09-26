@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (preprocessing v4 built: 224 px on a fixed physical grid around the knee). Every number
+**Last updated: 2026-09-26** (preprocessing v5: 224 px around the knee, and each series' plane checked). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -871,7 +871,7 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 230 automated tests, run locally on synthetic data
+tests/                          <- 238 automated tests, run locally on synthetic data
 docs/                           <- competition facts, data facts, this guide + its web version,
                                    EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                       <- standing instructions every Claude session reads first
@@ -1504,6 +1504,48 @@ side, and about 10% lose about 10 mm a side of thigh, calf or air. Their pixels
 are 0.31 to 0.33 mm, so 0.71 mm still averages detail away; 336 pixels (0.48 mm)
 remains a later option.
 
+### 13.10 Version 5: checking each series' plane against its own geometry
+
+**What the preview showed.** The v4 trial's preview put four studies side by
+side, sagittal, coronal and axial. In the fourth, the image in the **coronal**
+column was a round cross-section of the knee (the femoral condyles, the popliteal
+vessels below): an **axial** image. The crop could not do that; it only cuts a
+window. The series itself was labelled `Coronal` in `train_series.csv`, and every
+version so far trusted that label.
+
+**How a series' true plane is known.** Each DICOM header says which way the
+image's rows and columns run in the patient (`ImageOrientationPatient`). Their
+cross product, the **slice normal**, is the direction the stack steps in: mostly
+along x (left-right) for sagittal, y (front-back) for coronal, z (head-foot) for
+axial. The same fact already sorts the slices (13.2).
+
+**What v5 does** (`CHECK_PLANE = True`): before reading any pixels, it compares
+the geometry with the label. If the normal points **clearly** along another axis
+(a component of at least 0.8, about 37 degrees), the series is skipped and the
+plane's next series is tried; if none fits, the slot stays **empty**. Missing is
+better than wrong: the model already ignores a missing plane, but an axial image
+in the coronal slot would be read as coronal anatomy. Tilted planes are normal in
+knee MRI (sagittal along the ACL, coronal along the back of the condyles), 10 to
+20 degrees, which leaves the main component above 0.9, so they are never
+overruled; near 45 degrees the geometry cannot decide and the label stands.
+
+**The report counts it**: studies with a wrong label, which label became which
+plane, and how many studies were left without that plane.
+
+**Compatibility:** the check is off by default, recorded in the cache config and
+carried in the checkpoint (training v6), and the submission (v5) turns it on only
+for a model trained with it. The 0.886 model's submission path is unchanged.
+
+**Tests** (238 in total): each plane is recognised straight and tilted 20
+degrees, and not at 45; a series labelled coronal but written as axial is
+skipped for the plane's next series; with only that series the coronal slot is
+empty; with the check off the old choice stands; and a planted mislabelled
+series is counted in the report. Disabling the check, or loosening the
+threshold to 0.5, made the tests fail.
+
+**How common it is** will be known from the full run's report. The v4 trial
+cannot say: the preview showed four of the fifty studies. Mistake 33.
+
 **Plan:** T3 trains on the primary v4 cache alone, so it measures more pixels on
 the knee and nothing else against T2's 0.874. The crop and the higher
 resolution change together, deliberately: they are one idea (more pixels on
@@ -1929,7 +1971,7 @@ track, which rewards runtime.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (230, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (238, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
 | **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
@@ -2013,6 +2055,7 @@ you will meet again.
 | 30 | Attached the notebook's latest version (the trial) instead of the crashed full run to resume from | the first log line said `58 already read`, not about 3,000; the run re-read 4,349 reports, about 4 hours more than needed | Kaggle attaches the latest version unless you pick one; read the resume count on the first line before walking away, and make the script say which file it resumed from |
 | 31 | Predicted little or no gain from better labels | T2 gained +0.125 REAL AUC from the labels alone | A forum team's null result came from a model already at 0.903; results transfer between regimes badly. Predict, then measure, and record when the prediction was wrong |
 | 32 | Proposed keeping consecutive slices around the centre of the stack | caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments | Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane |
+| 33 | Trusted the CSV's plane labels without checking them against the images | the v4 preview showed an axial image in a coronal slot | Metadata is data too: check it against the images' own geometry, and look at the pictures, which caught what every number missed |
 
 ---
 
@@ -2028,7 +2071,7 @@ you will meet again.
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
-| Preprocessing v4 (224 px, fixed grid, crop) | trial passed; full runs (primary and secondary) next | full cache 15.9 GB; field of view median 160 mm, as cropped |
+| Preprocessing v5 (224 px, fixed grid, crop, plane check) | v4 trial passed; v5 trial, then full runs (primary and secondary) | full cache 15.9 GB; field of view median 160 mm, as cropped |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 

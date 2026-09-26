@@ -39,7 +39,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v4  (2026-09-26)"
+SCRIPT_VERSION = "make_submission.py  v5  (2026-09-26)"
 
 BATCH = 8
 WORKERS = 4
@@ -138,6 +138,35 @@ def _stack_position(ds):
         return position[axis]
     except Exception:
         return float(getattr(ds, "InstanceNumber", 0) or 0)
+
+
+# Which plane a series REALLY is, from where its slices face. The slice
+# normal (row direction x column direction) points mostly along x for a
+# sagittal stack, y for coronal, z for axial. The CSV's Anatomical_Plane
+# label was trusted until a v4 preview showed an axial image in a coronal
+# slot. Knee planes are often tilted 10-20 degrees (along the ACL, along the
+# back of the condyles), which still leaves the main component above 0.9; only
+# a normal clearly along ONE axis (component >= 0.8, about 37 degrees) is
+# allowed to overrule the label.
+AXIS_PLANE = ("Sagittal", "Coronal", "Axial")
+
+
+class PlaneMismatch(ValueError):
+    """The series' own orientation says it is a different plane from its label."""
+
+
+def plane_from_orientation(ds, clear=0.8):
+    """'Sagittal' | 'Coronal' | 'Axial' from the header's geometry, or None if unclear."""
+    row, col = _orientation(ds)
+    if row is None:
+        return None
+    normal = np.cross(row, col)
+    length = float(np.linalg.norm(normal))
+    if length == 0:
+        return None
+    normal = np.abs(normal) / length
+    axis = int(np.argmax(normal))
+    return AXIS_PLANE[axis] if normal[axis] >= clear else None
 
 
 LATERALITY_WORDS = {
@@ -275,7 +304,7 @@ def _crop_on_knee(volume, size):
     return out
 
 
-def load_series(series_dir, n_slices, size, crop_mm=None):
+def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
     """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm).
 
     crop_mm=None: each whole slice is shrunk to size x size (every model up to
@@ -283,6 +312,8 @@ def load_series(series_dir, n_slices, size, crop_mm=None):
     crop_mm=160:  each slice is put on a fixed grid of crop_mm / size mm per
     pixel, and a size x size window (crop_mm x crop_mm of patient) is cut
     around the knee. Smaller fields of view are padded with zeros.
+    expect_plane: raise PlaneMismatch, before any pixels are read, if the
+    series' geometry clearly says it is another plane.
     """
     paths = _dicom_files(series_dir)
     if not paths:
@@ -294,6 +325,10 @@ def load_series(series_dir, n_slices, size, crop_mm=None):
     shape = Counter((int(h.Rows), int(h.Columns)) for h, _ in headers).most_common(1)[0][0]
     headers = [(h, p) for h, p in headers if (int(h.Rows), int(h.Columns)) == shape]
     headers.sort(key=lambda hp: _stack_position(hp[0]))
+    if expect_plane:
+        actual = plane_from_orientation(headers[0][0])
+        if actual and actual != expect_plane:
+            raise PlaneMismatch(actual)
 
     centres = [c for c in (_centre_x(h) for h, _ in headers) if c is not None]
     centre_x = float(np.median(centres)) if centres else None
@@ -342,17 +377,19 @@ def load_series(series_dir, n_slices, size, crop_mm=None):
 
 
 def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
-                  crop_mm=None, group="primary"):
+                  crop_mm=None, group="primary", check_plane=False):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
     and its bit is left unset in meta['planes'], so the model can ignore it.
-    crop_mm and group: see load_series and candidate_series. The defaults
-    reproduce v3 exactly.
+    crop_mm and group: see load_series and candidate_series. check_plane:
+    skip a series whose own geometry says it is another plane, and try the
+    plane's next series; if none fits, the slot stays empty (missing is better
+    than wrong). The defaults reproduce v3 exactly.
     """
     volume = np.zeros((3, n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
-            "centre_x": np.nan, "position_side": "U"}
+            "centre_x": np.nan, "position_side": "U", "plane_mismatch": ""}
     rows = series_table[series_table[ID] == study_id]
     votes, centres = [], []
 
@@ -362,7 +399,11 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
             if not folder.exists():
                 continue
             try:
-                volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm)
+                volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
+                                                      plane if check_plane else None)
+            except PlaneMismatch as exc:
+                meta["plane_mismatch"] += f"{plane}>{exc};"
+                continue
             except Exception as exc:
                 meta["error"] += f"{plane}:{type(exc).__name__};"
                 continue
@@ -506,9 +547,11 @@ N, S = saved["n_slices"], saved["size"]
 # Checkpoints before train v5 have no crop_mm: they were trained on whole
 # images, and None reproduces exactly that.
 CROP_MM = saved.get("crop_mm")
+CHECK_PLANE = saved.get("check_plane", False)
 print(f"model: {saved['arch']}  epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
       f"  REAL AUC {saved['real_auc']:.3f}  ({saved['script_version']})")
-print(f"images: {N} slices x {S} px, " + (f"{CROP_MM} mm around the knee" if CROP_MM else "whole image"))
+print(f"images: {N} slices x {S} px, " + (f"{CROP_MM} mm around the knee" if CROP_MM else "whole image")
+      + (", plane labels checked" if CHECK_PLANE else ""))
 if saved["labels"] != LABELS:
     raise ValueError("The checkpoint was trained with a different label order than this "
                      "script. Use the same version of both files.")
@@ -553,7 +596,7 @@ def work(study_id):
     """Same preparation as training, via the shared block above."""
     try:
         volume, meta = prepare_study(COMP, "test", study_id, GROUPS.get(study_id, EMPTY), N, S,
-                                     CROP_MM)
+                                     CROP_MM, "primary", CHECK_PLANE)
     except Exception as exc:
         volume = np.zeros((3, N, S, S), np.uint8)
         meta = {"planes": 0, "laterality": "U", "error": f"study:{type(exc).__name__}"}
