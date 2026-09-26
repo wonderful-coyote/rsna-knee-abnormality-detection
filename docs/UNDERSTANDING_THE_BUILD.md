@@ -1991,6 +1991,26 @@ A: The findings co-occur. Each needs its own independent probability.
 A: Checkpoints are chosen on a 434-study split with derived labels. The 58 are
 only reported, never used to choose.
 
+**Q: Why not train until the loss is zero, or for more epochs?**
+A: The loss is measured against our derived labels, which are partly wrong, so
+driving it to zero means memorising the mistakes too. With soft targets it
+cannot reach zero anyway (a 0.95 target leaves about 0.2 even when fitted
+perfectly). Our first run showed it: the loss fell every epoch (1.074 to
+0.708), but the REAL AUC peaked at epoch 3 to 4 and fell to 0.720 by epoch 11.
+The aim is a high AUC on scans the model has never seen; more epochs only help
+alongside things that slow memorisation (augmentation, bigger inputs, a lower
+learning rate), which is why top teams can train for 50.
+
+**Q: What are the loss, derived AUC and REAL AUC each for?**
+A: Three numbers, three jobs. The training loss (3,915 studies, derived
+labels) checks that the model is learning at all. The derived AUC (434
+held-out studies, derived labels) picks which epoch to keep: large enough to be
+fairly steady, and using it costs nothing honest. The REAL AUC (58 studies,
+expert labels) is only reported; it is the closest thing to the leaderboard but
+too small and too precious to choose with. The derived AUC depends on which
+labels were used, so it cannot be compared between runs with different labels;
+the REAL AUC can.
+
 **Q: What is the metric, in plain words?**
 A: For each finding: if you pick one scan with it and one without, how often does
 the model score the right one higher? Average that over the twelve findings.
