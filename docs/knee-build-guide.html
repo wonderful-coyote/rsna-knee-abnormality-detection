@@ -1380,6 +1380,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="hl">Macro</td><td class="r hl">0.874</td><td class="r hl">0.868</td><td class="r hl">-0.006</td></tr>
 </table></div>
 <div class="caveat"><b>A null result</b>REAL AUC 0.874 to 0.868 and derived AUC 0.838 to 0.843 (comparable this time: same labels) are both well inside the noise. Per finding the changes go both ways (MCL and PF OA +0.05, Synovitis -0.10), as noise does. The idea that thin meniscal tears were lost at 160 pixels is not confirmed (Medial Meniscus +0.03). With this backbone and recipe, more pixels alone do not help measurably; the limit is elsewhere: the backbone, one series per plane, the recipe, or the labels. The v6 cache stays as the base: it also fixed the oblique-series choice.</div>
+<div class="why"><b>On the leaderboard: 0.893</b>The best public score so far (T2: 0.886). But REAL AUC says T3 is 0.006 worse and the board says 0.007 better, each inside its noise: the honest reading is that they perform about the same. The REAL-to-board gap grew to +0.025. <strong>Changes worth less than about 0.02 cannot be seen by either yardstick</strong>, so the next experiments should be ones that could move the score by more. The label change (+0.125 and +0.132, same sign on both) is what a real effect looks like.</div>
 </section>
 
 <section class="ch col" id="c15">
@@ -1427,6 +1428,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><th>Model</th><th class="r">REAL AUC (58)</th><th class="r">Public leaderboard</th><th class="r">Difference</th></tr>
 <tr><td>T1, rule-reader labels</td><td class="r">0.749</td><td class="r">0.754</td><td class="r">+0.005</td></tr>
 <tr><td class="hl">T2, language-model labels</td><td class="r">0.874</td><td class="r hl">0.886</td><td class="r">+0.012</td></tr>
+<tr><td class="hl">T3, 224 px cache</td><td class="r">0.868</td><td class="r hl">0.893</td><td class="r">+0.025</td></tr>
 </table></div>
 <p>Twice now the REAL AUC has predicted the public score to within about 0.01, well inside either number's noise (the public board is about 30% of the hidden test). The distance to the leaders (0.956 to 0.959 when last checked) is now about 0.07.</p>
 <div class="why"><b>The fix, v3</b>Search the shallowest folders first, stop at the first hit, and never enter <code>train_series/</code> or <code>test_series/</code>. Tests plant a file only inside a DICOM folder and check the search cannot find it. Nothing needs re-running: the same files are found, so every output is the same. It matters for the hidden test run and for the efficiency track, which rewards runtime.</div>
@@ -1519,7 +1521,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training on language-model labels (v4)</td><td>done</td><td>best epoch 5: <strong>REAL AUC 0.874</strong> (+0.125, labels alone)</td></tr>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
-<tr><td>Training T3 on the v6 cache (train v7)</td><td>done</td><td>best epoch 5: REAL AUC <strong>0.868</strong> (T2 0.874): no measurable change</td></tr>
+<tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 <tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760)</td></tr>
 </table></div>
@@ -1543,7 +1545,8 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <section class="ch col" id="c20">
 <h2 class="ch-title"><span class="n">20</span>Risks and honest limits</h2>
 <ul>
-<li><strong>We are about 0.07 AUC behind the leaders</strong> (0.886 against 0.956 to 0.959 on the public board when last checked; it was 0.2 before the language-model labels). With under four weeks left, only large changes are worth our GPU time.</li>
+<li><strong>Our yardsticks cannot see small changes.</strong> The 58 track the public board to within about 0.02, and T3 against T2 moved them in opposite directions. Only changes worth more than about 0.02 can be judged without more validation data.</li>
+<li><strong>We are about 0.07 AUC behind the leaders</strong> (0.893 against 0.956 to 0.959 on the public board when last checked; it was 0.2 before the language-model labels). With under four weeks left, only large changes are worth our GPU time.</li>
 <li><strong>Label noise still limits the model.</strong> The language-model labels are right about 75% of the time by F1 (the rule reader's were 65%), and swapping them in was worth +0.125. The model averages away random errors, not systematic ones.</li>
 <li><strong>The 58 informed the label prompt.</strong> The language model's definitions were written from what we learned on the 58. The public leaderboard (0.886 against a REAL AUC of 0.874) shows this did not flatter the score, but a paper must still say it.</li>
 <li><strong>The 58 are a small, noisy yardstick.</strong> A few hundredths on one finding is usually not real.</li>

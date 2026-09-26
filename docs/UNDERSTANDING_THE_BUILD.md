@@ -1944,6 +1944,17 @@ training recipe, or the labels and report silence. The v6 cache is kept as the
 base anyway: it also fixed the oblique-series choice, and its images are the
 same scale on every scanner.
 
+**On the leaderboard: 0.893** (T2: 0.886), the best public score so far. But
+the two yardsticks disagree in sign: REAL AUC says T3 is 0.006 worse, the public
+board says 0.007 better, and each difference is inside its own noise. The
+honest reading is that T3 and T2 perform about the same. The gap between REAL
+AUC and the public board also grew (+0.005, +0.012, now +0.025): the 58 track
+the board to within about 0.02, not better. **The practical lesson: changes
+worth less than about 0.02 cannot be seen by either yardstick**, so the next
+experiments should be ones that could move the score by more: a second series
+per plane, a stronger backbone, ensembles. The label change (+0.125 and +0.132,
+same sign on both) is what a real effect looks like.
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -2075,6 +2086,7 @@ public board, up from 0.754.
 |---|---|---|---|
 | T1, rule-reader labels | 0.749 | 0.754 | +0.005 |
 | T2, language-model labels | 0.874 | **0.886** | +0.012 |
+| T3, 224 px cache (Section 14.11) | 0.868 | **0.893** | +0.025 |
 
 Twice now the REAL AUC has predicted the public score to within about 0.01, well
 inside either number's noise (the public board is about 30% of the hidden test).
@@ -2198,7 +2210,7 @@ you will meet again.
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
-| Training T3 on the v6 cache (train v7) | done | best epoch 5: REAL AUC **0.868** (T2 0.874): no measurable change; submission to check on the larger public test |
+| Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 
@@ -2246,9 +2258,13 @@ competition allows it and it is how the field learns.
 
 ## Chapter 20. Risks and honest limits
 
-- **We are about 0.07 AUC behind the leaders** (0.886 against 0.956 to 0.959 on
+- **We are about 0.07 AUC behind the leaders** (0.893 against 0.956 to 0.959 on
   the public board when last checked; it was 0.2 before the language-model
-  labels). With under four weeks to the deadline, only large changes are worth
+  labels).
+- **Our yardsticks cannot see small changes.** The 58 track the public board to
+  within about 0.02, and T3 against T2 moved them in opposite directions. Only
+  changes worth more than about 0.02 can be judged; smaller ones need more
+  validation data (cross-validation) before they can be trusted. With under four weeks to the deadline, only large changes are worth
   our GPU time.
 - **Label noise still limits the model.** The language-model labels are right
   about 75% of the time by F1 (the rule reader's were 65%), and swapping them in
