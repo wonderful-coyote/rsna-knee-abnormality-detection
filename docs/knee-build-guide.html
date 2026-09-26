@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-26 · three-model ensemble T2 + T3 + T4: REAL AUC 0.891 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-26 · three-model ensemble T2 + T3 + T4: REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1396,7 +1396,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="hl">Macro</td><td class="r hl">0.868</td><td class="r hl">0.863</td><td class="r hl">-0.005</td></tr>
 </table></div>
 <div class="caveat"><b>A second null result</b>REAL AUC 0.868 to 0.863 is noise, but the derived AUC fell 0.843 to 0.828 on 434 studies with the same labels: if anything T4 is a little worse alone. Per finding it goes both ways (ACL, MCL, Contusion up; Medial Meniscus down 0.13, the largest move so far). Epoch 7 had the highest REAL AUC but the derived AUC chose epoch 5, as the rule requires. Two image-side changes have now not helped a single model while the ensemble did; T4 is still worth checking as a third ensemble member, since it saw images the others did not.</div>
-<p><strong>As an ensemble member it helps:</strong> T2 + T4 scored REAL AUC <strong>0.888</strong> (T2 + T3: 0.885), above both members on 8 of 12 findings. The submission reproduced T4's REAL AUC exactly (0.863), so the 6-slot path from both caches through to the submission is verified. <strong>All three together: REAL AUC 0.891</strong> (pairs 0.885 and 0.888): each member added helps a little, in a consistent direction, though the last step is too small for the 58 to prove alone.</p>
+<p><strong>As an ensemble member it helps:</strong> T2 + T4 scored REAL AUC <strong>0.888</strong> (T2 + T3: 0.885), above both members on 8 of 12 findings. The submission reproduced T4's REAL AUC exactly (0.863), so the 6-slot path from both caches through to the submission is verified. <strong>All three together: REAL AUC 0.891</strong> (pairs 0.885 and 0.888): each member added helps a little, in a consistent direction, though the last step is too small for the 58 to prove alone. <strong>On the leaderboard: 0.907</strong> (two-model ensemble 0.904): small, but the same direction on both yardsticks, so T4 earns its place as a third opinion.</p>
 </section>
 
 <section class="ch col" id="c15">
@@ -1446,6 +1446,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="hl">T2, language-model labels</td><td class="r">0.874</td><td class="r hl">0.886</td><td class="r">+0.012</td></tr>
 <tr><td class="hl">T3, 224 px cache</td><td class="r">0.868</td><td class="r hl">0.893</td><td class="r">+0.025</td></tr>
 <tr><td class="hl">Ensemble T2 + T3</td><td class="r">0.885</td><td class="r hl">0.904</td><td class="r">+0.019</td></tr>
+<tr><td class="hl">Ensemble T2 + T3 + T4</td><td class="r">0.891</td><td class="r hl">0.907</td><td class="r">+0.016</td></tr>
 </table></div>
 <p>Twice now the REAL AUC has predicted the public score to within about 0.01, well inside either number's noise (the public board is about 30% of the hidden test). The distance to the leaders (0.956 to 0.959 when last checked) is now about 0.07.</p>
 <div class="why"><b>The fix, v3</b>Search the shallowest folders first, stop at the first hit, and never enter <code>train_series/</code> or <code>test_series/</code>. Tests plant a file only inside a DICOM folder and check the search cannot find it. Nothing needs re-running: the same files are found, so every output is the same. It matters for the hidden test run and for the efficiency track, which rewards runtime.</div>
@@ -1551,7 +1552,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
 <tr><td>T4: second series per plane (train v8, submit v8)</td><td>trained</td><td>REAL AUC <strong>0.863</strong> (T3 0.868), derived 0.828 (T3 0.843): no better alone</td></tr>
-<tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>submitted</td><td>REAL AUC <strong>0.891</strong> (pairs 0.885, 0.888); leaderboard pending</td></tr>
+<tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>done, submitted</td><td>REAL AUC <strong>0.891</strong>, public leaderboard <strong>0.907</strong>: the best so far</td></tr>
 <tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.904</strong>: the best so far</td></tr>
 <tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
@@ -1578,7 +1579,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">20</span>Risks and honest limits</h2>
 <ul>
 <li><strong>Our yardsticks cannot see small changes.</strong> The 58 track the public board to within about 0.02, and T3 against T2 moved them in opposite directions. Only changes worth more than about 0.02 can be judged without more validation data.</li>
-<li><strong>We are about 0.055 AUC behind the leaders</strong> (0.904 against 0.956 to 0.959 on the public board when last checked; it was 0.2 before the language-model labels). With under four weeks left, only large changes are worth our GPU time.</li>
+<li><strong>We are about 0.05 AUC behind the leaders</strong> (0.907 against 0.956 to 0.959 on the public board when last checked; it was 0.2 before the language-model labels). With under four weeks left, only large changes are worth our GPU time.</li>
 <li><strong>Label noise still limits the model.</strong> The language-model labels are right about 75% of the time by F1 (the rule reader's were 65%), and swapping them in was worth +0.125. The model averages away random errors, not systematic ones.</li>
 <li><strong>The 58 informed the label prompt.</strong> The language model's definitions were written from what we learned on the 58. The public leaderboard (0.886 against a REAL AUC of 0.874) shows this did not flatter the score, but a paper must still say it.</li>
 <li><strong>The 58 are a small, noisy yardstick.</strong> A few hundredths on one finding is usually not real.</li>

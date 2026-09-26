@@ -39,7 +39,7 @@ fooling ourselves: a result that is not in this table did not happen.
 | E1 | 2026-09-26 | ensemble: mean of T2 (whole image, 160 px) and T3 (224 px crop) probabilities, each model's images prepared as it was trained | L10 | submit v7 | 5 and 5 | | **0.885** (T2 0.874, T3 0.868; +0.011 over the better) | **0.904** (make_submission Version 7; T3 0.893, T2 0.886: +0.011 over the better) | both yardsticks agree in sign and size. Above both members on 5 findings (Lateral Meniscus 0.783, Lateral OA 0.805, Effusion 0.907, Baker's 0.982, Contusion 0.892), below both on none. The submission recomputed each member's REAL AUC exactly as saved (0.874, 0.868): train and test preparation verified identical |
 | T4 | 2026-09-26 | T3 plus a second series per plane (6 slots: fat-suppressed and not), micro-batches of 2 studies with gradients summed to 4 | L10 | preprocess v6 (primary + secondary), train v8 | 5 of 12 | 0.828 (T3 0.843, -0.015; same labels) | **0.863** (T3 0.868, -0.005) | not submitted alone | **no better alone**; per finding ACL +0.039, MCL +0.034, Contusion +0.031, Medial Meniscus -0.132; epoch 7 had REAL 0.870 but derived chose 5; 13.7 min/epoch, 2.8 h; next: as a third ensemble member |
 | E2a | 2026-09-26 | ensemble check, not submitted: mean of T2 and T4 | L10 | submit v8 | 5 and 5 | | **0.888** (T2 0.874, T4 0.863; T2 + T3 was 0.885) | not submitted | above both members on 8 of 12 findings (MCL 0.955, Medial OA 0.963, Lateral Meniscus 0.788, Lateral OA 0.812, PF OA 0.799, Effusion 0.918, Baker's 0.991, Contusion 0.916). T4's REAL AUC recomputed exactly (0.863): the 6-slot preparation path through the submission is verified |
-| E2 | 2026-09-26 | ensemble: mean of T2, T3 and T4 | L10 | submit v8 | 5, 5, 5 | | **0.891** (T2 0.874, T3 0.868, T4 0.863; pairs: T2+T3 0.885, T2+T4 0.888) | pending | all three REAL AUCs reproduced exactly by the submission; matches or beats all three members on 6 of 12 findings (Lateral Meniscus 0.788, Lateral OA 0.816, Effusion 0.912, Baker's 0.989, Fracture 0.922, Medial OA 0.969 about equal to the best), below all three on none |
+| E2 | 2026-09-26 | ensemble: mean of T2, T3 and T4 | L10 | submit v8 | 5, 5, 5 | | **0.891** (T2 0.874, T3 0.868, T4 0.863; pairs: T2+T3 0.885, T2+T4 0.888) | **0.907** (make_submission Version 8; E1 0.904, +0.003) | all three REAL AUCs reproduced exactly by the submission; matches or beats all three members on 6 of 12 findings (Lateral Meniscus 0.788, Lateral OA 0.816, Effusion 0.912, Baker's 0.989, Fracture 0.922, Medial OA 0.969 about equal to the best), below all three on none |
 
 ## Pipeline and runtime
 
@@ -57,6 +57,7 @@ fooling ourselves: a result that is not in this table did not happen.
 | P10 | 2026-09-26 | preprocess v6 full run, secondary (not fat-suppressed), same settings | **22 min, 15.9 GB**; second series found: sagittal 4,260 (96.7%), coronal 3,249 (73.7%), axial 857 (19.4%); 1 study with none; 0 unreadable; standard over oblique in 152 slots; preview shows T1/PD images (fat bright), as intended |
 | P11 | 2026-09-26 | submission v6 with the T3 checkpoint: crop and geometry on test scans, Internet off | 0.2 min, 3 rows x 13 columns, sides 2 by position + 1 by tag, 0 unreadable; public leaderboard **0.893** |
 | P12 | 2026-09-26 | submission v7, ensemble of 2, check on the 58 on | 1.1 min on the 3 public studies (the check on the 58, prepared two ways, is most of it); 0 unreadable; public leaderboard **0.904** |
+| P13 | 2026-09-26 | submission v8, ensemble of 3 (one 6-slot model), check on the 58 on | 0.7 min on the 3 public studies; 0 unreadable; all three members' REAL AUCs reproduced exactly; public leaderboard **0.907** |
 
 ## Which Kaggle version holds what
 
@@ -85,7 +86,7 @@ traced to the exact saved version that produced it.
 | Version 4 | T2 | submit v3 | 0.886 |
 | Version 5 | T3 | submit v6 | 0.893 |
 | Version 7 | E1 = T2 + T3 | submit v7 | 0.904 |
-| next save | E2 = T2 + T3 + T4 | submit v8 | pending |
+| Version 8 | E2 = T2 + T3 + T4 | submit v8 | 0.907 |
 
 Older models are attached as private datasets made from their training version's
 output, because Kaggle attaches only one version of a notebook at a time. Never

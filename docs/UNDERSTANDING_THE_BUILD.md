@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (three-model ensemble T2 + T3 + T4: REAL AUC 0.891). Every number
+**Last updated: 2026-09-26** (three-model ensemble T2 + T3 + T4: REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2061,6 +2061,9 @@ time.
   pairs 0.885 and 0.888). Each member added helps a little, in a consistent
   direction, though the last step is too small for the 58 to prove alone. All
   three members' REAL AUCs were reproduced exactly by the submission.
+- **On the leaderboard: 0.907** (two-model ensemble 0.904). Small, but the same
+  direction on both yardsticks (+0.006 on the 58, +0.003 on the board): T4, no
+  better alone, earns its place as a third opinion.
 
 ---
 
@@ -2195,6 +2198,7 @@ public board, up from 0.754.
 | T2, language-model labels | 0.874 | **0.886** | +0.012 |
 | T3, 224 px cache (Section 14.11) | 0.868 | **0.893** | +0.025 |
 | Ensemble T2 + T3 (Section 15.5) | 0.885 | **0.904** | +0.019 |
+| Ensemble T2 + T3 + T4 (Section 14.12) | 0.891 | **0.907** | +0.016 |
 
 Twice now the REAL AUC has predicted the public score to within about 0.01, well
 inside either number's noise (the public board is about 30% of the hidden test).
@@ -2380,7 +2384,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| Ensemble T2 + T3 + T4 (submit v8) | submitted | REAL AUC **0.891** (pairs 0.885, 0.888); leaderboard pending |
+| Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907**: the best so far |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
@@ -2430,7 +2434,7 @@ competition allows it and it is how the field learns.
 
 ## Chapter 20. Risks and honest limits
 
-- **We are about 0.055 AUC behind the leaders** (0.904 against 0.956 to 0.959
+- **We are about 0.05 AUC behind the leaders** (0.907 against 0.956 to 0.959
   on the public board when last checked; it was 0.2 before the language-model
   labels).
 - **Our yardsticks cannot see small changes.** The 58 track the public board to
