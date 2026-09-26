@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (T4 trained: REAL AUC 0.863, no better than T3 alone; ensemble check next). Every number
+**Last updated: 2026-09-26** (three-model ensemble T2 + T3 + T4: REAL AUC 0.891). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2056,7 +2056,11 @@ time.
 - **As an ensemble member it helps**: T2 + T4 scored REAL AUC **0.888** (T2 +
   T3: 0.885), above both members on 8 of 12 findings. The submission reproduced
   T4's REAL AUC exactly (0.863), so the 6-slot path from both caches through to
-  the submission is verified. The three-model check comes next.
+  the submission is verified.
+- **All three together: REAL AUC 0.891** (single models 0.874 / 0.868 / 0.863;
+  pairs 0.885 and 0.888). Each member added helps a little, in a consistent
+  direction, though the last step is too small for the 58 to prove alone. All
+  three members' REAL AUCs were reproduced exactly by the submission.
 
 ---
 
@@ -2369,7 +2373,8 @@ you will meet again.
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
-| T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone; three-model ensemble check next |
+| T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
+| Ensemble T2 + T3 + T4 (submit v8) | submitted | REAL AUC **0.891** (pairs 0.885, 0.888); leaderboard pending |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
