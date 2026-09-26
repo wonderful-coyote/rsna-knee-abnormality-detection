@@ -34,7 +34,7 @@ fooling ourselves: a result that is not in this table did not happen.
 | ID | Date | Change from previous | Labels | Scripts | Best epoch | Derived AUC | REAL AUC (58) | Public LB | Notes |
 |---|---|---|---|---|---|---|---|---|---|
 | T1 | 2026-09-24 | baseline: ResNet18 + gated attention, 3 planes x 24 slices, 160 px, left knees mirrored, 12 epochs | L8 | preprocess v2, train v2 | 4 of 12 | 0.800 | **0.749** | **0.754** (submit v3) | overfits after epoch 4; per-finding REAL AUC in guide 14.9 |
-| T2 | 2026-09-26 | T1 with only the labels changed: `LABELS_FILE = "labels_llm.csv"` | L10 | preprocess v2, train v4 | 5 of 12 | 0.838 (not comparable with T1: different derived labels) | **0.874** (T1 0.749, **+0.125**) | pending | same cache, split (3,915 / 434 / 58) and settings. Higher than T1 on 11 of 12 findings (Lateral OA 0.814 to 0.797). Image model beats its own labels (label target AUC 0.837). Derived and REAL AUC both peak at epoch 5; overfits after (REAL 0.840 by epoch 11, loss 0.981 to 0.461). Caveat: the label prompt's definitions were informed by the 58, so the REAL AUC may be optimistic; the leaderboard is the independent check |
+| T2 | 2026-09-26 | T1 with only the labels changed: `LABELS_FILE = "labels_llm.csv"` | L10 | preprocess v2, train v4 | 5 of 12 | 0.838 (not comparable with T1: different derived labels) | **0.874** (T1 0.749, **+0.125**) | **0.886** (submit v3, make_submission Version 4; T1 0.754) | same cache, split (3,915 / 434 / 58) and settings. Higher than T1 on 11 of 12 findings (Lateral OA 0.814 to 0.797). Image model beats its own labels (label target AUC 0.837). Derived and REAL AUC both peak at epoch 5; overfits after (REAL 0.840 by epoch 11, loss 0.981 to 0.461). Caveat that the label prompt was informed by the 58 is answered by the leaderboard: 0.886 public against 0.874 REAL, so the REAL AUC was not flattered |
 
 ## Pipeline and runtime
 
@@ -43,3 +43,4 @@ fooling ourselves: a result that is not in this table did not happen.
 | P1 | 2026-09-23 | preprocess v2, full 4,407 studies | 34 min, 0 unreadable series, side known for 98.3% (position rule 98.8% agreement on 2,282) |
 | P2 | 2026-09-24 | submission v2 on 3 public studies | 14.1 min: 14 of it spent searching for files |
 | P3 | 2026-09-24 | submission v3, bounded file search | 0.1 min, identical predictions |
+| P4 | 2026-09-26 | submission v3 with the T2 checkpoint (epoch 5, REAL 0.874), Internet off | 0.2 min, 3 rows x 13 columns, sides 2 by position + 1 by tag, 0 unreadable; public leaderboard **0.886** |

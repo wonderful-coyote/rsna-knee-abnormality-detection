@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (retrained on language-model labels: REAL AUC 0.749 to 0.874). Every number
+**Last updated: 2026-09-26** (language-model labels: REAL AUC 0.874, public leaderboard 0.886). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1661,6 +1661,10 @@ in REAL AUC is the effect of the labels alone.
   learned on the 58. The labels therefore carry a little knowledge of the 58, so
   0.874 may be somewhat optimistic. The leaderboard is the independent check,
   which is why this model is submitted before anything else changes.
+- **The leaderboard answered it: 0.886** on the public test (Section 15.4),
+  slightly *above* the REAL AUC. The 58 did not flatter the model. And for the
+  second time the REAL AUC predicted the leaderboard (T1: 0.749 against 0.754;
+  T2: 0.874 against 0.886), so it can be trusted to judge the next changes.
 
 ---
 
@@ -1784,6 +1788,20 @@ measured on a model already at 0.903. Both lessons hold: other people's numbers
 describe their regime, and ours has to be measured. The image pipeline remains
 the next lever, from a much higher starting point.
 
+**The second leaderboard score: 0.886.** The T2 model, submitted with the same
+submission script (v3) and the description *"Labels v2: baseline model retrained
+on language-model labels ... Only the labels changed ..."*, scored 0.886 on the
+public board, up from 0.754.
+
+| Model | REAL AUC (58) | Public leaderboard | Difference |
+|---|---|---|---|
+| T1, rule-reader labels | 0.749 | 0.754 | +0.005 |
+| T2, language-model labels | 0.874 | **0.886** | +0.012 |
+
+Twice now the REAL AUC has predicted the public score to within about 0.01, well
+inside either number's noise (the public board is about 30% of the hidden test).
+The distance to the leaders (0.956 to 0.959 when last checked) is now about 0.07.
+
 **The fix (v3 of preprocess, train and submission):** search the shallowest
 folders first, stop at the first hit, and never enter `train_series/` or
 `test_series/`. Tests plant a file only inside a DICOM folder and check the
@@ -1897,15 +1915,17 @@ you will meet again.
 | Labels from reports (v8) | saved on Kaggle | macro F1 **0.650** on the 58 |
 | Preprocessing (v2) | saved on Kaggle | 4,407 studies, 0 errors, side known for 98.3% |
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
-| Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone); submission next |
+| Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
+| Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
 works end to end and our own measurement predicts the leaderboard. Retraining on
-the language-model labels raised the REAL AUC to 0.874; if the leaderboard
-confirms it, the distance to the top shrinks from about 0.2 to under 0.1.
+the language-model labels raised the REAL AUC to 0.874 and the public
+leaderboard confirmed it at 0.886. The distance to the top has shrunk from about
+0.2 to about 0.07.
 
 ## Chapter 19. What to try next, roughly in order of value
 
@@ -1914,11 +1934,9 @@ REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed
 by a submission. One change at a time, and every result goes into
 `docs/EXPERIMENTS.md`.
 
-1. **Submit the language-model-label model (T2) before changing anything else.**
-   Retraining with only the labels changed lifted the REAL AUC from 0.749 to 0.874
-   (Section 14.10). The leaderboard is the independent check on that number,
-   which matters because the label prompt was informed by the 58. From here on,
-   `labels_llm.csv` is the default label file.
+1. **Done: language-model labels.** REAL AUC 0.749 to 0.874, public leaderboard
+   0.754 to 0.886 (Sections 14.10 and 15.4). From here on, `labels_llm.csv` is
+   the default label file, and 0.874 / 0.886 is the baseline to beat.
 2. **Rebuild the image input,** the larger part of the gap:
    - **crop to the knee** at higher resolution (224, then 336 pixels) instead of
      shrinking the whole image to 160;
@@ -1945,17 +1963,17 @@ competition allows it and it is how the field learns.
 
 ## Chapter 20. Risks and honest limits
 
-- **We were about 0.2 AUC behind the leaders** (0.754 against 0.959 on the public
-  board, Section 15.4). The language-model labels lifted the REAL AUC to 0.874;
-  until the leaderboard confirms it, treat the gap as somewhere near 0.1. With
-  under four weeks to the deadline, only large changes are worth our GPU time.
+- **We are about 0.07 AUC behind the leaders** (0.886 against 0.956 to 0.959 on
+  the public board when last checked; it was 0.2 before the language-model
+  labels). With under four weeks to the deadline, only large changes are worth
+  our GPU time.
 - **Label noise still limits the model.** The language-model labels are right
   about 75% of the time by F1 (the rule reader's were 65%), and swapping them in
   was worth +0.125. The model averages away random errors, not systematic ones.
-- **0.874 may be optimistic.** The language model's prompt definitions were
-  written from what we learned on the 58, so the labels carry a little knowledge
-  of them. The image model never trained on or chose with the 58, but the
-  leaderboard is the only independent check.
+- **The 58 informed the label prompt.** The language model's definitions were
+  written from what we learned on the 58. The public leaderboard (0.886 against
+  a REAL AUC of 0.874) shows this did not flatter the score, but a paper must
+  still say it.
 - **The 58 are a small, noisy yardstick.** An AUC difference of a few hundredths
   on one finding is usually not real (Section 8.4).
 - **The 58 have been looked at a lot.** We read their errors to improve the
