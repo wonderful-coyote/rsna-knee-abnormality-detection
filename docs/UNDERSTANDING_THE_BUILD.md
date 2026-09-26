@@ -1492,9 +1492,17 @@ knee, dropping the physical grid, letting secondary repeat primary, and
 stretching a small view each made its test fail.
 
 **Speed:** 0.064 s per series for v3 against 0.099 s for v4 on a local 640 x 640,
-30-slice synthetic series. On Kaggle, reading files from network storage
-dominates (about 0.6 s per series in v2), so the full run should stay near
-35 to 40 minutes; an estimate, which the trial measures.
+30-slice synthetic series. I estimated the full run at 35 to 40 minutes; the
+trial measured 1.32 s per study, so about **1.5 hours** for 4,407. The estimate
+was too low, and the trial caught it before the full run.
+
+**The trial (50 studies):** all three planes found in 50 of 50, nothing
+unreadable, laterality 26/26 agreeing. The scanners' field of view was 150 /
+**160** / 180 mm (10th percentile / median / 90th) in every plane, so the 160 mm
+crop sits exactly at the median: 22 to 30% of series are padded by about 5 mm a
+side, and about 10% lose about 10 mm a side of thigh, calf or air. Their pixels
+are 0.31 to 0.33 mm, so 0.71 mm still averages detail away; 336 pixels (0.48 mm)
+remains a later option.
 
 **Plan:** T3 trains on the primary v4 cache alone, so it measures more pixels on
 the knee and nothing else against T2's 0.874. The crop and the higher
@@ -2020,7 +2028,7 @@ you will meet again.
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
-| Preprocessing v4 (224 px, fixed grid, crop) | built and tested; trial on Kaggle next | full cache 15.9 GB; `CROP_MM = None` identical to v3 |
+| Preprocessing v4 (224 px, fixed grid, crop) | trial passed; full runs (primary and secondary) next | full cache 15.9 GB; field of view median 160 mm, as cropped |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 
@@ -2376,7 +2384,7 @@ Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
 | Notebook | Accelerator | Internet | Inputs | Runtime |
 |---|---|---|---|---|
 | labels_from_reports | None (CPU) | Off | competition | ~3 min |
-| preprocess_images | None (CPU) | Off | competition | v2: ~34 min full; v4 (224 px): trial first, estimate 35-40 min (set `LIMIT = None`) |
+| preprocess_images | None (CPU) | Off | competition | v2: ~34 min full; v4 (224 px): trial 1.1 min for 50, full about 1.5 h (set `LIMIT = None`) |
 | preprocess_images_2 (same script, `SLOT_GROUP = "secondary"`) | None (CPU) | Off | competition | as above; writes `cache2_*` |
 | labels_llm | GPU T4 x2 | **On** (model download) | competition (+ labels notebook, public label sets to compare; + an earlier labels_llm version to resume) | trial ~10 min; full run about 6.5 h |
 | train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch; `LABELS_FILE` picks the labels |

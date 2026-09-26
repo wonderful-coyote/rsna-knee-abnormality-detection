@@ -1107,7 +1107,8 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <div class="why"><b>Checks built in</b>It refuses to start if a full run would exceed 19 GB; prints the scanners' field of view and pixel size; saves and shows a preview (middle slice of each plane, four studies), because no number can tell you a crop cut the knee in half; and <code>CROP_MM = None</code> reproduces v3 pixel for pixel, tested against v3's own code from the git history, since the submission shares this code and the 0.886 model was trained on v3 images.</div>
 <p><strong>Elsewhere, only this:</strong> training v5 copies <code>crop_mm</code> into the checkpoint and the submission (v4) reads it back, so test images are cropped exactly like training images; checkpoints without it still get whole images. Training v5 also makes <code>labels_llm.csv</code> the default.</p>
 <p><strong>Tests</strong> (230 in total): the same 30 mm disk scanned at 0.5 and 0.25 mm per pixel comes out the same size, and in whole-image mode it does not; an off-centre disk ends up centred; a small view is padded; a missing <code>PixelSpacing</code> falls back to the whole image; the secondary never repeats the primary (six cases); an oversized setting is refused; the scripts run end to end with cropping on. Breaking each feature on purpose made its test fail.</p>
-<p><strong>Speed:</strong> 0.064 s per series (v3) against 0.099 s (v4) locally; on Kaggle file reading dominates (about 0.6 s per series), so the full run should stay near 35 to 40 minutes, an estimate the trial measures.</p>
+<p><strong>Speed:</strong> 0.064 s per series (v3) against 0.099 s (v4) locally. I estimated 35 to 40 minutes for the full run; the trial measured 1.32 s per study, so about <strong>1.5 hours</strong>. The trial caught the low estimate.</p>
+<p><strong>The trial (50 studies):</strong> all three planes in 50 of 50, nothing unreadable, laterality 26/26 agreeing. Scanner field of view 150 / <strong>160</strong> / 180 mm (10th / median / 90th) in every plane: the 160 mm crop sits exactly at the median; 22 to 30% of series are padded about 5 mm a side, about 10% lose about 10 mm a side of thigh, calf or air. Scanner pixels are 0.31 to 0.33 mm, so 336 px (0.48 mm) remains a later option.</p>
 <p><strong>Plan:</strong> T3 trains on the primary v4 cache alone, measuring more pixels on the knee against T2's 0.874; crop and resolution change together because they are one idea and the crop is what makes 224 fit. T4 adds the secondary series.</p>
 <div class="caveat"><b>A suggestion withdrawn before building</b>I had proposed keeping consecutive slices around the centre of the stack. On a sagittal stack that is wrong: its slices step from one side of the knee to the other, and the menisci and compartments sit towards the two ends, so a central block would drop the structures four findings are about. Most series have 24 to 31 slices, so 24 evenly spaced already keeps about four in five (mistake 32).</div>
 </section>
@@ -1497,7 +1498,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training (v2)</td><td>done</td><td>best epoch 4: derived AUC 0.800, <strong>REAL AUC 0.749</strong></td></tr>
 <tr><td>Training on language-model labels (v4)</td><td>done</td><td>best epoch 5: <strong>REAL AUC 0.874</strong> (+0.125, labels alone)</td></tr>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
-<tr><td>Preprocessing v4 (224 px, fixed grid, crop)</td><td>built and tested; Kaggle trial next</td><td>full cache 15.9 GB; <code>CROP_MM = None</code> identical to v3</td></tr>
+<tr><td>Preprocessing v4 (224 px, fixed grid, crop)</td><td>trial passed; full runs next</td><td>full cache 15.9 GB; field of view median 160 mm, as cropped</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 <tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760)</td></tr>
 </table></div>
@@ -1672,7 +1673,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <div class="tbl"><table>
 <tr><th>Notebook</th><th>Accelerator</th><th>Internet</th><th>Inputs</th><th>Runtime</th></tr>
 <tr><td>labels_from_reports</td><td>CPU</td><td>Off</td><td>competition</td><td>~3 min</td></tr>
-<tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>v2 ~34 min; v4 trial first, estimate 35-40 min</td></tr>
+<tr><td>preprocess_images</td><td>CPU</td><td>Off</td><td>competition</td><td>v2 ~34 min; v4 full about 1.5 h (trial: 50 in 1.1 min)</td></tr>
 <tr><td>preprocess_images_2 (<code>SLOT_GROUP = "secondary"</code>)</td><td>CPU</td><td>Off</td><td>competition</td><td>as above; writes <code>cache2_*</code></td></tr>
 <tr><td>labels_llm</td><td>GPU T4 x2</td><td><strong>On</strong></td><td>competition (+ label files to compare; + an earlier version to resume)</td><td>trial ~10 min; full run about 6.5 h</td></tr>
 <tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks</td><td>~3.6 min / epoch; <code>LABELS_FILE</code> picks the labels</td></tr>

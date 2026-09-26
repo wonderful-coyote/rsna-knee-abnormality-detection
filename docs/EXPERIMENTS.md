@@ -44,3 +44,4 @@ fooling ourselves: a result that is not in this table did not happen.
 | P2 | 2026-09-24 | submission v2 on 3 public studies | 14.1 min: 14 of it spent searching for files |
 | P3 | 2026-09-24 | submission v3, bounded file search | 0.1 min, identical predictions |
 | P4 | 2026-09-26 | submission v3 with the T2 checkpoint (epoch 5, REAL 0.874), Internet off | 0.2 min, 3 rows x 13 columns, sides 2 by position + 1 by tag, 0 unreadable; public leaderboard **0.886** |
+| P5 | 2026-09-26 | preprocess v4 trial, 50 studies, primary: 224 px on a 0.71 mm grid, 160 mm crop | 1.1 min (1.32 s per study wall-clock, so about 1.5 h for 4,407); all 3 planes in 50/50, 0 unreadable; scanner field of view 150 / 160 / 180 mm (10th / median / 90th) in every plane, 22-30% padded; scanner pixel median 0.31-0.33 mm; laterality 26/26 agree; full cache 15.9 GB |
