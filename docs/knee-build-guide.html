@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-26 · T4 built: training v8 and submission v8, a second series per plane · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-26 · T4 trained: REAL AUC 0.863, no better than T3 alone; ensemble check next · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1381,7 +1381,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </table></div>
 <div class="caveat"><b>A null result</b>REAL AUC 0.874 to 0.868 and derived AUC 0.838 to 0.843 (comparable this time: same labels) are both well inside the noise. Per finding the changes go both ways (MCL and PF OA +0.05, Synovitis -0.10), as noise does. The idea that thin meniscal tears were lost at 160 pixels is not confirmed (Medial Meniscus +0.03). With this backbone and recipe, more pixels alone do not help measurably; the limit is elsewhere: the backbone, one series per plane, the recipe, or the labels. The v6 cache stays as the base: it also fixed the oblique-series choice.</div>
 <div class="why"><b>On the leaderboard: 0.893</b>The best public score so far (T2: 0.886). But REAL AUC says T3 is 0.006 worse and the board says 0.007 better, each inside its noise: the honest reading is that they perform about the same. The REAL-to-board gap grew to +0.025. <strong>Changes worth less than about 0.02 cannot be seen by either yardstick</strong>, so the next experiments should be ones that could move the score by more. The label change (+0.125 and +0.132, same sign on both) is what a real effect looks like.</div>
-<h3>T4: a second series per plane (built; run next)</h3>
+<h3>T4: a second series per plane</h3>
 <p><strong>Why:</strong> T3 showed more pixels of the <em>same</em> images do not help measurably. T4 adds <em>different</em> images: for each plane the series that is <strong>not</strong> fat-suppressed (T1, plain PD, T2), which shows anatomy, cortical fracture lines and meniscal shape. Available for 96.7% of studies sagittally, 73.7% coronally, 19.4% axially.</p>
 <ul>
 <li><strong>Six slots</strong> per study instead of three, each with its own learned tag (plane and kind of image); a missing slot is masked out; left knees are mirrored slot by slot. Three-slot models (T2, T3) are unchanged.</li>
@@ -1389,6 +1389,13 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>Submission v8</strong> prepares both series for a 6-slot model and still handles 3-slot ones, so T2 + T3 + T4 can be averaged.</li>
 </ul>
 <p><strong>Tests</strong> (257 in total) cover mirroring and masks per slot, missing slots ignored, old checkpoints loading, the second-cache check, and end to end: training on both caches with the gradient accumulation really running, and a 6-slot + 3-slot ensemble whose REAL AUCs are each reproduced. Blanking the second series in the submission made that check fail. Two slips were caught on the way, one of them <code>&gt;&gt;</code> on a pandas column: mistake 17 again.</p>
+<h4>The result: REAL AUC 0.863, no better than T3</h4>
+<div class="tbl"><table>
+<tr><th>Finding</th><th class="r">T3, one series</th><th class="r">T4, two series</th><th class="r">Change</th></tr>
+<tr><td>ACL</td><td class="r">0.903</td><td class="r">0.942</td><td class="r">+0.039</td></tr><tr><td>MCL</td><td class="r">0.939</td><td class="r">0.973</td><td class="r">+0.034</td></tr><tr><td>Medial Meniscus</td><td class="r">0.875</td><td class="r">0.743</td><td class="r">-0.132</td></tr><tr><td>Lateral Meniscus</td><td class="r">0.755</td><td class="r">0.763</td><td class="r">+0.008</td></tr><tr><td>Medial OA</td><td class="r">0.974</td><td class="r">0.943</td><td class="r">-0.031</td></tr><tr><td>Lateral OA</td><td class="r">0.783</td><td class="r">0.811</td><td class="r">+0.028</td></tr><tr><td>PF OA</td><td class="r">0.830</td><td class="r">0.792</td><td class="r">-0.038</td></tr><tr><td>Effusion</td><td class="r">0.871</td><td class="r">0.868</td><td class="r">-0.003</td></tr><tr><td>Synovitis</td><td class="r">0.740</td><td class="r">0.742</td><td class="r">+0.002</td></tr><tr><td>Baker&#39;s</td><td class="r">0.973</td><td class="r">0.975</td><td class="r">+0.002</td></tr><tr><td>Contusion</td><td class="r">0.879</td><td class="r">0.910</td><td class="r">+0.031</td></tr><tr><td>Fracture</td><td class="r">0.896</td><td class="r">0.893</td><td class="r">-0.003</td></tr>
+<tr><td class="hl">Macro</td><td class="r hl">0.868</td><td class="r hl">0.863</td><td class="r hl">-0.005</td></tr>
+</table></div>
+<div class="caveat"><b>A second null result</b>REAL AUC 0.868 to 0.863 is noise, but the derived AUC fell 0.843 to 0.828 on 434 studies with the same labels: if anything T4 is a little worse alone. Per finding it goes both ways (ACL, MCL, Contusion up; Medial Meniscus down 0.13, the largest move so far). Epoch 7 had the highest REAL AUC but the derived AUC chose epoch 5, as the rule requires. Two image-side changes have now not helped a single model while the ensemble did; T4 is still worth checking as a third ensemble member, since it saw images the others did not.</div>
 </section>
 
 <section class="ch col" id="c15">
@@ -1542,7 +1549,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training on language-model labels (v4)</td><td>done</td><td>best epoch 5: <strong>REAL AUC 0.874</strong> (+0.125, labels alone)</td></tr>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
-<tr><td>T4: second series per plane (train v8, submit v8)</td><td>built and tested; run next</td><td>about 3 hours on a T4 (an estimate)</td></tr>
+<tr><td>T4: second series per plane (train v8, submit v8)</td><td>trained</td><td>REAL AUC <strong>0.863</strong> (T3 0.868), derived 0.828 (T3 0.843): no better alone; three-model ensemble check next</td></tr>
 <tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.904</strong>: the best so far</td></tr>
 <tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
@@ -1556,7 +1563,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p><strong>Re-ranked after the forum reading.</strong> Each change is judged by the REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed by a submission. One change at a time; every result goes into <code>docs/EXPERIMENTS.md</code>.</p>
 <ol class="steps">
 <li><strong>Done: language-model labels.</strong> REAL AUC 0.749 to 0.874, public leaderboard 0.754 to 0.886. From here on, <code>labels_llm.csv</code> is the default label file, and 0.874 / 0.886 is the baseline to beat.</li>
-<li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; training v8 and submission v8 built, run next. Slices stay 24 evenly spaced (mistake 32).</li>
+<li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; trained: REAL AUC 0.863, no better than T3 alone. Slices stay 24 evenly spaced (mistake 32).</li>
 <li><strong>A stronger pretrained backbone:</strong> DINOv2-small (public, Apache-2.0), compared with ResNet18 on the same cache and nothing else changed.</li>
 <li><strong>Train properly:</strong> five-fold cross-validation, early stopping (the two runs peaked at epochs 4 and 5 of 12), and explicit handling of report silence.</li>
 <li><strong>Ensembles:</strong> first T2 + T3 (make_submission v7), then the five fold models, then different recipes.</li>

@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (T4 built: training v8 and submission v8, a second series per plane). Every number
+**Last updated: 2026-09-26** (T4 trained: REAL AUC 0.863, no better than T3 alone; ensemble check next). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1956,7 +1956,7 @@ per plane, a stronger backbone, ensembles. The label change (+0.125 and +0.132,
 same sign on both) is what a real effect looks like.
 
 
-### 14.12 T4: a second series per plane (built; run next)
+### 14.12 T4: a second series per plane
 
 **Why.** T3 said more pixels of the *same* images do not help measurably. T4
 adds *different* images: for each plane, the series that is **not**
@@ -2003,6 +2003,56 @@ the submission made the reproduction check fail, as it should.
 code (found because a test could not extract it), and `>>` on a pandas column,
 which is mistake 17 again, caught by the end-to-end test exactly as the first
 time.
+
+**The result (2026-09-26): REAL AUC 0.863, no better than T3.**
+
+| Epoch | Loss | Derived AUC | REAL AUC | Saved? |
+|---|---|---|---|---|
+| 0 | 0.987 | 0.730 | 0.735 | yes |
+| 1 | 0.938 | 0.762 | 0.804 | yes |
+| 2 | 0.891 | 0.781 | 0.820 | yes |
+| 3 | 0.850 | 0.813 | 0.846 | yes |
+| 4 | 0.808 | 0.816 | 0.847 | yes |
+| 5 | 0.769 | 0.828 | 0.863 | yes: best |
+| 6 | 0.708 | 0.826 | 0.862 |  |
+| 7 | 0.640 | 0.821 | 0.870 |  |
+| 8 | 0.569 | 0.817 | 0.858 |  |
+| 9 | 0.513 | 0.810 | 0.851 |  |
+| 10 | 0.477 | 0.806 | 0.853 |  |
+| 11 | 0.463 | 0.803 | 0.851 |  |
+
+| Finding | T3, one series | T4, two series | Change |
+|---|---|---|---|
+| ACL | 0.903 | 0.942 | +0.039 |
+| MCL | 0.939 | 0.973 | +0.034 |
+| Medial Meniscus | 0.875 | 0.743 | -0.132 |
+| Lateral Meniscus | 0.755 | 0.763 | +0.008 |
+| Medial OA | 0.974 | 0.943 | -0.031 |
+| Lateral OA | 0.783 | 0.811 | +0.028 |
+| PF OA | 0.830 | 0.792 | -0.038 |
+| Effusion | 0.871 | 0.868 | -0.003 |
+| Synovitis | 0.740 | 0.742 | +0.002 |
+| Baker's | 0.973 | 0.975 | +0.002 |
+| Contusion | 0.879 | 0.910 | +0.031 |
+| Fracture | 0.896 | 0.893 | -0.003 |
+| **Macro** | **0.868** | **0.863** | **-0.005** |
+
+- **REAL AUC 0.868 to 0.863 is noise, but the derived AUC fell 0.843 to 0.828**
+  on 434 studies with the same labels, which is steadier: if anything T4 is a
+  little worse as a single model.
+- Per finding it goes both ways: ACL, MCL and Contusion up about 0.03 to 0.04,
+  Medial Meniscus down 0.13 (26 positives), the largest single move so far.
+  Not read further without a bigger sample.
+- The rule held: epoch 7 had the highest REAL AUC (0.870), but the derived AUC
+  chose epoch 5, and the 58 never choose.
+- 13.7 minutes an epoch (estimated about 15), 2.8 hours in all; micro-batches of
+  two fitted in memory as intended.
+- **Two image-side changes have now not helped a single model** (more pixels,
+  then a second series), while the ensemble did. Possible reasons, not yet
+  tested: attention spread over twice the slices; the new slot tags learned from
+  little data; or ResNet18 with this recipe is the limit. T4 is still worth
+  checking as a third ensemble member: it saw images the others did not, and a
+  slightly weaker model with different mistakes can still help an average.
 
 ---
 
@@ -2315,7 +2365,7 @@ you will meet again.
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
-| T4: second series per plane (train v8, submit v8) | built and tested; run next | about 3 hours on a T4 (an estimate) |
+| T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone; three-model ensemble check next |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
@@ -2344,7 +2394,7 @@ by a submission. One change at a time, and every result goes into
      then train v5 on it with nothing else changed.
    - **T4: a second series per plane** (the non-fat-suppressed one), from a
      second notebook running the same script with `SLOT_GROUP = "secondary"`.
-     Training v8 and submission v8 built (Section 14.12); run next.
+     Trained (Section 14.12): REAL AUC 0.863, no better than T3 alone.
    - Slices stay 24 evenly spaced (the "consecutive slices" idea was withdrawn:
      mistake 32).
 3. **A stronger pretrained backbone:** DINOv2-small, which the leading teams use,
