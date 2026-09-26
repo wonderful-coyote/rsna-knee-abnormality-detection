@@ -6,13 +6,25 @@
 # Kaggle settings:  Accelerator GPU,  Internet OFF (the competition requires it)
 #   + Add Input -> the competition
 #   + Add Input -> Your Work -> train_image_model       (step 3)
+#   ENSEMBLE: attach several trained models and their predictions are averaged.
+#   Kaggle attaches one version per notebook, so to add an older model, open
+#   that training version -> Output -> "New Dataset" (keep it Private), then
+#   + Add Input -> Your Work -> Datasets -> that dataset.
 #
 # -----------------------------------------------------------------------------
 # WHAT THIS DOES
 #
 # Reads each test study's DICOMs with EXACTLY the code step 2 used (the volume
 # block below is a copy, and a test in the repo fails if the copies differ),
-# runs the trained model, and writes submission.csv.
+# runs the trained model(s), and writes submission.csv.
+#
+# v7: every attached knee_model_best.pt is used, and their probabilities are
+# averaged (an ENSEMBLE). Two models that saw the data differently make partly
+# different mistakes, and averaging cancels some of them. Before predicting the
+# test set, each model and the average are scored on the 58 expert-labelled
+# studies (REAL AUC), so you can see whether the ensemble helps before spending
+# a submission. The same run checks that this script prepares images exactly as
+# training did: each model's REAL AUC here should match the one it saved.
 #
 # When you run it, you will see only 3 test studies. That is the public
 # sample. When you SUBMIT, Kaggle re-runs this notebook on the hidden test
@@ -39,10 +51,11 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v6  (2026-09-26)"
+SCRIPT_VERSION = "make_submission.py  v7  (2026-09-26)"
 
 BATCH = 8
 WORKERS = 4
+CHECK_ON_REAL = True    # score each model and the ensemble on the 58 before predicting
 
 # ==== SHARED BLOCK: volume ===================================================
 # This block is IDENTICAL in preprocess_images.py and make_submission.py, and a
@@ -594,27 +607,64 @@ class KneeNet(nn.Module):
 import multiprocessing as mp
 import time
 
+from sklearn.metrics import roc_auc_score
+
 print(SCRIPT_VERSION)
 started = time.time()
 COMP = find_competition_dir()
-CHECKPOINT = find_file("knee_model_best.pt")
-if CHECKPOINT is None:
+
+
+def find_all(name, root=None):
+    """Every file with this name under the inputs, shallowest first.
+
+    Same bounded walk as find_file (never into the DICOM folders), but it does
+    not stop at the first hit: an ensemble needs every attached checkpoint.
+    """
+    hits, level = [], [Path(root or INPUT_ROOT)]
+    for _ in range(MAX_DEPTH):
+        deeper = []
+        for folder in sorted(level):
+            try:
+                entries = sorted(os.scandir(folder), key=lambda e: e.name)
+            except OSError:
+                continue
+            hits += [Path(e.path) for e in entries if e.name == name and e.is_file()]
+            deeper += [Path(e.path) for e in entries if e.is_dir() and e.name not in SKIP_DIRS]
+        level = deeper
+    return hits
+
+
+# -----------------------------------------------------------------------------
+# THE MODELS
+# Each checkpoint carries how its images were prepared. Models that share a
+# preparation share one pass over the DICOMs; a different preparation (whole
+# image at 160 px against a 224 px crop) needs its own pass.
+# -----------------------------------------------------------------------------
+MODELS, seen = [], set()
+for path in find_all("knee_model_best.pt"):
+    saved = torch.load(path, map_location="cpu", weights_only=False)
+    if saved["labels"] != LABELS:
+        raise ValueError(f"{path} was trained with a different label order than this script.")
+    signature = (saved["script_version"], saved["epoch"], round(saved["real_auc"], 6),
+                 round(saved["derived_auc"], 6))
+    if signature in seen:         # the same model attached twice counts once
+        print(f"  skipping a duplicate of an attached model: {path}")
+        continue
+    seen.add(signature)
+    prep = (saved["n_slices"], saved["size"], saved.get("crop_mm"),
+            saved.get("use_geometry", False), saved["canonicalise_laterality"])
+    MODELS.append({"path": path, "saved": saved, "prep": prep})
+if not MODELS:
     raise FileNotFoundError("knee_model_best.pt not found. "
                             "+ Add Input -> Your Work -> the train_image_model notebook.")
 
-saved = torch.load(CHECKPOINT, map_location="cpu", weights_only=False)
-N, S = saved["n_slices"], saved["size"]
-# Checkpoints before train v5 have no crop_mm: they were trained on whole
-# images, and None reproduces exactly that.
-CROP_MM = saved.get("crop_mm")
-USE_GEOMETRY = saved.get("use_geometry", False)
-print(f"model: {saved['arch']}  epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
-      f"  REAL AUC {saved['real_auc']:.3f}  ({saved['script_version']})")
-print(f"images: {N} slices x {S} px, " + (f"{CROP_MM} mm around the knee" if CROP_MM else "whole image")
-      + (", series chosen by geometry" if USE_GEOMETRY else ""))
-if saved["labels"] != LABELS:
-    raise ValueError("The checkpoint was trained with a different label order than this "
-                     "script. Use the same version of both files.")
+print(f"{len(MODELS)} model(s)" + ("  -> their predictions are averaged" if len(MODELS) > 1 else ""))
+for m, model_info in enumerate(MODELS):
+    saved, (n, s, crop, geometry, _) = model_info["saved"], model_info["prep"]
+    print(f"  [{m}] epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
+          f"  REAL AUC {saved['real_auc']:.3f}  ({saved['script_version']})")
+    print(f"      images: {n} slices x {s} px, " + (f"{crop} mm around the knee" if crop else "whole image")
+          + (", series chosen by geometry" if geometry else ""))
 
 SERIES = pd.read_csv(COMP / "test_series.csv", dtype={ID: str, "SeriesInstanceUID": str})
 TEST = pd.read_csv(COMP / "test.csv", dtype={ID: str})
@@ -648,76 +698,162 @@ else:
     STUDIES = TEST[ID].tolist()
 print(f"{len(STUDIES)} test studies")
 
-GROUPS = {study: rows for study, rows in SERIES.groupby(ID)}
+# Everything the worker processes read must exist BEFORE they start: they are
+# copies of this process taken at that moment, and never see later changes.
+SERIES_BY_STUDY = {"test": {study: rows for study, rows in SERIES.groupby(ID)}}
+if CHECK_ON_REAL:
+    TRUTH = pd.read_csv(COMP / "train.csv", dtype={ID: str}).set_index(ID)
+    REAL = TRUTH[TRUTH[LABELS].notna().any(axis=1)][LABELS].astype(float)
+    TRAIN_SERIES = pd.read_csv(COMP / "train_series.csv", dtype={ID: str, "SeriesInstanceUID": str})
+    TRAIN_SERIES = TRAIN_SERIES[TRAIN_SERIES[ID].isin(REAL.index)]
+    SERIES_BY_STUDY["train"] = {study: rows for study, rows in TRAIN_SERIES.groupby(ID)}
 EMPTY = SERIES.iloc[0:0]
 
+def work(job):
+    """Same preparation as training, via the shared block above.
 
-def work(study_id):
-    """Same preparation as training, via the shared block above."""
+    job = (study id, "train" or "test", preparation): passed with each study,
+    because the workers cannot see anything set after they started.
+    """
+    study_id, split, (n, s, crop, geometry, mirror) = job
     try:
-        volume, meta = prepare_study(COMP, "test", study_id, GROUPS.get(study_id, EMPTY), N, S,
-                                     CROP_MM, "primary", USE_GEOMETRY)
+        volume, meta = prepare_study(COMP, split, study_id, SERIES_BY_STUDY[split].get(study_id, EMPTY),
+                                     n, s, crop, "primary", geometry)
     except Exception as exc:
-        volume = np.zeros((3, N, S, S), np.uint8)
+        volume = np.zeros((3, n, s, s), np.uint8)
         meta = {"planes": 0, "laterality": "U", "error": f"study:{type(exc).__name__}"}
-    if saved["canonicalise_laterality"]:
+    if mirror:
         volume = canonicalise(volume, meta["laterality"])
     return study_id, volume, meta
 
 
 # The worker processes read DICOMs while the GPU predicts, so neither waits
-# for the other. They are started BEFORE the model touches the GPU: forking a
-# process that already holds a GPU context is a known source of hangs.
+# for the other. Two rules for starting them, both learned the hard way:
+# AFTER `work` is defined, because each worker is a copy of this program at the
+# moment it starts and a function defined later does not exist in it (the
+# workers die and the run waits forever); and BEFORE any model touches the
+# GPU, because copying a process that holds a GPU context is a known cause of
+# hangs.
 pool = mp.get_context("fork").Pool(WORKERS)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-model = KneeNet(len(LABELS), pretrained=False)   # weights come from the checkpoint
-model.load_state_dict(saved["model"])
-model.to(device).eval()
 use_amp = device.type == "cuda"
+for model_info in MODELS:
+    net = KneeNet(len(LABELS), pretrained=False)   # weights come from the checkpoint
+    net.load_state_dict(model_info["saved"]["model"])
+    model_info["net"] = net.to(device).eval()
 
 
 @torch.no_grad()
-def predict(batch):
+def predict(nets, batch):
     volumes = torch.from_numpy(np.stack([v for _, v, _ in batch])).to(device)
     masks = torch.from_numpy(np.stack([plane_mask(m["planes"]) for _, _, m in batch])).to(device)
-    with torch.autocast(device.type, enabled=use_amp):
-        logits = model(volumes, masks)
-    return torch.sigmoid(logits.float()).cpu().numpy()
+    out = []
+    for net in nets:
+        with torch.autocast(device.type, enabled=use_amp):
+            logits = net(volumes, masks)
+        out.append(torch.sigmoid(logits.float()).cpu().numpy())
+    return out
 
 
-predictions, problems, batch, sides = {}, [], [], Counter()
-for done, item in enumerate(pool.imap(work, STUDIES, chunksize=1), start=1):
-    study_id, volume, meta = item
-    sides[f"{meta['laterality']} ({meta.get('laterality_source', 'unknown')})"] += 1
-    if meta["planes"] == 0:
-        problems.append((study_id, meta["error"] or "no series found"))
-    else:
-        batch.append(item)
-    if len(batch) == BATCH or (done == len(STUDIES) and batch):
-        for (sid, _, _), row in zip(batch, predict(batch)):
-            predictions[sid] = row
+def run_models(split, studies, show_progress=False):
+    """{model index: {study id: 12 probabilities}}, plus unreadable studies and sides.
+
+    One pass over the DICOMs per distinct preparation; within a pass every
+    model that uses that preparation predicts the same batch.
+    """
+    per_model = {m: {} for m in range(len(MODELS))}
+    problems, sides = {}, Counter()
+    for prep in dict.fromkeys(model_info["prep"] for model_info in MODELS):
+        members = [m for m, model_info in enumerate(MODELS) if model_info["prep"] == prep]
+        nets = [MODELS[m]["net"] for m in members]
         batch = []
-    if done % 200 == 0:
-        print(f"  {done}/{len(STUDIES)}  {(time.time() - started) / 60:.1f} min")
+        jobs = [(study_id, split, prep) for study_id in studies]
+        for done, item in enumerate(pool.imap(work, jobs, chunksize=1), start=1):
+            study_id, volume, meta = item
+            if prep == MODELS[0]["prep"]:
+                sides[f"{meta['laterality']} ({meta.get('laterality_source', 'unknown')})"] += 1
+            if meta["planes"] == 0:
+                problems[study_id] = meta["error"] or "no series found"
+            else:
+                batch.append(item)
+            if len(batch) == BATCH or (done == len(studies) and batch):
+                for m, probabilities in zip(members, predict(nets, batch)):
+                    for (sid, _, _), row in zip(batch, probabilities):
+                        per_model[m][sid] = row
+                batch = []
+            if show_progress and done % 200 == 0:
+                print(f"  {done}/{len(studies)}  {(time.time() - started) / 60:.1f} min")
+    return per_model, problems, sides
+
+
+def average(per_model, studies):
+    """Mean probability over the models that could read each study; 0.5 if none could.
+
+    0.5 is the neutral value for AUC: it places the study in the middle of the
+    ranking and claims nothing.
+    """
+    out = {}
+    for sid in studies:
+        rows = [per_model[m][sid] for m in per_model if sid in per_model[m]]
+        out[sid] = np.mean(rows, axis=0) if rows else np.full(len(LABELS), 0.5)
+    return out
+
+
+def real_auc(predictions, truth):
+    """Per-finding AUC exactly as training computes it, then their mean."""
+    scores = np.stack([predictions[sid] for sid in truth.index])
+    per_label = []
+    for j, label in enumerate(LABELS):
+        keep = truth[label].notna().to_numpy()
+        t = truth[label].to_numpy()[keep]
+        per_label.append(roc_auc_score(t, scores[keep, j]) if len(np.unique(t)) == 2 else np.nan)
+    per_label = np.array(per_label)
+    scored = per_label[~np.isnan(per_label)]
+    return (float(scored.mean()) if len(scored) else float("nan")), per_label
+
+
+# -----------------------------------------------------------------------------
+# CHECK ON THE 58 - before spending a submission
+# -----------------------------------------------------------------------------
+if CHECK_ON_REAL:
+    real_models, _, _ = run_models("train", list(REAL.index))
+    print(f"\nREAL AUC on the {len(REAL)} expert-labelled studies (recomputed here):")
+    table = {}
+    for m, model_info in enumerate(MODELS):
+        score, table[f"[{m}]"] = real_auc(average({0: real_models[m]}, REAL.index), REAL)
+        stored = model_info["saved"]["real_auc"]
+        flag = "" if abs(score - stored) < 0.01 else "   <- differs from training: preparation mismatch?"
+        print(f"  model [{m}]   {score:.3f}   (saved in its checkpoint: {stored:.3f}){flag}")
+    if len(MODELS) > 1:
+        score, table["mean"] = real_auc(average(real_models, REAL.index), REAL)
+        print(f"  ENSEMBLE    {score:.3f}")
+    print("\n  per finding: " + "  ".join(f"{name:>8}" for name in table))
+    for j, label in enumerate(LABELS):
+        print(f"  {label:17}" + "  ".join(f"{values[j]:8.3f}" for values in table.values()))
+
+# -----------------------------------------------------------------------------
+# THE TEST SET
+# -----------------------------------------------------------------------------
+test_models, problems, sides = run_models("test", STUDIES, show_progress=True)
 pool.close()
 pool.join()
+predictions = average(test_models, STUDIES)
+# A study none of the models could read still gets a row, at 0.5.
+unreadable = [sid for sid in STUDIES if all(sid not in test_models[m] for m in test_models)]
 
-# A study we could not read still needs a row. 0.5 is the neutral value for
-# AUC: it places the study in the middle of the ranking and claims nothing.
-rows = [{ID: sid, **dict(zip(LABELS, predictions.get(sid, np.full(len(LABELS), 0.5))))}
-        for sid in STUDIES]
+rows = [{ID: sid, **dict(zip(LABELS, predictions[sid]))} for sid in STUDIES]
 submission = pd.DataFrame(rows)[COLUMNS]
 assert submission[LABELS].notna().all().all(), "a prediction is missing"
 assert submission[ID].is_unique, "a study appears twice"
 submission.to_csv(WORKING / "submission.csv", index=False)
 
 print("\n" + "=" * 70)
-print(f"  submission.csv: {len(submission)} rows, {len(COLUMNS)} columns,"
+print(f"  submission.csv: {len(submission)} rows, {len(COLUMNS)} columns, {len(MODELS)} model(s),"
       f" {(time.time() - started) / 60:.1f} min")
 print("  knee side:", dict(sides.most_common()))
-print(f"  studies with no readable image (filled with 0.5): {len(problems)}")
-for sid, why in problems[:10]:
-    print(f"    {sid}  {why}")
+print(f"  studies with no readable image (filled with 0.5): {len(unreadable)}")
+for sid in unreadable[:10]:
+    print(f"    {sid}  {problems.get(sid, '')}")
 print("=" * 70)
 print(submission.head())
 print("""

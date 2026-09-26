@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (T3: 224 px cache trained, REAL AUC 0.868, no measurable change from 0.874). Every number
+**Last updated: 2026-09-26** (make_submission v7: ensembles of several models, checked on the 58 first). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -872,7 +872,7 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 249 automated tests, run locally on synthetic data
+tests/                          <- 250 automated tests, run locally on synthetic data
 docs/                           <- competition facts, data facts, this guide + its web version,
                                    EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                       <- standing instructions every Claude session reads first
@@ -2099,6 +2099,51 @@ search does not find it. Nothing needs re-running: the files found, and so every
 output, are the same. It matters for the hidden test run and for the efficiency
 track, which rewards runtime.
 
+### 15.5 Ensembles: several models, one submission (make_submission v7)
+
+**The idea.** Two models trained differently make partly different mistakes.
+Averaging their probabilities cancels some of those mistakes, so an ensemble
+usually scores a little better than either model alone (typically around 0.01
+for two similar models; an estimate from common practice, to be measured).
+T2 (whole images, 160 px) and T3 (224 px crop) are about equally good but saw
+the data differently: a natural first pair, and it costs no training.
+
+**What v7 does:**
+- It uses **every** attached `knee_model_best.pt`, not just the first found.
+  The same model attached twice counts once.
+- Each checkpoint carries how its images were prepared (slices, size, crop,
+  geometry, mirroring). Models with the same preparation share one pass over
+  the DICOMs; a different preparation gets its own pass. So T2 sees whole
+  images at 160 px and T3 its 224 px crop, exactly as each was trained.
+- The final probability is the **plain mean** of the models that could read a
+  study; a study no model could read still gets 0.5.
+- **Before predicting the test set it scores each model and the ensemble on the
+  58** (`CHECK_ON_REAL`, about a minute). That tells you whether the ensemble
+  helps before spending a submission, and it is also a consistency check: each
+  model's REAL AUC recomputed here must match the one saved at training time,
+  or this script prepares images differently from training (flagged if the gap
+  exceeds 0.01).
+
+**Attaching an older model.** Kaggle attaches one version per notebook, and T2
+and T3 are two versions of the same training notebook. So the older one is
+turned into a private dataset: open that training version, Output, *New
+Dataset* (Private), then attach it like any input.
+
+**Tests:** in the synthetic end-to-end run a second model is trained on whole
+images; the submission with both finds two models and two preparations, skips a
+duplicate, and writes exactly the average of the two single-model submissions;
+and each model's recomputed REAL AUC equals the one in its checkpoint to three
+decimals (250 tests in total).
+
+**Two bugs the tests caught first**, both the same lesson (mistake 34): the
+worker processes that read DICOMs are *copies of the program at the moment the
+pool starts*. First I passed each pass's settings through a variable set after
+the pool had started; the workers would never have seen it. Then the pool was
+started before the function the workers run had been defined: the workers
+could not find it, died, and the run waited forever, which on Kaggle would burn
+the 9-hour limit. Found by attaching a debugger to the stuck processes; now the
+settings travel with each study, and a test checks the order.
+
 ---
 
 # PART V. ENGINEERING DISCIPLINE
@@ -2109,7 +2154,7 @@ track, which rewards runtime.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (249, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (250, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
 | **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
@@ -2194,6 +2239,7 @@ you will meet again.
 | 31 | Predicted little or no gain from better labels | T2 gained +0.125 REAL AUC from the labels alone | A forum team's null result came from a model already at 0.903; results transfer between regimes badly. Predict, then measure, and record when the prediction was wrong |
 | 32 | Proposed keeping consecutive slices around the centre of the stack | caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments | Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane |
 | 33 | Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it | the v5 check found 0 wrong labels and the picture did not change | A picture shows *that* something is wrong, not *why*. Confirm the cause with a diagnostic (here `04_inspect_series.py`) before building a fix. The real cause: an oblique ACL series chosen for being listed first |
+| 34 | Started the worker pool before what the workers need existed (a settings variable, then the function itself) | the test hung; a debugger on the stuck processes showed the workers had died unable to find `work` | Worker processes are copies taken when the pool starts: define and prepare everything they use first. A hung job is worse than a crash, so a test now checks the order |
 
 ---
 
@@ -2210,6 +2256,7 @@ you will meet again.
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
+| Ensemble T2 + T3 (make_submission v7) | built and tested; Kaggle run next | scored on the 58 before submitting |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
@@ -2246,8 +2293,8 @@ by a submission. One change at a time, and every result goes into
 4. **Train properly:** five-fold cross-validation, early stopping (the two runs
    peaked at epochs 4 and 5 of 12), and handling report silence explicitly (masking or
    down-weighting "not mentioned" instead of treating it as nearly absent).
-5. **Ensembles:** average the five fold models, then models from different
-   recipes. A reliable last gain.
+5. **Ensembles:** first T2 + T3 (make_submission v7, Section 15.5), then the five
+   fold models, then models from different recipes. A reliable last gain.
 6. **Efficiency track:** keep the submission fast; ours runs in 0.1 minutes on the
    public studies (Section 15.3).
 
@@ -2574,7 +2621,7 @@ Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
 | preprocess_images_2 (same script, `SLOT_GROUP = "secondary"`) | None (CPU) | Off | competition | 22 min full; writes `cache2_*` |
 | labels_llm | GPU T4 x2 | **On** (model download) | competition (+ labels notebook, public label sets to compare; + an earlier labels_llm version to resume) | trial ~10 min; full run about 6.5 h |
 | train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch; `LABELS_FILE` picks the labels |
-| make_submission | GPU | **Off** | competition + training notebook | v3: 0.1 min on the public 3 studies (v2 took 14.1) |
+| make_submission | GPU | **Off** | competition + training notebook(s); older models as private datasets | v6: 0.2 min on the public 3 studies; v7 adds about a minute per preparation for the check on the 58 |
 | 03_which_knee (diagnostic) | None (CPU) | Off | competition | ~5 min |
 | 04_inspect_series (diagnostic) | None (CPU) | Off | competition | about 1 min; `STUDY_INDEX` picks the study |
 

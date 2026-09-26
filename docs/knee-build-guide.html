@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-26 · T3: 224 px cache trained, REAL AUC 0.868, no measurable change from 0.874 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-26 · make_submission v7: ensembles of several models, checked on the 58 first · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -743,7 +743,7 @@ Impression:         1. Tear of the posterior horn ...  &lt;- the summary</pre>
   preprocess_images.py          STEP 2: DICOMs -&gt; image cache
   train_image_model.py          STEP 3: labels + cache -&gt; model
   make_submission.py            STEP 4: model + test -&gt; submission.csv
-tests/                        249 automated tests on synthetic data
+tests/                        250 automated tests on synthetic data
 docs/                         competition facts, data facts, this guide,
                               EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                     standing instructions every Claude session reads first
@@ -1432,6 +1432,16 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </table></div>
 <p>Twice now the REAL AUC has predicted the public score to within about 0.01, well inside either number's noise (the public board is about 30% of the hidden test). The distance to the leaders (0.956 to 0.959 when last checked) is now about 0.07.</p>
 <div class="why"><b>The fix, v3</b>Search the shallowest folders first, stop at the first hit, and never enter <code>train_series/</code> or <code>test_series/</code>. Tests plant a file only inside a DICOM folder and check the search cannot find it. Nothing needs re-running: the same files are found, so every output is the same. It matters for the hidden test run and for the efficiency track, which rewards runtime.</div>
+<h3>Ensembles: several models, one submission</h3>
+<p>Two models trained differently make partly different mistakes, and averaging their probabilities cancels some of them (typically around 0.01 for two similar models; an estimate, to be measured). T2 (whole images, 160 px) and T3 (224 px crop) are about equally good but saw the data differently, and pairing them needs no training.</p>
+<ul>
+<li><strong>Every attached checkpoint is used</strong>; the same model attached twice counts once.</li>
+<li>Each model's images are prepared <strong>as it was trained</strong>: models sharing a preparation share one pass over the DICOMs, others get their own.</li>
+<li>The final probability is the <strong>plain mean</strong> of the models that could read the study.</li>
+<li><strong>Each model and the ensemble are scored on the 58 first.</strong> That shows whether the ensemble helps before spending a submission, and checks consistency: each model's recomputed REAL AUC must match the one it saved in training.</li>
+</ul>
+<p><strong>Attaching an older model:</strong> Kaggle attaches one version per notebook, so the older training version becomes a private dataset (its Output, <em>New Dataset</em>, Private) and is attached like any input. <strong>Tests:</strong> the ensemble writes exactly the average of the single-model submissions, skips duplicates, and reproduces each model's saved REAL AUC.</p>
+<div class="caveat"><b>Two bugs the tests caught first</b>The DICOM-reading workers are copies of the program at the moment the pool starts. First, settings passed through a variable set later would never have reached them. Then the pool was started before the function it runs was defined: the workers died and the run waited forever, which on Kaggle would burn the 9-hour limit. Found by attaching a debugger to the stuck processes; the settings now travel with each study, and a test checks the order (mistake 34).</div>
 </section>
 
 <!-- PART V -->
@@ -1441,7 +1451,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">16</span>How we test and validate</h2>
 <div class="tbl"><table>
 <tr><th>Layer</th><th>Catches</th><th>Example</th></tr>
-<tr><td><strong>Automated tests</strong> (249)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
+<tr><td><strong>Automated tests</strong> (250)</td><td>logic errors, before Kaggle</td><td>slice order, flips, laterality, masking, negation</td></tr>
 <tr><td><strong>Synthetic end-to-end run</strong></td><td>pieces that do not fit together</td><td>all three image scripts on fake DICOMs laid out like the competition</td></tr>
 <tr><td><strong>Drift tests</strong></td><td>copies of shared code, or of this guide, diverging</td><td>the volume block identical in preprocess and submission; this page and the Markdown share chapters and date</td></tr>
 <tr><td><strong>Trial runs on real data</strong></td><td>environment and data surprises</td><td><code>LIMIT = 50</code>; stopping after epoch 0</td></tr>
@@ -1504,6 +1514,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="r">31</td><td>Predicted little or no gain from better labels</td><td>T2 gained +0.125 REAL AUC from the labels alone</td><td>A forum team's null result came from a model already at 0.903; results transfer between regimes badly. Predict, then measure, and record when the prediction was wrong</td></tr>
 <tr><td class="r">32</td><td>Proposed keeping consecutive slices around the centre of the stack</td><td>caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments</td><td>Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane</td></tr>
 <tr><td class="r">33</td><td>Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it</td><td>the v5 check found 0 wrong labels and the picture did not change</td><td>A picture shows <em>that</em> something is wrong, not <em>why</em>. Confirm the cause with a diagnostic (here <code>04_inspect_series.py</code>) before building a fix. The real cause: an oblique ACL series chosen for being listed first</td></tr>
+<tr><td class="r">34</td><td>Started the worker pool before what the workers need existed (a settings variable, then the function itself)</td><td>the test hung; a debugger on the stuck processes showed the workers had died unable to find <code>work</code></td><td>Worker processes are copies taken when the pool starts: define and prepare everything they use first. A hung job is worse than a crash, so a test now checks the order</td></tr>
 </table></div>
 </section>
 
@@ -1521,6 +1532,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training on language-model labels (v4)</td><td>done</td><td>best epoch 5: <strong>REAL AUC 0.874</strong> (+0.125, labels alone)</td></tr>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
+<tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>built and tested; Kaggle run next</td><td>scored on the 58 before submitting</td></tr>
 <tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 <tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760)</td></tr>
@@ -1536,7 +1548,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; training must learn to use both caches first. Slices stay 24 evenly spaced (mistake 32).</li>
 <li><strong>A stronger pretrained backbone:</strong> DINOv2-small (public, Apache-2.0), compared with ResNet18 on the same cache and nothing else changed.</li>
 <li><strong>Train properly:</strong> five-fold cross-validation, early stopping (the two runs peaked at epochs 4 and 5 of 12), and explicit handling of report silence.</li>
-<li><strong>Ensembles:</strong> the five fold models, then different recipes.</li>
+<li><strong>Ensembles:</strong> first T2 + T3 (make_submission v7), then the five fold models, then different recipes.</li>
 <li><strong>Efficiency track:</strong> keep the submission fast (0.1 minutes on the public studies).</li>
 </ol>
 <div class="why"><b>What we will not do</b>Fork the public 0.940 notebook as our entry. It would lift the score, but it would be someone else's work: nothing we could explain, defend or publish as our contribution. Reading it to learn is fine.</div>
@@ -1701,7 +1713,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>preprocess_images_2 (<code>SLOT_GROUP = "secondary"</code>)</td><td>CPU</td><td>Off</td><td>competition</td><td>22 min; writes <code>cache2_*</code></td></tr>
 <tr><td>labels_llm</td><td>GPU T4 x2</td><td><strong>On</strong></td><td>competition (+ label files to compare; + an earlier version to resume)</td><td>trial ~10 min; full run about 6.5 h</td></tr>
 <tr><td>train_image_model</td><td>GPU</td><td><strong>On</strong></td><td>competition + labels + preprocess notebooks</td><td>~3.6 min / epoch; <code>LABELS_FILE</code> picks the labels</td></tr>
-<tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook</td><td>v3: 0.1 min on 3 public studies (v2 took 14.1)</td></tr>
+<tr><td>make_submission</td><td>GPU</td><td><strong>Off</strong></td><td>competition + training notebook(s); older models as private datasets</td><td>v6: 0.2 min on 3 public studies; v7 adds about a minute per preparation for the check on the 58</td></tr>
 <tr><td>03_which_knee</td><td>CPU</td><td>Off</td><td>competition</td><td>~5 min</td></tr>
 <tr><td>04_inspect_series</td><td>CPU</td><td>Off</td><td>competition</td><td>about 1 min; <code>STUDY_INDEX</code> picks the study</td></tr>
 </table></div>

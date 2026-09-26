@@ -95,6 +95,15 @@ def test_every_script_prints_its_version(path):
     assert "print(SCRIPT_VERSION)" in text
 
 
+def test_submission_starts_its_workers_after_defining_their_function():
+    # Each worker process is a copy of the program at the moment the pool
+    # starts. Started before `work` existed, the workers could not find it,
+    # died, and the run waited forever: on Kaggle that burns the 9-hour limit.
+    source = SUBMIT.read_text()
+    assert source.index("\ndef work(") < source.index("Pool(WORKERS)")
+    assert source.index("SERIES_BY_STUDY = ") < source.index("Pool(WORKERS)")
+
+
 # --- synthetic DICOM writer -----------------------------------------------------
 def write_dicom(path, pixels, row, col, position, laterality="", description="",
                 instance=1, spacing=(0.5, 0.5)):
@@ -707,6 +716,50 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     values = submission[LABELS].to_numpy()
     assert np.isfinite(values).all() and ((values > 0) & (values < 1)).all()
     assert not np.allclose(values, 0.5)         # predictions came from the model, not the fallback
+    assert "1 model(s)" in out and "preparation mismatch" not in out
+    # The submission re-scores the model on the labelled studies; it must match
+    # what training measured, or the two paths prepare images differently.
+    assert re.search(r"model \[0\]\s+([\d.]+)\s+\(saved in its checkpoint: \1\)", out), out
+
+    # ---- ensemble: a second model trained on WHOLE images (v3 preparation) ----
+    other = tmp_path / "input_whole"                    # its own inputs, so training sees one cache
+    other.mkdir()
+    os.symlink(inputs / "competitions", other / "competitions")
+    os.symlink(inputs / "labels_from_reports", other / "labels_from_reports")
+    (other / "pre").mkdir()
+    run(PREPROCESS, configure(PREPROCESS.read_text(), {**settings, "CROP_MM = 160 ": "CROP_MM = None ",
+                                                        "USE_GEOMETRY = True ": "USE_GEOMETRY = False "}),
+        {**env, "KNEE_INPUT_ROOT": str(other), "KNEE_WORKING": str(other / "pre")}, tmp_path)
+    model_b = other / "model_b"
+    model_b.mkdir()
+    run(TRAIN, configure(TRAIN.read_text(), {
+        'LABELS_FILE = "labels_llm.csv"': 'LABELS_FILE = "labels_from_reports.csv"',
+        "EPOCHS = 12": "EPOCHS = 1", "BATCH = 4 ": "BATCH = 2 ", "SEED = 42 ": "SEED = 7 ",
+        "PRETRAINED = True ": "PRETRAINED = False ", "VALID_FRACTION = 0.1 ": "VALID_FRACTION = 0.34 ",
+        "WORKERS = 2": "WORKERS = 0"}), {**env, "KNEE_INPUT_ROOT": str(other), "KNEE_WORKING": str(model_b)},
+        tmp_path)
+    alone_b = tmp_path / "sub_b"
+    alone_b.mkdir()
+    run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
+        {**env, "KNEE_INPUT_ROOT": str(other), "KNEE_WORKING": str(alone_b)}, tmp_path)
+
+    # both models, plus the cropped one attached a second time
+    (inputs / "model_b").symlink_to(model_b)
+    (inputs / "same_model_again").symlink_to(train_out)
+    both = tmp_path / "sub_both"
+    both.mkdir()
+    out = run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
+              {**env, "KNEE_WORKING": str(both)}, tmp_path)
+    assert "2 model(s)  -> their predictions are averaged" in out
+    assert "skipping a duplicate" in out
+    assert "whole image" in out and "12 mm around the knee" in out     # two preparations
+    assert "ENSEMBLE" in out and "preparation mismatch" not in out
+    a = submission[LABELS].to_numpy()
+    b = pd.read_csv(alone_b / "submission.csv")[LABELS].to_numpy()
+    ensemble = pd.read_csv(both / "submission.csv")
+    assert ensemble[ID].tolist() == sample[ID].tolist()
+    np.testing.assert_allclose(ensemble[LABELS].to_numpy(), (a + b) / 2, atol=1e-5)
+    assert not np.allclose(a, b)                 # the two models really differ
 
 
 @pytest.mark.slow
