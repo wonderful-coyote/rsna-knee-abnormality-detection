@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (language-model labels for all 4,407 studies). Every number
+**Last updated: 2026-09-26** (retrained on language-model labels: REAL AUC 0.749 to 0.874). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1597,6 +1597,71 @@ the **ranking** instead:
 **Estimate:** a leaderboard score in the low to mid 0.7s, if the hidden test
 resembles the 58. The submission will tell us.
 
+### 14.10 The second training run: only the labels changed
+
+Same script (v4), cache, split (3,915 / 434 / 58, seed 42) and settings as the
+first run; the one change was `LABELS_FILE = "labels_llm.csv"`. So the difference
+in REAL AUC is the effect of the labels alone.
+
+| Epoch | Loss | Derived AUC | REAL AUC | Saved? |
+|---|---|---|---|---|
+| 0 | 0.981 | 0.740 | 0.766 | yes |
+| 1 | 0.917 | 0.782 | 0.802 | yes |
+| 2 | 0.873 | 0.814 | 0.855 | yes |
+| 3 | 0.836 | 0.827 | 0.858 | yes |
+| 4 | 0.802 | 0.835 | 0.861 | yes |
+| 5 | 0.759 | 0.838 | 0.874 | yes: best |
+| 6 | 0.703 | 0.830 | 0.867 |  |
+| 7 | 0.632 | 0.833 | 0.853 |  |
+| 8 | 0.563 | 0.826 | 0.855 |  |
+| 9 | 0.510 | 0.818 | 0.849 |  |
+| 10 | 0.475 | 0.812 | 0.842 |  |
+| 11 | 0.461 | 0.811 | 0.840 |  |
+
+**REAL AUC 0.749 to 0.874: +0.125, from the labels alone.**
+
+| Finding | T1, rule-reader labels | T2, language-model labels | Change |
+|---|---|---|---|
+| ACL | 0.798 | 0.955 | +0.157 |
+| MCL | 0.685 | 0.889 | +0.204 |
+| Medial Meniscus | 0.612 | 0.844 | +0.232 |
+| Lateral Meniscus | 0.734 | 0.775 | +0.041 |
+| Medial OA | 0.792 | 0.941 | +0.149 |
+| Lateral OA | 0.814 | 0.797 | -0.017 |
+| PF OA | 0.668 | 0.781 | +0.113 |
+| Effusion | 0.765 | 0.889 | +0.124 |
+| Synovitis | 0.584 | 0.835 | +0.251 |
+| Baker's | 0.924 | 0.976 | +0.052 |
+| Contusion | 0.781 | 0.888 | +0.107 |
+| Fracture | 0.836 | 0.921 | +0.085 |
+| **Macro** | **0.749** | **0.874** | **+0.125** |
+
+- **Far beyond the noise.** On 58 studies a change under about 0.02 can be luck;
+  this is six times that, and 11 of 12 findings rose. Lateral OA's 0.017 fall is
+  within the noise of 11 positives.
+- **The gains are where the rule reader was weakest:** Synovitis +0.25, Medial
+  Meniscus +0.23, MCL +0.20, ACL +0.16, Medial OA +0.15. These are the findings
+  whose reports use varied wording or never name the finding directly.
+- **The image model beats its labels.** The labels' own target AUC on the 58 is
+  0.837; the model trained on them reaches 0.874. Averaging over thousands of
+  studies removes some of the labels' random errors, as the forum teams reported.
+- **The peak moved from epoch 4 to 5, and both scores agree on it.** Derived and
+  REAL AUC both peak at epoch 5 (0.838 and 0.874), so choosing on the derived AUC
+  picked the same epoch the REAL AUC would have. In T1 they disagreed by one
+  epoch. Better labels make the derived check a better guide.
+- **It still overfits afterwards:** the loss keeps falling (0.759 to 0.461) while
+  the REAL AUC drifts down to 0.840. The losses are not comparable with T1's,
+  because the targets differ.
+- **My prediction was wrong.** I said to expect a small change or none, because
+  a forum team saw no gain from better labels. Their model was already at 0.903;
+  ours was at 0.749 with much noisier labels. Mistake 31.
+- **An honest caveat for the paper.** The language model's prompt definitions
+  (small effusions count; synovitis not inferred from effusion; marrow oedema
+  from arthritis or fracture is not a contusion) were written from what we
+  learned on the 58. The labels therefore carry a little knowledge of the 58, so
+  0.874 may be somewhat optimistic. The leaderboard is the independent check,
+  which is why this model is submitted before anything else changes.
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -1712,6 +1777,13 @@ So the gap has two parts, labels and image pipeline, and the image pipeline is
 probably the larger. This is recorded as a correction, not quietly rewritten:
 the lesson is that one's own numbers explain one's own model, not other people's.
 
+**Update after the second training run (Section 14.10):** for *our* model the
+labels were a large part of the gap after all: better labels alone lifted the
+REAL AUC from 0.749 to 0.874. The forum team's "better labels did not help" was
+measured on a model already at 0.903. Both lessons hold: other people's numbers
+describe their regime, and ours has to be measured. The image pipeline remains
+the next lever, from a much higher starting point.
+
 **The fix (v3 of preprocess, train and submission):** search the shallowest
 folders first, stop at the first hit, and never enter `train_series/` or
 `test_series/`. Tests plant a file only inside a DICOM folder and check the
@@ -1811,6 +1883,7 @@ you will meet again.
 | 28 | Any CSV with a study id and label columns counted as a label source | the submission file was listed, scored as all `nan` | Say what a thing is, not what it looks like: exclude files that hold test studies by name |
 | 29 | Retried a failed GPU batch from inside the error handler | each retry had less memory free (797 to 15 MB) until one report could not fit; a 4-hour run crashed | An exception keeps the failed attempt alive while it is handled: leave the handler, free memory, then retry. And never let one item end a long run |
 | 30 | Attached the notebook's latest version (the trial) instead of the crashed full run to resume from | the first log line said `58 already read`, not about 3,000; the run re-read 4,349 reports, about 4 hours more than needed | Kaggle attaches the latest version unless you pick one; read the resume count on the first line before walking away, and make the script say which file it resumed from |
+| 31 | Predicted little or no gain from better labels | T2 gained +0.125 REAL AUC from the labels alone | A forum team's null result came from a model already at 0.903; results transfer between regimes badly. Predict, then measure, and record when the prediction was wrong |
 
 ---
 
@@ -1824,13 +1897,15 @@ you will meet again.
 | Labels from reports (v8) | saved on Kaggle | macro F1 **0.650** on the 58 |
 | Preprocessing (v2) | saved on Kaggle | 4,407 studies, 0 errors, side known for 98.3% |
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
+| Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone); submission next |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
-| Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760); retraining on them next |
+| Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
-works end to end and our own measurement predicts the leaderboard. The distance
-to the top, about 0.2, is the problem the next weeks have to solve.
+works end to end and our own measurement predicts the leaderboard. Retraining on
+the language-model labels raised the REAL AUC to 0.874; if the leaderboard
+confirms it, the distance to the top shrinks from about 0.2 to under 0.1.
 
 ## Chapter 19. What to try next, roughly in order of value
 
@@ -1839,12 +1914,11 @@ REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed
 by a submission. One change at a time, and every result goes into
 `docs/EXPERIMENTS.md`.
 
-1. **Retrain with only the labels changed** (`LABELS_FILE = "labels_llm.csv"`).
-   The language-model labels now cover all 4,407 studies (Section 12.9) and beat
-   the rule reader on the 58 (target AUC 0.837 against 0.760). Same cache, same
-   split (seed 42 gives the same 3,915 / 434 studies), same settings, so the REAL
-   AUC difference from 0.749 measures the labels alone. The derived AUC is **not**
-   comparable between the two runs: it is scored against each run's own labels.
+1. **Submit the language-model-label model (T2) before changing anything else.**
+   Retraining with only the labels changed lifted the REAL AUC from 0.749 to 0.874
+   (Section 14.10). The leaderboard is the independent check on that number,
+   which matters because the label prompt was informed by the 58. From here on,
+   `labels_llm.csv` is the default label file.
 2. **Rebuild the image input,** the larger part of the gap:
    - **crop to the knee** at higher resolution (224, then 336 pixels) instead of
      shrinking the whole image to 160;
@@ -1856,8 +1930,8 @@ by a submission. One change at a time, and every result goes into
 3. **A stronger pretrained backbone:** DINOv2-small, which the leading teams use,
    is publicly available and Apache-2.0 licensed. Compare with ResNet18 on the same
    cache, nothing else changed.
-4. **Train properly:** five-fold cross-validation, early stopping (our baseline
-   peaked at epoch 4 of 12), and handling report silence explicitly (masking or
+4. **Train properly:** five-fold cross-validation, early stopping (the two runs
+   peaked at epochs 4 and 5 of 12), and handling report silence explicitly (masking or
    down-weighting "not mentioned" instead of treating it as nearly absent).
 5. **Ensembles:** average the five fold models, then models from different
    recipes. A reliable last gain.
@@ -1871,12 +1945,17 @@ competition allows it and it is how the field learns.
 
 ## Chapter 20. Risks and honest limits
 
-- **We are about 0.2 AUC behind the leaders** (0.754 against 0.959 on the public
-  board, Section 15.4). With four weeks to the deadline, only large changes are
-  worth our limited GPU time.
-- **Label noise is the ceiling.** The model learns from labels that are right
-  about 65% of the time by F1. It can average away random errors, not systematic
-  ones.
+- **We were about 0.2 AUC behind the leaders** (0.754 against 0.959 on the public
+  board, Section 15.4). The language-model labels lifted the REAL AUC to 0.874;
+  until the leaderboard confirms it, treat the gap as somewhere near 0.1. With
+  under four weeks to the deadline, only large changes are worth our GPU time.
+- **Label noise still limits the model.** The language-model labels are right
+  about 75% of the time by F1 (the rule reader's were 65%), and swapping them in
+  was worth +0.125. The model averages away random errors, not systematic ones.
+- **0.874 may be optimistic.** The language model's prompt definitions were
+  written from what we learned on the 58, so the labels carry a little knowledge
+  of them. The image model never trained on or chose with the 58, but the
+  leaderboard is the only independent check.
 - **The 58 are a small, noisy yardstick.** An AUC difference of a few hundredths
   on one finding is usually not real (Section 8.4).
 - **The 58 have been looked at a lot.** We read their errors to improve the
@@ -2016,8 +2095,10 @@ A: For each finding: if you pick one scan with it and one without, how often doe
 the model score the right one higher? Average that over the twelve findings.
 
 **Q: What is the biggest weakness?**
-A: Label noise from the report reader, especially for Synovitis and Contusion, and
-the small size of the real yardstick.
+A: The image input: one series per plane, shrunk to 160 pixels and 24 slices,
+where leading teams crop the knee at 336 pixels and use several series. Labels
+were the biggest weakness until the language-model labels lifted the REAL AUC
+from 0.749 to 0.874. And the real yardstick is only 58 studies.
 
 ## Chapter 23. Protecting the work and publishing it
 

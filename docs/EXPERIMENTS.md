@@ -34,7 +34,7 @@ fooling ourselves: a result that is not in this table did not happen.
 | ID | Date | Change from previous | Labels | Scripts | Best epoch | Derived AUC | REAL AUC (58) | Public LB | Notes |
 |---|---|---|---|---|---|---|---|---|---|
 | T1 | 2026-09-24 | baseline: ResNet18 + gated attention, 3 planes x 24 slices, 160 px, left knees mirrored, 12 epochs | L8 | preprocess v2, train v2 | 4 of 12 | 0.800 | **0.749** | **0.754** (submit v3) | overfits after epoch 4; per-finding REAL AUC in guide 14.9 |
-| T2 | pending | T1 with only the labels changed: `LABELS_FILE = "labels_llm.csv"` | L10 | preprocess v2, train v4 | | not comparable with T1 (different derived labels) | | | the REAL AUC difference from T1 measures the labels alone |
+| T2 | 2026-09-26 | T1 with only the labels changed: `LABELS_FILE = "labels_llm.csv"` | L10 | preprocess v2, train v4 | 5 of 12 | 0.838 (not comparable with T1: different derived labels) | **0.874** (T1 0.749, **+0.125**) | pending | same cache, split (3,915 / 434 / 58) and settings. Higher than T1 on 11 of 12 findings (Lateral OA 0.814 to 0.797). Image model beats its own labels (label target AUC 0.837). Derived and REAL AUC both peak at epoch 5; overfits after (REAL 0.840 by epoch 11, loss 0.981 to 0.461). Caveat: the label prompt's definitions were informed by the 58, so the REAL AUC may be optimistic; the leaderboard is the independent check |
 
 ## Pipeline and runtime
 
