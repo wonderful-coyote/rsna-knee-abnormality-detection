@@ -1596,6 +1596,16 @@ listed before a standard one) is passed over, and kept when the geometry is not
 used. Switching the preference off, or raising the threshold to 40 degrees,
 made the tests fail.
 
+**The v6 trial (same 50 studies):** the preview's fourth study now shows a
+standard coronal image. A standard series replaced an oblique one listed first
+in **4 of 50** studies (2 coronal, 2 axial), about 8%, so an estimated few
+hundred of the 4,407 would otherwise have trained on a specialist stack. Five
+sagittal and one coronal choice are still oblique because those studies have no
+standard series in that plane (a sagittal tilted along the ACL is routine at
+some sites). The chosen series' tilt is 7 / 8 / 4 degrees at the median and
+17 / 15 / 8 at the 90th percentile (sagittal / coronal / axial), under the
+20-degree line. Everything else matched the earlier trials.
+
 **Plan:** T3 trains on the primary v4 cache alone, so it measures more pixels on
 the knee and nothing else against T2's 0.874. The crop and the higher
 resolution change together, deliberately: they are one idea (more pixels on
@@ -2121,7 +2131,7 @@ you will meet again.
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
-| Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | odd coronal image explained (an oblique ACL series listed first); v6 trial, then full runs | full cache 15.9 GB; field of view median 160 mm, as cropped |
+| Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | trial passed; full runs (primary and secondary) running | full cache 15.9 GB; an oblique series avoided in 4 of 50 trial studies |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 
