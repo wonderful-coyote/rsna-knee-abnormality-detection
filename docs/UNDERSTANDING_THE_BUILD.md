@@ -1606,6 +1606,17 @@ some sites). The chosen series' tilt is 7 / 8 / 4 degrees at the median and
 17 / 15 / 8 at the 90th percentile (sagittal / coronal / axial), under the
 20-degree line. Everything else matched the earlier trials.
 
+**The full runs (4,407 studies each).** Primary: **27 minutes**, 15.9 GB, every
+plane in every study, nothing unreadable, laterality exactly as in v2 (98.8%
+agreement on 2,282 studies). A standard series replaced an oblique one listed
+first in **136** slots (119 coronal, 17 axial), about 3% of studies; 193
+sagittal and 134 coronal choices stay oblique because nothing standard exists.
+Secondary: **22 minutes**; a second, non-fat-suppressed series exists for
+sagittal in **96.7%** of studies, coronal **73.7%**, axial only **19.4%**, and its
+preview shows T1 and plain PD images (fat bright, fluid dark), as intended. So
+T4 adds an almost complete second sagittal view, most of a second coronal, and
+little axial.
+
 **Plan:** T3 trains on the primary v4 cache alone, so it measures more pixels on
 the knee and nothing else against T2's 0.874. The crop and the higher
 resolution change together, deliberately: they are one idea (more pixels on
@@ -2131,7 +2142,8 @@ you will meet again.
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
-| Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | trial passed; full runs (primary and secondary) running | full cache 15.9 GB; an oblique series avoided in 4 of 50 trial studies |
+| Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
+| Training T3 on the v6 cache (train v7) | next | compare REAL AUC with T2's 0.874 |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 
@@ -2487,8 +2499,8 @@ Radiology*, *Skeletal Radiology*, *Journal of Imaging Informatics in Medicine*,
 | Notebook | Accelerator | Internet | Inputs | Runtime |
 |---|---|---|---|---|
 | labels_from_reports | None (CPU) | Off | competition | ~3 min |
-| preprocess_images | None (CPU) | Off | competition | v2: ~34 min full; v4 (224 px): trial 1.1 min for 50, full about 1.5 h (set `LIMIT = None`) |
-| preprocess_images_2 (same script, `SLOT_GROUP = "secondary"`) | None (CPU) | Off | competition | as above; writes `cache2_*` |
+| preprocess_images | None (CPU) | Off | competition | v2: ~34 min full; v6 (224 px): 27 min full (set `LIMIT = None`) |
+| preprocess_images_2 (same script, `SLOT_GROUP = "secondary"`) | None (CPU) | Off | competition | 22 min full; writes `cache2_*` |
 | labels_llm | GPU T4 x2 | **On** (model download) | competition (+ labels notebook, public label sets to compare; + an earlier labels_llm version to resume) | trial ~10 min; full run about 6.5 h |
 | train_image_model | GPU | **On** | competition + labels notebook + preprocess notebook | ~3.6 min per epoch; `LABELS_FILE` picks the labels |
 | make_submission | GPU | **Off** | competition + training notebook | v3: 0.1 min on the public 3 studies (v2 took 14.1) |
