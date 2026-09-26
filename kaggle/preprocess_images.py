@@ -41,9 +41,12 @@
 #
 # CROP_MM = None reproduces v3 exactly (whole image, shrunk).
 #
-# v5: the v4 trial's preview showed an AXIAL image in a study's CORONAL slot:
-# the CSV's plane label was wrong for that series. v5 reads each series' own
-# geometry and skips one that is clearly another plane (CHECK_PLANE).
+# v6: the v4 trial's preview showed what looked like an axial image in one
+# study's coronal slot. It was a special OBLIQUE coronal stack (16 slices,
+# tilted 33 degrees along the ACL), picked only because it came first in the
+# CSV. v6 reads each series' own geometry (USE_GEOMETRY): standard series
+# before oblique ones of the same kind, and a series that is clearly another
+# plane than its label is skipped.
 # =============================================================================
 #
 # PIPELINE - four notebooks, run in this order:
@@ -64,13 +67,14 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "preprocess_images.py  v5  (2026-09-26)"
+SCRIPT_VERSION = "preprocess_images.py  v6  (2026-09-26)"
 
 LIMIT = 50        # TRIAL: first 50 studies only. Set to None for the real run.
 N_SLICES = 24     # slices kept per plane
 SIZE = 224        # pixels per side (v3: 160)
 CROP_MM = 160     # millimetres of patient kept around the knee; None = whole image (v3)
-CHECK_PLANE = True   # skip a series whose own geometry says it is another plane than its label
+USE_GEOMETRY = True  # read each series' own geometry: prefer standard over oblique series,
+                     # and skip one that is clearly another plane than its label
 SLOT_GROUP = "primary"   # "primary": fat-suppressed series first (the usual one)
                          # "secondary": the other series per plane, in its own notebook
 WORKERS = 4       # Kaggle CPU notebooks have 4 cores
@@ -201,6 +205,45 @@ def plane_from_orientation(ds, clear=0.8):
     return AXIS_PLANE[axis] if normal[axis] >= clear else None
 
 
+# A series more than this far from its plane is OBLIQUE: a special-purpose
+# stack such as "cor_obl_ACL", tilted about 33 degrees to follow the ACL, with
+# 16 slices around the notch. The v4 preview showed one: it was the first
+# fat-suppressed coronal series in the CSV, so it was picked over the standard
+# 32-slice coronal behind it, and its middle slice looked like an axial image.
+# Routine knee planes are tilted 5-15 degrees.
+STANDARD_TILT_DEGREES = 20.0
+
+
+def tilt_degrees(ds, plane):
+    """How far this series' slices are tilted from the pure plane, or None."""
+    row, col = _orientation(ds)
+    if row is None:
+        return None
+    normal = np.cross(row, col)
+    length = float(np.linalg.norm(normal))
+    if length == 0:
+        return None
+    along = min(1.0, abs(float(normal[AXIS_PLANE.index(plane)])) / length)
+    return float(np.degrees(np.arccos(along)))
+
+
+def _tilted_series(series_dirs, plane):
+    """Series ids (from {id: folder}) that are oblique, or whose geometry is unknown.
+
+    One header per series, no pixels: cheap next to loading the series.
+    """
+    tilted = set()
+    for series_id, folder in series_dirs.items():
+        try:
+            first = _dicom_files(folder)[0]
+            degrees = tilt_degrees(pydicom.dcmread(str(first), stop_before_pixels=True), plane)
+        except Exception:
+            degrees = None
+        if degrees is None or degrees > STANDARD_TILT_DEGREES:
+            tilted.add(series_id)
+    return tilted
+
+
 LATERALITY_WORDS = {
     "R": ("right", "rechts", "derecha", "derecho", "droit", "droite", "destro", "rt"),
     "L": ("left", "links", "izquierda", "izquierdo", "gauche", "sinistro", "lt"),
@@ -255,7 +298,7 @@ def detect_laterality(ds):
     return "U", ("conflict" if found else "unknown")
 
 
-def candidate_series(series_rows, plane, group="primary"):
+def candidate_series(series_rows, plane, group="primary", tilted=()):
     """Series ids for one plane, in the order to try them.
 
     primary:   fluid-sensitive first, then anything else in the plane. This is
@@ -265,12 +308,18 @@ def candidate_series(series_rows, plane, group="primary"):
                series, primary already took the first of these, so secondary
                starts from the next one and never repeats primary's choice.
 
+    tilted: series ids known to be OBLIQUE (see _tilted_series). Within each
+    kind they go after the standard ones, keeping the CSV order otherwise.
+
     Fluid-sensitive and fat-suppressed are the same column in this dataset -
     they agree on all 24,371 series - so one preference covers both.
     """
     rows = series_rows[series_rows["Anatomical_Plane"] == plane]
     preferred = [str(s) for s in rows[rows["Fluid_Sensitive"] == 1]["SeriesInstanceUID"]]
     rest = [str(s) for s in rows[rows["Fluid_Sensitive"] != 1]["SeriesInstanceUID"]]
+    # sorted() keeps equal keys in their original order: standard first, then oblique.
+    preferred = sorted(preferred, key=lambda s: s in tilted)
+    rest = sorted(rest, key=lambda s: s in tilted)
     if group == "primary":
         return preferred + rest
     if group == "secondary":
@@ -409,30 +458,42 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
 
 
 def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
-                  crop_mm=None, group="primary", check_plane=False):
+                  crop_mm=None, group="primary", use_geometry=False):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
     and its bit is left unset in meta['planes'], so the model can ignore it.
-    crop_mm and group: see load_series and candidate_series. check_plane:
-    skip a series whose own geometry says it is another plane, and try the
-    plane's next series; if none fits, the slot stays empty (missing is better
-    than wrong). The defaults reproduce v3 exactly.
+    crop_mm and group: see load_series and candidate_series. use_geometry:
+    read each series' own geometry to (1) prefer a standard series over an
+    oblique one of the same kind, and (2) skip a series that is clearly
+    another plane, trying the plane's next one; if none fits, the slot stays
+    empty (missing is better than wrong). The defaults reproduce v3 exactly.
     """
     volume = np.zeros((3, n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
-            "centre_x": np.nan, "position_side": "U", "plane_mismatch": ""}
+            "centre_x": np.nan, "position_side": "U", "plane_mismatch": "", "oblique_avoided": ""}
     rows = series_table[series_table[ID] == study_id]
     votes, centres = [], []
 
     for k, plane in enumerate(PLANES):
-        for series_id in candidate_series(rows, plane, group):
+        candidates = candidate_series(rows, plane, group)
+        if use_geometry:
+            # Judge every series of the plane, not only this group's, so both
+            # groups agree on the order and secondary never repeats primary.
+            everything = candidate_series(rows, plane, "primary")
+            folders = {s: comp_dir / f"{split}_series" / str(study_id) / s for s in everything}
+            tilted = _tilted_series({s: f for s, f in folders.items() if f.exists()}, plane)
+            reordered = candidate_series(rows, plane, group, tilted)
+            if candidates and reordered and reordered[0] != candidates[0]:
+                meta["oblique_avoided"] += f"{plane};"
+            candidates = reordered
+        for series_id in candidates:
             folder = comp_dir / f"{split}_series" / str(study_id) / series_id
             if not folder.exists():
                 continue
             try:
                 volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
-                                                      plane if check_plane else None)
+                                                      plane if use_geometry else None)
             except PlaneMismatch as exc:
                 meta["plane_mismatch"] += f"{plane}>{exc};"
                 continue
@@ -447,6 +508,9 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
                 meta[f"{plane}_fov_mm"] = round(min(int(ds.Rows) * spacing[0],
                                                     int(ds.Columns) * spacing[1]), 1)
                 meta[f"{plane}_pixel_mm"] = round(min(spacing), 3)
+            tilt = tilt_degrees(ds, plane)
+            if tilt is not None:
+                meta[f"{plane}_tilt_deg"] = round(tilt, 1)
             if centre_x is not None:
                 centres.append(centre_x)
             side, source = detect_laterality(ds)
@@ -512,7 +576,7 @@ def work(study_id):
     started = time.time()
     try:
         volume, meta = prepare_study(COMP, "train", study_id, GROUPS.get(study_id, EMPTY),
-                                     N_SLICES, SIZE, CROP_MM, SLOT_GROUP, CHECK_PLANE)
+                                     N_SLICES, SIZE, CROP_MM, SLOT_GROUP, USE_GEOMETRY)
     except Exception as exc:    # one bad study must never stop the other 4,406
         volume = np.zeros((3, N_SLICES, SIZE, SIZE), np.uint8)
         meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown",
@@ -543,7 +607,7 @@ index = pd.DataFrame(rows)
 index.to_csv(WORKING / f"{PREFIX}_index.csv", index=False)
 with open(WORKING / f"{PREFIX}_config.json", "w") as handle:
     json.dump({"n_slices": N_SLICES, "size": SIZE, "crop_mm": CROP_MM, "group": SLOT_GROUP,
-               "check_plane": CHECK_PLANE,
+               "use_geometry": USE_GEOMETRY,
                "n_studies": len(STUDIES), "planes": list(PLANES),
                "script_version": SCRIPT_VERSION}, handle, indent=2)
 
@@ -568,7 +632,17 @@ print(f"  NO usable plane at all: {none} studies{note}")
 
 # Series whose CSV plane label contradicts their own geometry. Each was
 # skipped; the slot then took the plane's next series, or stayed empty.
-if CHECK_PLANE:
+if USE_GEOMETRY:
+    avoided = index.get("oblique_avoided", pd.Series("", index=index.index)).fillna("")
+    print(f"\n  SERIES GEOMETRY: tilt of the chosen series from its plane (degrees),"
+          f" oblique = over {STANDARD_TILT_DEGREES:.0f}")
+    for plane in PLANES:
+        tilt = index.get(f"{plane}_tilt_deg", pd.Series(dtype=float)).dropna()
+        if len(tilt):
+            print(f"    {plane:9} median {tilt.median():4.0f}   90th {tilt.quantile(0.9):4.0f}"
+                  f"   still oblique: {int((tilt > STANDARD_TILT_DEGREES).sum()):>4}"
+                  f"   standard chosen over an oblique listed first:"
+                  f" {int(avoided.str.contains(plane + ';', regex=False).sum()):>4}")
     found = index.get("plane_mismatch", pd.Series("", index=index.index)).fillna("")
     pairs = found.str.findall(r"(\w+)>(\w+);").explode().dropna()
     print(f"\n  PLANE LABEL WRONG (CSV says one plane, the images another):"

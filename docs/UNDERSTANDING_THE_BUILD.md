@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (preprocessing v5: 224 px around the knee, and each series' plane checked). Every number
+**Last updated: 2026-09-26** (preprocessing v6: 224 px around the knee, series chosen by their own geometry). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -872,7 +872,7 @@ kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle
   preprocess_images.py            STEP 2: DICOMs -> image cache
   train_image_model.py            STEP 3: labels + cache -> model
   make_submission.py              STEP 4: model + test -> submission.csv
-tests/                          <- 240 automated tests, run locally on synthetic data
+tests/                          <- 249 automated tests, run locally on synthetic data
 docs/                           <- competition facts, data facts, this guide + its web version,
                                    EXPERIMENTS.md (every result, for the paper)
 CLAUDE.md                       <- standing instructions every Claude session reads first
@@ -1505,7 +1505,7 @@ side, and about 10% lose about 10 mm a side of thigh, calf or air. Their pixels
 are 0.31 to 0.33 mm, so 0.71 mm still averages detail away; 336 pixels (0.48 mm)
 remains a later option.
 
-### 13.10 Version 5: checking each series' plane against its own geometry
+### 13.10 Versions 5 and 6: choosing each series by its own geometry
 
 **What the preview showed.** The v4 trial's preview put four studies side by
 side, sagittal, coronal and axial. In the fourth, the image in the **coronal**
@@ -1563,6 +1563,38 @@ principle: in a test, one axial slice planted in a coronal folder became **3 of
 the 24 kept slices**, and v5's first-slice check did not notice. The v5 check
 stays (it is cheap and harmless); what to change next waits for the diagnostic's
 answer. Mistake 33.
+
+**The answer: an oblique series, picked because it was listed first.**
+`04_inspect_series.py` on that study (10 series) showed every label correct and
+nothing mixed in. But its **first** fat-suppressed coronal series was
+`LT_t2_tse_fs_cor_obl_ACL`: 16 slices, slice normal (-0.24, **0.84**, -0.48),
+tilted about **33 degrees** to follow the ACL, a special-purpose stack
+radiologists add to see the ligament along its length. Its middle slice cuts
+across the notch and condyles, which is what looked axial. Behind it was the
+standard `LT_pd_tse_fs_cor`: 32 slices, normal (-0.18, **0.98**, 0.12), the
+workhorse the other findings need. The pipeline took the oblique one only
+because it came first in the CSV. Explanation (c) was the nearest: a genuine
+coronal-family series, but the wrong one to use.
+
+**Version 6: a standard series before an oblique one.** With `USE_GEOMETRY`
+(which replaces v5's `CHECK_PLANE`, since it now does two things), the script
+reads the first header of every series of the plane and measures its **tilt**
+from the pure plane. A series tilted more than **20 degrees** is oblique; within
+each kind (fat-suppressed, or not) standard series go first and oblique ones
+after, otherwise keeping the CSV order. Routine knee planes are tilted 5 to 15
+degrees and stay standard. The v5 wrong-plane skip is kept. The cost is one
+header read per series, no pixels.
+
+**The report** now gives, per plane, the median and 90th-percentile tilt of the
+chosen series, how many are still oblique (no standard series existed), and in
+how many studies a standard series was chosen over an oblique one listed first.
+
+**Tests** (249 in total): tilt measured straight, at 33 degrees, and without
+geometry; ordering within each kind, with obliques last and the secondary group
+still never repeating the primary; the Kaggle case rebuilt (an oblique coronal
+listed before a standard one) is passed over, and kept when the geometry is not
+used. Switching the preference off, or raising the threshold to 40 degrees,
+made the tests fail.
 
 **Plan:** T3 trains on the primary v4 cache alone, so it measures more pixels on
 the knee and nothing else against T2's 0.874. The crop and the higher
@@ -1989,7 +2021,7 @@ track, which rewards runtime.
 
 | Layer | What it catches | Example |
 |---|---|---|
-| **Automated tests** (240, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
+| **Automated tests** (249, run locally) | logic errors, before Kaggle | slice order, flips, laterality, masking, negation |
 | **Synthetic end-to-end run** | pieces that do not fit together | all three image scripts on fake DICOMs laid out like the competition |
 | **Drift tests** | copies of shared code, or of this guide, diverging | the volume block must be identical in preprocess and submission; this guide and its web page must share chapters and date |
 | **Trial runs on real data** | environment and data surprises | `LIMIT = 50`; stopping after epoch 0 |
@@ -2073,7 +2105,7 @@ you will meet again.
 | 30 | Attached the notebook's latest version (the trial) instead of the crashed full run to resume from | the first log line said `58 already read`, not about 3,000; the run re-read 4,349 reports, about 4 hours more than needed | Kaggle attaches the latest version unless you pick one; read the resume count on the first line before walking away, and make the script say which file it resumed from |
 | 31 | Predicted little or no gain from better labels | T2 gained +0.125 REAL AUC from the labels alone | A forum team's null result came from a model already at 0.903; results transfer between regimes badly. Predict, then measure, and record when the prediction was wrong |
 | 32 | Proposed keeping consecutive slices around the centre of the stack | caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments | Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane |
-| 33 | Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it | the v5 check found 0 wrong labels and the picture did not change | A picture shows *that* something is wrong, not *why*. Confirm the cause with a diagnostic (here `04_inspect_series.py`) before building a fix |
+| 33 | Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it | the v5 check found 0 wrong labels and the picture did not change | A picture shows *that* something is wrong, not *why*. Confirm the cause with a diagnostic (here `04_inspect_series.py`) before building a fix. The real cause: an oblique ACL series chosen for being listed first |
 
 ---
 
@@ -2089,7 +2121,7 @@ you will meet again.
 | Training (v2) | done | best epoch 4: derived AUC 0.800, **REAL AUC 0.749** |
 | Training on language-model labels (v4) | done | best epoch 5: **REAL AUC 0.874** (+0.125, labels alone) |
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
-| Preprocessing v5 (224 px, fixed grid, crop, plane check) | v5 trial passed, but the odd coronal image is unexplained; `04_inspect_series.py` first, then full runs | full cache 15.9 GB; field of view median 160 mm, as cropped |
+| Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | odd coronal image explained (an oblique ACL series listed first); v6 trial, then full runs | full cache 15.9 GB; field of view median 160 mm, as cropped |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 

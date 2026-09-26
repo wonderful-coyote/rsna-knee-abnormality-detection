@@ -42,7 +42,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_image_model.py  v6  (2026-09-26)"
+SCRIPT_VERSION = "train_image_model.py  v7  (2026-09-26)"
 
 LABELS_FILE = "labels_llm.csv"   # language-model reader (T2: +0.125). "labels_from_reports.csv" = rule reader
 
@@ -401,7 +401,7 @@ for epoch in range(EPOCHS):
         torch.save({"model": model.state_dict(), "labels": LABELS,
                     "n_slices": CONFIG["n_slices"], "size": CONFIG["size"],
                     "crop_mm": CONFIG.get("crop_mm"),
-                    "check_plane": CONFIG.get("check_plane", False),
+                    "use_geometry": CONFIG.get("use_geometry", False),
                     "canonicalise_laterality": CANONICALISE_LATERALITY,
                     "arch": "resnet18-attention-v1", "epoch": epoch,
                     "derived_auc": derived_auc, "real_auc": real_auc,
