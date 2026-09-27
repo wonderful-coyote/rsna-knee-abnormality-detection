@@ -59,6 +59,7 @@ fooling ourselves: a result that is not in this table did not happen.
 | P11 | 2026-09-26 | submission v6 with the T3 checkpoint: crop and geometry on test scans, Internet off | 0.2 min, 3 rows x 13 columns, sides 2 by position + 1 by tag, 0 unreadable; public leaderboard **0.893** |
 | P12 | 2026-09-26 | submission v7, ensemble of 2, check on the 58 on | 1.1 min on the 3 public studies (the check on the 58, prepared two ways, is most of it); 0 unreadable; public leaderboard **0.904** |
 | P13 | 2026-09-26 | submission v8, ensemble of 3 (one 6-slot model), check on the 58 on | 0.7 min on the 3 public studies; 0 unreadable; all three members' REAL AUCs reproduced exactly; public leaderboard **0.907** |
+| D1 | 2026-09-27 | 05_check_laterality v1: our side call vs the side the report states (CPU, CSVs only) | report names one side in 1,738 of 4,407; answer key on tagged studies 98.3% (982); **position rule where it is used 98.0% (595 checkable of 1,985)**, 93.5% within 20-50 mm; about 40 knees (0.9%) mirrored wrongly: mirroring is not the problem |
 
 ## Which Kaggle version holds what
 

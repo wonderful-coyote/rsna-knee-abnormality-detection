@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-27** (T5, DINOv2-small: REAL AUC 0.818, worse than ResNet18; a review of three public competitor repos, Section 15.6; the side check has a hole, being measured by `05_check_laterality.py`; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-27** (T5, DINOv2-small: REAL AUC 0.818, worse than ResNet18; a review of three public competitor repos, Section 15.6; the side rule re-checked where it is used, 98.0% correct; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1391,7 +1391,7 @@ x).
 image augmentation in deep learning, is **forbidden** here. It would turn medial
 into lateral and corrupt four labels.
 
-**A hole in the check above (found 27 Sep, being measured).** The 98.8% was
+**A hole in the check above (found and measured 27 Sep).** The 98.8% was
 measured on studies that *have* a written side, which are exactly the studies
 that do not need the position rule. It says nothing about the roughly 2,000
 studies where the rule actually decides. Another team found, from DICOM headers,
@@ -1402,6 +1402,28 @@ by position are mirrored the wrong way, which scrambles medial and lateral for
 them. `05_check_laterality.py` measures the rule where it is used, against the
 side the report states, after checking that answer key on the tagged studies.
 Mistake 36.
+
+**The measurement: the rule holds where it is used.**
+
+| Side decided by | Studies | Checkable (report names one side) | Agrees with the report |
+|---|---|---|---|
+| DICOM tag (the answer-key check) | 2,171 | 982 | 98.3% |
+| Description text | 178 | 96 | 97.9% |
+| **Position (the rule on its own)** | **1,985** | **595** | **98.0%** |
+| of which 20 to 50 mm from x = 0 | 90 | 46 | 93.5% |
+| of which 50 to 100 mm | 1,225 | 380 | 97.9% |
+| of which over 100 mm | 670 | 169 | 99.4% |
+
+The position rule is as good as the answer key itself (98.0% against 98.3%, so
+most "disagreements" are the report's own errors). At most about 40 knees
+(0.9%) are mirrored the wrong way: too few to matter. **Mirroring is not the
+problem**, and the other team's finding does not carry over to our rule. Why
+it differs is not known; one possibility, not tested, is that their x was a
+corner of the image, which sits half a field of view (about 75 mm) away from
+the knee, where ours is the image centre. Limit: only 30% of position-decided
+studies have a report that names one side, so sites whose reports never do
+remain unchecked. The lesson of mistake 31 again: another team's result
+describes their pipeline; ours had to be measured.
 
 ### 13.7 Brightness normalisation
 
@@ -2436,7 +2458,9 @@ backbones" among what the strong pipelines use:
     leaderboard, so the pipeline matters more than the exact backbone.
 - **No mirroring.** Their test of mirroring left knees was clearly negative
   (-0.097 on a 2,000-study subset). They read it as a training side effect plus
-  wrong sides, not a verdict on the idea. See the hole in our own side check (13.6).
+  wrong sides, not a verdict on the idea. Our own side rule, measured where it
+  is used, is 98.0% correct (13.6), so wrong sides are not a problem for us.
+  Mirroring stays a setting to test in a new pipeline, not an assumption.
 - **Labels:** the best public label table agrees with gold at 0.899; theirs
   0.855; ours (labels_llm) 0.837. Better labels helped a strong model by only
   +0.006 (Synovitis +0.067). **Five public label tables contain the gold labels
@@ -2548,7 +2572,7 @@ you will meet again.
 | 33 | Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it | the v5 check found 0 wrong labels and the picture did not change | A picture shows *that* something is wrong, not *why*. Confirm the cause with a diagnostic (here `04_inspect_series.py`) before building a fix. The real cause: an oblique ACL series chosen for being listed first |
 | 34 | Started the worker pool before what the workers need existed (a settings variable, then the function itself) | the test hung; a debugger on the stuck processes showed the workers had died unable to find `work` | Worker processes are copies taken when the pool starts: define and prepare everything they use first. A hung job is worse than a crash, so a test now checks the order |
 | 35 | Called DINOv2 "a stronger backbone" before measuring it on our data, and guessed 15 to 20 minutes an epoch | T5 scored REAL AUC 0.818 against ResNet18's 0.868, at 24.3 minutes an epoch | A result someone else got with their whole recipe is not a property of one part of it. Name the experiment by what changes ("a different backbone"), not by the hoped-for outcome |
-| 36 | Validated the position side rule only on studies that already had a written side | found by reading another team's header study, 27 Sep; the size of the damage is being measured (`05_check_laterality.py`) | A check must be run where the rule is used. Agreement measured on the easy cases says nothing about the cases the rule exists for |
+| 36 | Validated the position side rule only on studies that already had a written side | found by reading another team's header study, 27 Sep. Measured where it is used: 98.0% correct, about 40 knees wrong, so no harm done this time | A check must be run where the rule is used. Agreement measured on the easy cases says nothing about the cases the rule exists for. And a scare from another team's data is a reason to measure, not a result |
 
 ---
 
