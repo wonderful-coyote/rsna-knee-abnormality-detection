@@ -9,8 +9,9 @@
 #   + Add Input -> Your Work -> preprocess_images       (step 2)
 #   + Add Input -> Your Work -> preprocess_images_2     (step 2, SLOT_GROUP secondary;
 #                                                        only when SECOND_SERIES = True)
-# Internet is needed ONCE, to download the ImageNet starting weights.
-# Runtime: roughly 3-5 minutes per epoch on a T4. It stops by itself before
+# Internet is needed ONCE, to download the pretrained starting weights (ResNet18 or DINOv2).
+# Runtime on a T4: ResNet18 roughly 3-5 minutes per epoch; DINOv2 several times
+# that (an estimate until the first run says). It stops by itself before
 # TIME_BUDGET_MIN minutes, so it cannot overrun the 9-hour GPU session.
 #
 # -----------------------------------------------------------------------------
@@ -20,9 +21,9 @@
 # per finding. It learns from the labels step 1 pulled out of ~4,350 reports,
 # and is MEASURED on the 58 studies with real labels, which it never sees.
 #
-# The network: a ResNet18 (a standard image network, pre-trained on ordinary
-# photos so it already knows edges and textures) looks at every slice of
-# every plane. A small attention layer then decides which slices matter, and
+# The network: a pretrained image network (BACKBONE: ResNet18, trained on
+# ordinary labelled photos, or DINOv2, trained without labels on far more
+# images) looks at every slice of every plane. A small attention layer then decides which slices matter, and
 # a final layer turns that into twelve scores.
 # =============================================================================
 #
@@ -44,17 +45,23 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_image_model.py  v8  (2026-09-26)"
+SCRIPT_VERSION = "train_image_model.py  v9  (2026-09-27)"
 
 LABELS_FILE = "labels_llm.csv"   # language-model reader (T2: +0.125). "labels_from_reports.csv" = rule reader
 
-SECOND_SERIES = True      # also read the second series per plane (cache2_*, preprocess_images_2):
-                          # 6 slots per study instead of 3. False = one series per plane (T3)
+BACKBONE = "dinov2_small"  # the network that reads each slice. "resnet18" = T1 to T4
+SECOND_SERIES = False     # also read the second series per plane (cache2_*, preprocess_images_2):
+                          # 6 slots per study instead of 3 (T4). False = one series per plane (T3)
 EPOCHS = 12
 BATCH = 4                 # studies per optimiser step
-MICRO_BATCH = 2           # studies per pass through the GPU; gradients add up to BATCH.
-                          # 2 x 144 images (6 slots) = 288, as T3 had with 4 x 72
+MICRO_BATCH = 1           # studies per pass through the GPU; gradients add up to BATCH.
+                          # DINOv2 keeps ~61 MB per image for the backward pass (ResNet18 ~23),
+                          # so 1 study x 72 images ~4.4 GB; 2 would be ~9 GB of a T4's 15
 LR = 3e-4                 # learning rate: how big each correction is
+# A pretrained transformer's features are easily wrecked by a learning rate
+# that suits ResNet18, so its own weights move 10x more gently than the new
+# layers on top. The standard way to fine-tune one; ResNet18 keeps 1x (as T1-T4).
+BACKBONE_LR_SCALE = {"resnet18": 1.0, "dinov2_small": 0.1}
 PRETRAINED = True         # start from ImageNet weights (needs Internet ON)
 CANONICALISE_LATERALITY = True   # mirror left knees onto right ones
 TIME_BUDGET_MIN = 480     # stop before this many minutes (GPU sessions allow 540)
@@ -111,6 +118,35 @@ def plane_mask(planes_bits, n_slots=3):
     return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
 
 
+BACKBONES = ("resnet18", "dinov2_small")
+
+
+def build_encoder(backbone, pretrained, image_size):
+    """(network turning one slice into a vector, that vector's length).
+
+    resnet18:     torchvision's, pretrained on ImageNet's 1.2 million labelled
+                  photos. 11.7 million weights, 512 numbers per slice.
+    dinov2_small: a vision transformer (ViT-S/14) pretrained WITHOUT labels on
+                  about 142 million images (Meta's DINOv2, Apache-2.0), via
+                  timm. 21.6 million weights, 384 numbers per slice. It was
+                  trained at 518 px; timm resizes its position table to
+                  image_size. With pretrained=False nothing is downloaded: the
+                  submission builds the empty network and loads our weights.
+    """
+    if backbone == "resnet18":
+        weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
+        net = torchvision.models.resnet18(weights=weights)
+        net.fc = nn.Identity()
+        return net, 512
+    if backbone == "dinov2_small":
+        import timm
+        net = timm.create_model("vit_small_patch14_dinov2.lvd142m", pretrained=pretrained,
+                                num_classes=0, img_size=image_size)
+        return net, net.num_features
+    raise ValueError(f"unknown backbone {backbone!r}; this script knows {BACKBONES}."
+                     " A newer script may be needed.")
+
+
 class KneeNet(nn.Module):
     """Every slice of all three planes -> one shared 2-D network -> attention.
 
@@ -121,19 +157,16 @@ class KneeNet(nn.Module):
     things in a sagittal and an axial image.
     """
 
-    def __init__(self, n_labels=12, pretrained=False, n_slots=3):
+    def __init__(self, n_labels=12, pretrained=False, n_slots=3, backbone="resnet18", image_size=224):
         super().__init__()
-        weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
-        backbone = torchvision.models.resnet18(weights=weights)
-        backbone.fc = nn.Identity()
-        self.encoder = backbone
+        self.encoder, dim = build_encoder(backbone, pretrained, image_size)
         # One learned tag per slot: which plane AND which kind of series (fat-
         # suppressed or not), since the same tissue looks different in each.
-        self.plane_embed = nn.Parameter(torch.zeros(n_slots, 512))
-        self.attend = nn.Linear(512, 128)
-        self.gate = nn.Linear(512, 128)
+        self.plane_embed = nn.Parameter(torch.zeros(n_slots, dim))
+        self.attend = nn.Linear(dim, 128)
+        self.gate = nn.Linear(dim, 128)
         self.score = nn.Linear(128, 1)
-        self.head = nn.Sequential(nn.LayerNorm(512), nn.Dropout(0.2), nn.Linear(512, n_labels))
+        self.head = nn.Sequential(nn.LayerNorm(dim), nn.Dropout(0.2), nn.Linear(dim, n_labels))
 
     def forward(self, x, mask):
         # x: (batch, slots, slices, H, W) uint8.  mask: (batch, slots) bool.
@@ -350,11 +383,19 @@ valid_loader = loader(valid_derived, valid_t, valid_w, False)
 real_loader = loader(real_rows, real_t, np.ones_like(real_t), False)
 
 try:
-    model = KneeNet(len(LABELS), pretrained=PRETRAINED, n_slots=N_SLOTS).to(device)
+    model = KneeNet(len(LABELS), pretrained=PRETRAINED, n_slots=N_SLOTS, backbone=BACKBONE,
+                    image_size=CONFIG["size"]).to(device)
 except Exception as exc:
     raise RuntimeError(
-        "Could not download the ImageNet starting weights. In Kaggle: Settings -> "
-        "Internet -> On. (Only the TRAINING notebook needs internet.)") from exc
+        f"Could not build the {BACKBONE} backbone with its pretrained weights ({exc}). In Kaggle:"
+        " Settings -> Internet -> On. (Only the TRAINING notebook needs internet.)") from exc
+backbone_version = ""
+if BACKBONE == "dinov2_small":
+    import timm
+    backbone_version = f" (timm {timm.__version__})"
+print(f"backbone: {BACKBONE}{backbone_version}, {sum(p.numel() for p in model.encoder.parameters()) / 1e6:.1f}"
+      f" million weights; learning rate {LR * BACKBONE_LR_SCALE[BACKBONE]:.0e} for it,"
+      f" {LR:.0e} for the layers on top")
 
 # The metric weighs all twelve findings equally, and rare ones are easy for a
 # model to ignore. pos_weight pushes back, capped because these labels are
@@ -364,10 +405,13 @@ negatives = ((1 - train_t) * train_w).sum(0)
 pos_weight = torch.tensor(np.clip(negatives / np.maximum(positives, 1), 1.0, 10.0),
                           device=device)
 
-optimiser = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
+encoder_ids = {id(p) for p in model.encoder.parameters()}
+groups = [{"params": list(model.encoder.parameters()), "lr": LR * BACKBONE_LR_SCALE[BACKBONE]},
+          {"params": [p for p in model.parameters() if id(p) not in encoder_ids], "lr": LR}]
+optimiser = torch.optim.AdamW(groups, lr=LR, weight_decay=1e-4)
 steps = max(1, EPOCHS * len(train_loader))
-schedule = torch.optim.lr_scheduler.OneCycleLR(optimiser, max_lr=LR, total_steps=steps,
-                                               pct_start=0.1)
+schedule = torch.optim.lr_scheduler.OneCycleLR(optimiser, max_lr=[g["lr"] for g in groups],
+                                               total_steps=steps, pct_start=0.1)
 scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
 
@@ -462,9 +506,9 @@ for epoch in range(EPOCHS):
                     "n_slices": CONFIG["n_slices"], "size": CONFIG["size"],
                     "crop_mm": CONFIG.get("crop_mm"),
                     "use_geometry": CONFIG.get("use_geometry", False),
-                    "n_slots": N_SLOTS, "second_series": SECOND_SERIES,
+                    "n_slots": N_SLOTS, "second_series": SECOND_SERIES, "backbone": BACKBONE,
                     "canonicalise_laterality": CANONICALISE_LATERALITY,
-                    "arch": "resnet18-attention-v1", "epoch": epoch,
+                    "arch": f"{BACKBONE}-attention-v1", "epoch": epoch,
                     "derived_auc": derived_auc, "real_auc": real_auc,
                     "real_auc_per_label": real_per_label.tolist(),
                     "script_version": SCRIPT_VERSION}, WORKING / "knee_model_best.pt")

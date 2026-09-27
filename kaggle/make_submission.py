@@ -28,6 +28,8 @@
 #
 # v8: a model trained with a second series per plane (train v8, 6 slots) gets
 # both series prepared for every test study; older 3-slot models are unchanged.
+# v9: models may use the DINOv2 backbone (train v9). Its network is built empty
+# (nothing downloaded: Internet is off) and filled with the checkpoint's weights.
 #
 # When you run it, you will see only 3 test studies. That is the public
 # sample. When you SUBMIT, Kaggle re-runs this notebook on the hidden test
@@ -54,7 +56,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v8  (2026-09-26)"
+SCRIPT_VERSION = "make_submission.py  v9  (2026-09-27)"
 
 BATCH = 8
 WORKERS = 4
@@ -567,6 +569,35 @@ def plane_mask(planes_bits, n_slots=3):
     return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
 
 
+BACKBONES = ("resnet18", "dinov2_small")
+
+
+def build_encoder(backbone, pretrained, image_size):
+    """(network turning one slice into a vector, that vector's length).
+
+    resnet18:     torchvision's, pretrained on ImageNet's 1.2 million labelled
+                  photos. 11.7 million weights, 512 numbers per slice.
+    dinov2_small: a vision transformer (ViT-S/14) pretrained WITHOUT labels on
+                  about 142 million images (Meta's DINOv2, Apache-2.0), via
+                  timm. 21.6 million weights, 384 numbers per slice. It was
+                  trained at 518 px; timm resizes its position table to
+                  image_size. With pretrained=False nothing is downloaded: the
+                  submission builds the empty network and loads our weights.
+    """
+    if backbone == "resnet18":
+        weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
+        net = torchvision.models.resnet18(weights=weights)
+        net.fc = nn.Identity()
+        return net, 512
+    if backbone == "dinov2_small":
+        import timm
+        net = timm.create_model("vit_small_patch14_dinov2.lvd142m", pretrained=pretrained,
+                                num_classes=0, img_size=image_size)
+        return net, net.num_features
+    raise ValueError(f"unknown backbone {backbone!r}; this script knows {BACKBONES}."
+                     " A newer script may be needed.")
+
+
 class KneeNet(nn.Module):
     """Every slice of all three planes -> one shared 2-D network -> attention.
 
@@ -577,19 +608,16 @@ class KneeNet(nn.Module):
     things in a sagittal and an axial image.
     """
 
-    def __init__(self, n_labels=12, pretrained=False, n_slots=3):
+    def __init__(self, n_labels=12, pretrained=False, n_slots=3, backbone="resnet18", image_size=224):
         super().__init__()
-        weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
-        backbone = torchvision.models.resnet18(weights=weights)
-        backbone.fc = nn.Identity()
-        self.encoder = backbone
+        self.encoder, dim = build_encoder(backbone, pretrained, image_size)
         # One learned tag per slot: which plane AND which kind of series (fat-
         # suppressed or not), since the same tissue looks different in each.
-        self.plane_embed = nn.Parameter(torch.zeros(n_slots, 512))
-        self.attend = nn.Linear(512, 128)
-        self.gate = nn.Linear(512, 128)
+        self.plane_embed = nn.Parameter(torch.zeros(n_slots, dim))
+        self.attend = nn.Linear(dim, 128)
+        self.gate = nn.Linear(dim, 128)
         self.score = nn.Linear(128, 1)
-        self.head = nn.Sequential(nn.LayerNorm(512), nn.Dropout(0.2), nn.Linear(512, n_labels))
+        self.head = nn.Sequential(nn.LayerNorm(dim), nn.Dropout(0.2), nn.Linear(dim, n_labels))
 
     def forward(self, x, mask):
         # x: (batch, slots, slices, H, W) uint8.  mask: (batch, slots) bool.
@@ -662,6 +690,11 @@ for path in find_all("knee_model_best.pt"):
         print(f"  skipping a duplicate of an attached model: {path}")
         continue
     seen.add(signature)
+    if saved.get("backbone", "resnet18") not in BACKBONES:
+        raise ValueError(f"{path} uses backbone {saved.get('backbone')!r}, which this script does not"
+                         " know. Use the make_submission.py that matches the training script.")
+    if saved.get("n_slots", 3) not in (3, 6):
+        raise ValueError(f"{path} has {saved.get('n_slots')} slots; this script handles 3 or 6.")
     prep = (saved["n_slices"], saved["size"], saved.get("crop_mm"),
             saved.get("use_geometry", False), saved["canonicalise_laterality"],
             saved.get("n_slots", 3))
@@ -673,7 +706,7 @@ if not MODELS:
 print(f"{len(MODELS)} model(s)" + ("  -> their predictions are averaged" if len(MODELS) > 1 else ""))
 for m, model_info in enumerate(MODELS):
     saved, (n, s, crop, geometry, _, slots) = model_info["saved"], model_info["prep"]
-    print(f"  [{m}] epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
+    print(f"  [{m}] {saved.get('backbone', 'resnet18')}  epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
           f"  REAL AUC {saved['real_auc']:.3f}  ({saved['script_version']})")
     print(f"      images: {n} slices x {s} px, " + (f"{crop} mm around the knee" if crop else "whole image")
           + (", series chosen by geometry" if geometry else "")
@@ -757,7 +790,8 @@ pool = mp.get_context("fork").Pool(WORKERS)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 use_amp = device.type == "cuda"
 for model_info in MODELS:
-    net = KneeNet(len(LABELS), pretrained=False, n_slots=model_info["prep"][5])   # weights from the checkpoint
+    net = KneeNet(len(LABELS), pretrained=False, n_slots=model_info["prep"][5],   # weights from the checkpoint
+                  backbone=model_info["saved"].get("backbone", "resnet18"), image_size=model_info["prep"][1])
     net.load_state_dict(model_info["saved"]["model"])
     model_info["net"] = net.to(device).eval()
 

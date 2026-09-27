@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-26** (three-model ensemble T2 + T3 + T4: REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-27** (T5 built: the DINOv2-small backbone, ready to train; best so far is still the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2065,6 +2065,67 @@ time.
   direction on both yardsticks (+0.006 on the 58, +0.003 on the board): T4, no
   better alone, earns its place as a third opinion.
 
+### 14.13 T5: a stronger backbone (DINOv2-small), built, not yet trained
+
+Two changes to the images did not help a single model (14.11, 14.12). The one
+part never changed is the **backbone**: the network that turns one slice into a
+list of numbers. T5 swaps it and changes nothing else: same labels, same cache
+(v6 primary), same split, one series per plane (as T3, so T3's 0.868 is the
+number to compare with).
+
+**What DINOv2-small is.** A vision transformer (ViT-S/14) from Meta, trained
+*without labels* on about 142 million images: it learned by making two views of
+the same picture give matching answers, which forces it to describe shapes and
+textures well. ResNet18 learned from 1.2 million *labelled* ordinary photos. The
+top teams' write-ups use DINOv2, it is Apache-2.0 licensed, and timm (already on
+Kaggle) provides it.
+
+| | ResNet18 (T1 to T4) | DINOv2-small (T5) |
+|---|---|---|
+| Kind | convolutional network | vision transformer, 14 x 14 pixel patches |
+| Pretraining | 1.2 million labelled photos | about 142 million images, no labels |
+| Weights | 11.7 million | 21.6 million |
+| Numbers per slice | 512 | 384 |
+| Memory kept per image for learning | about 23 MB | about 61 MB (measured on CPU, a guide) |
+
+**How it fits.** DINOv2 was trained at 518 pixels; our slices are 224. A
+transformer keeps a table of "where is this patch" vectors, one per patch; timm
+resizes that table (1,370 entries to 257) when the model is built at 224. Only
+the backbone changed, so the attention layer, plane tags and head are untouched,
+just sized 384 instead of 512, and every name inside a saved model is the same.
+
+**Decisions, and the alternatives turned down:**
+- **The backbone learns 10 times more gently than the new layers** (LR 3e-5 vs
+  3e-4). A transformer's pretrained features are easily wrecked by a learning
+  rate that suits ResNet18. The alternatives: the same rate everywhere (the
+  usual way to ruin a pretrained transformer), or freezing it (safe, but MRI is
+  far from photos, so it should be allowed to adapt). ResNet18 keeps 1x, so
+  T1 to T4 are unchanged.
+- **One study per GPU pass** (MICRO_BATCH = 1), gradients still added up to 4
+  studies per step, so the maths is the same as T3's. Two studies would need
+  about 9 GB of the T4's 15 for the activations alone; one needs about 4.4.
+- **One series per plane**, not T4's two: one change at a time, and T4 showed
+  the second series did not help a single model.
+
+**How the submission knows.** The checkpoint now records `backbone`. The
+submission builds that network empty (Internet is off, so nothing downloads) and
+fills it with our weights. Older checkpoints have no `backbone` entry and are
+read as ResNet18, so T2, T3 and T4 still work in the same ensemble. An unknown
+backbone stops with "a newer script may be needed" instead of a confusing
+size error.
+
+**Tested:** the network builds offline, gives finite scores and ignores missing
+planes; an unknown backbone is a clear error; and the end-to-end test now trains
+a small DINOv2 model, submits it alone and in an ensemble with a 6-slot ResNet18,
+and the submission reproduces its saved REAL AUC exactly.
+
+**Expected cost:** several times T3's 7.4 minutes an epoch, perhaps 15 to 20
+(an estimate; the first epoch's time will say). `TIME_BUDGET_MIN` stops it safely.
+
+**How it will be judged:** REAL AUC against T3's 0.868 and derived AUC against
+0.843, knowing differences under about 0.02 are noise; then as a fourth
+ensemble member, since a different kind of network should make different mistakes.
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -2384,6 +2445,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
+| T5: DINOv2-small backbone (train v9, submit v9) | **built, to train** | compare with T3's REAL AUC 0.868 |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907**: the best so far |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
@@ -2416,9 +2478,9 @@ by a submission. One change at a time, and every result goes into
      Trained (Section 14.12): REAL AUC 0.863, no better than T3 alone.
    - Slices stay 24 evenly spaced (the "consecutive slices" idea was withdrawn:
      mistake 32).
-3. **A stronger pretrained backbone:** DINOv2-small, which the leading teams use,
-   is publicly available and Apache-2.0 licensed. Compare with ResNet18 on the same
-   cache, nothing else changed.
+3. **A stronger pretrained backbone (T5, built, Section 14.13):** DINOv2-small,
+   which the leading teams use, is publicly available and Apache-2.0 licensed.
+   Compared with ResNet18 on the same cache, nothing else changed.
 4. **Train properly:** five-fold cross-validation, early stopping (the two runs
    peaked at epochs 4 and 5 of 12), and handling report silence explicitly (masking or
    down-weighting "not mentioned" instead of treating it as nearly absent).

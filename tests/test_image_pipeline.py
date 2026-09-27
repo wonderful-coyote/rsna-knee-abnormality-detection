@@ -621,6 +621,39 @@ def test_three_slot_checkpoints_still_load(mdl):
     mdl.KneeNet(len(LABELS), pretrained=False, n_slots=3).load_state_dict(old)
 
 
+def test_dinov2_backbone_builds_offline_and_ignores_missing_slots(mdl):
+    # pretrained=False must not touch the internet: the submission runs offline
+    # and fills the empty network from our checkpoint.
+    torch.manual_seed(0)
+    model = mdl.KneeNet(len(LABELS), pretrained=False, backbone="dinov2_small", image_size=32).eval()
+    assert model.plane_embed.shape == (3, 384)
+    assert 20e6 < sum(p.numel() for p in model.encoder.parameters()) < 23e6
+    x = torch.randint(0, 255, (2, 3, 2, 32, 32), dtype=torch.uint8)
+    y = x.clone()
+    y[:, 2] = 255 - y[:, 2]
+    m = torch.tensor([[True, True, False], [True, True, False]])
+    with torch.no_grad():
+        out = model(x, m)
+        assert out.shape == (2, len(LABELS)) and torch.isfinite(out).all()
+        torch.testing.assert_close(out, model(y, m))
+    # same key names as the ResNet model, so one loading path serves both
+    resnet_keys = {k for k in mdl.KneeNet(len(LABELS)).state_dict() if not k.startswith("encoder.")}
+    assert resnet_keys == {k for k in model.state_dict() if not k.startswith("encoder.")}
+    mdl.KneeNet(len(LABELS), backbone="dinov2_small", image_size=32).load_state_dict(model.state_dict())
+
+
+def test_unknown_backbone_is_a_clear_error(mdl):
+    with pytest.raises(ValueError, match="unknown backbone 'vit_huge'.*newer script"):
+        mdl.KneeNet(len(LABELS), backbone="vit_huge")
+
+
+def test_backbone_learns_more_slowly_than_the_new_layers():
+    source = TRAIN.read_text()
+    assert 'BACKBONE_LR_SCALE = {"resnet18": 1.0, "dinov2_small": 0.1}' in source
+    assert 'max_lr=[g["lr"] for g in groups]' in source
+    assert '"backbone": BACKBONE' in source            # the submission rebuilds from this
+
+
 @pytest.fixture(scope="module")
 def check_second_cache():
     source = TRAIN.read_text()
@@ -758,7 +791,8 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     out = run(TRAIN, configure(TRAIN.read_text(), {
         'LABELS_FILE = "labels_llm.csv"': 'LABELS_FILE = "labels_from_reports.csv"',
         "EPOCHS = 12": "EPOCHS = 1", "BATCH = 4 ": "BATCH = 2 ",
-        "MICRO_BATCH = 2 ": "MICRO_BATCH = 1 ",      # two parts per step: gradients must add up
+        # MICRO_BATCH 1 with BATCH 2: two parts per step, so gradients must add up
+        'BACKBONE = "dinov2_small"': 'BACKBONE = "resnet18"', "SECOND_SERIES = False ": "SECOND_SERIES = True ",
         "PRETRAINED = True ": "PRETRAINED = False ", "VALID_FRACTION = 0.1 ": "VALID_FRACTION = 0.34 ",
         "WORKERS = 2": "WORKERS = 0"}),
         {**env, "KNEE_WORKING": str(train_out)}, tmp_path)
@@ -769,6 +803,7 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     assert saved["crop_mm"] == 12              # so the submission crops test images the same way
     assert saved["use_geometry"] is True
     assert saved["n_slots"] == 6 and saved["model"]["plane_embed"].shape == (6, 512)
+    assert saved["backbone"] == "resnet18"
 
     # step 4
     sub_out = tmp_path / "submission"
@@ -789,7 +824,7 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     # what training measured, or the two paths prepare images differently.
     assert re.search(r"model \[0\]\s+([\d.]+)\s+\(saved in its checkpoint: \1\)", out), out
 
-    # ---- ensemble: a second model trained on WHOLE images (v3 preparation) ----
+    # ---- ensemble: a second model, DINOv2 on WHOLE images (v3 preparation) ----
     other = tmp_path / "input_whole"                    # its own inputs, so training sees one cache
     other.mkdir()
     os.symlink(inputs / "competitions", other / "competitions")
@@ -803,10 +838,11 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     run(TRAIN, configure(TRAIN.read_text(), {
         'LABELS_FILE = "labels_llm.csv"': 'LABELS_FILE = "labels_from_reports.csv"',
         "EPOCHS = 12": "EPOCHS = 1", "BATCH = 4 ": "BATCH = 2 ", "SEED = 42 ": "SEED = 7 ",
-        "SECOND_SERIES = True ": "SECOND_SERIES = False ",
         "PRETRAINED = True ": "PRETRAINED = False ", "VALID_FRACTION = 0.1 ": "VALID_FRACTION = 0.34 ",
         "WORKERS = 2": "WORKERS = 0"}), {**env, "KNEE_INPUT_ROOT": str(other), "KNEE_WORKING": str(model_b)},
         tmp_path)
+    saved_b = torch.load(model_b / "knee_model_best.pt", map_location="cpu", weights_only=False)
+    assert saved_b["backbone"] == "dinov2_small" and saved_b["model"]["plane_embed"].shape == (3, 384)
     alone_b = tmp_path / "sub_b"
     alone_b.mkdir()
     run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
@@ -820,10 +856,11 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     out = run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
               {**env, "KNEE_WORKING": str(both)}, tmp_path)
     assert "2 model(s)  -> their predictions are averaged" in out
+    assert "resnet18" in out and "dinov2_small" in out
     assert "skipping a duplicate" in out
     assert "whole image" in out and "12 mm around the knee" in out     # two preparations
     assert "ENSEMBLE" in out and "preparation mismatch" not in out
-    for m in (0, 1):                                  # a 6-slot and a 3-slot model, each reproduced
+    for m in (0, 1):                  # a 6-slot ResNet and a 3-slot DINOv2 model, each reproduced
         assert re.search(rf"model \[{m}\]\s+([\d.]+)\s+\(saved in its checkpoint: \1\)", out), out
     a = submission[LABELS].to_numpy()
     b = pd.read_csv(alone_b / "submission.csv")[LABELS].to_numpy()
