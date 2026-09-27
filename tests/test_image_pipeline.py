@@ -86,7 +86,8 @@ def test_label_lists_agree_with_the_labels_script(mdl):
 
 
 @pytest.mark.parametrize("path", [KAGGLE / "labels_from_reports.py", PREPROCESS, TRAIN, SUBMIT,
-                                  KAGGLE / "04_inspect_series.py"])
+                                  KAGGLE / "04_inspect_series.py",
+                                  KAGGLE / "05_check_laterality.py"])
 def test_every_script_prints_its_version(path):
     # The user once ran a stale copy from an old browser tab. The first line of
     # output now says which version ran.
@@ -949,6 +950,40 @@ def test_inspect_series_finds_an_axial_slice_inside_a_coronal_series(tmp_path):
     assert re.search(r"5 x  Coronal   normal \(0.0, 1.0, 0.0\).*\n\s+1 x  Axial", out)   # the scout is seen
     # ...and it would have been 3 of the 24 kept slices, which v5's first-slice check misses
     assert "keeps: {'Coronal': 21, 'Axial': 3}" in out
+
+
+# --- 05_check_laterality.py diagnostic ---------------------------------------------------
+def test_laterality_check_measures_the_position_rule_where_it_is_used(tmp_path):
+    comp = tmp_path / "input" / "competitions" / "knee"
+    pre = tmp_path / "input" / "preprocess_images"
+    comp.mkdir(parents=True)
+    pre.mkdir(parents=True)
+    rows, reports = [], []
+    for i in range(40):                     # tagged: the report agrees with the tag
+        side = "R" if i % 2 else "L"
+        rows.append({ID: f"t{i}", "laterality": side, "laterality_source": "Laterality",
+                     "centre_x": -80.0 if side == "R" else 80.0})
+        reports.append({ID: f"t{i}", "Report": "MRI of the right knee." if side == "R"
+                        else "Resonancia de rodilla izquierda. Bright signal."})
+    for i in range(40):                     # position-decided: half of them wrong
+        rows.append({ID: f"p{i}", "laterality": "R", "laterality_source": "position",
+                     "centre_x": -30.0 if i < 20 else -120.0})
+        reports.append({ID: f"p{i}", "Report": "Sol diz MR incelemesi." if i % 2 else "Sağ diz."})
+    rows.append({ID: "u0", "laterality": "U", "laterality_source": "unknown", "centre_x": 3.0})
+    reports.append({ID: "u0", "Report": "SAG PD: left and right compared."})       # both: no key
+    pd.DataFrame(rows).to_csv(pre / "cache_index.csv", index=False)
+    pd.DataFrame(reports).to_csv(comp / "train.csv", index=False)
+    result = subprocess.run([sys.executable, str(KAGGLE / "05_check_laterality.py")], capture_output=True,
+                            text=True, timeout=120,
+                            env={**os.environ, "KNEE_INPUT_ROOT": str(tmp_path / "input")})
+    assert result.returncode == 0, result.stderr[-3000:]
+    out = result.stdout
+    assert out.startswith("05_check_laterality.py  v1")
+    assert "report names exactly one side in 80" in out          # not "bright", not "SAG", not both
+    assert "agrees with the tag on 100.0% of 40" in out
+    assert "agrees with the report on 50.0% of 40" in out
+    assert "about 20 knees" in out and "close to a guess" in out
+    assert re.search(r"20-50 mm\s+20 studies\s+checked\s+20", out)
 
 
 # --- finding inputs without walking the DICOM folders ----------------------------------

@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-27** (T5, the DINOv2-small backbone: REAL AUC 0.818, clearly worse than ResNet18's 0.868; best so far is still the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-27** (T5, DINOv2-small: REAL AUC 0.818, worse than ResNet18; a review of three public competitor repos, Section 15.6; the side check has a hole, being measured by `05_check_laterality.py`; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1391,6 +1391,18 @@ x).
 image augmentation in deep learning, is **forbidden** here. It would turn medial
 into lateral and corrupt four labels.
 
+**A hole in the check above (found 27 Sep, being measured).** The 98.8% was
+measured on studies that *have* a written side, which are exactly the studies
+that do not need the position rule. It says nothing about the roughly 2,000
+studies where the rule actually decides. Another team found, from DICOM headers,
+that the untagged studies come from sites where x does not encode the side: at a
+5 mm margin their calls were 66% "right", against about 50% expected, rising to
+99% at 80 mm. If that holds for our data, a large share of the knees we mirror
+by position are mirrored the wrong way, which scrambles medial and lateral for
+them. `05_check_laterality.py` measures the rule where it is used, against the
+side the report states, after checking that answer key on the tagged studies.
+Mistake 36.
+
 ### 13.7 Brightness normalisation
 
 MRI has **no absolute brightness scale**. The same tissue has different values on
@@ -2384,6 +2396,61 @@ could not find it, died, and the run waited forever, which on Kaggle would burn
 the 9-hour limit. Found by attaching a debugger to the stuck processes; now the
 settings travel with each study, and a test checks the order.
 
+### 15.6 What the strong pipelines actually are (competitor review, 27 Sep)
+
+After T5, three public GitHub repos by other competitors were read (to learn,
+not to copy; nothing of theirs is in this repository). One of them measured the
+public 0.94 stack on the same 58 gold studies, with clean hold-out predictions.
+It **corrects** the forum summary in 15.4, which listed "DINOv2/DINOv3
+backbones" among what the strong pipelines use:
+
+| Model (other teams' measurements) | Gold-58 macro AUC | Public LB |
+|---|---|---|
+| DINOv2 baseline, their own labels | 0.813 | |
+| DINOv2 slot model, 20-member public ensemble | 0.840 | |
+| RadImageNet arm | 0.854 | |
+| One CoAtNet 2.5-D attention-MIL checkpoint ("Raptor") | 0.912 to 0.920 | |
+| Three CoAtNet checkpoints + a residual-gated CoAtNet | 0.930 | 0.939 |
+| Ours: T3 (ResNet18) / T5 (DINOv2-small) / ensemble E2 | 0.868 / 0.818 / 0.891 | 0.893 / - / 0.907 |
+
+**What this says:**
+- **T5 was not a bug.** DINOv2 lands around 0.81 to 0.84 for everyone; ours
+  (0.818) is where theirs are. The strong family is a different one.
+- **The strong family differs from ours in several ways at once:**
+  - **2.5-D windows:** three *adjacent* slices stacked as the three colour
+    channels, so the 2-D network sees a little depth. We copy one grey slice
+    into all three channels.
+  - **More pixels on the knee:** 140 mm at 336 to 384 px (0.36 to 0.42 mm per
+    pixel). Ours: 160 mm at 224 px (0.71 mm per pixel).
+  - **More views:** five slots (fluid and non-fluid sagittal, fluid and
+    non-fluid coronal, axial), 44 to 64 slices a study.
+  - **One attention per finding:** twelve separate attention distributions over
+    the windows. Ours shares one, so the slices that best show an ACL and the
+    slices that best show a Baker's cyst compete for the same weights.
+  - **Random windows in training:** 12 random windows per study per step
+    (different every epoch, which also works as augmentation); 24 to 62 evenly
+    spaced at test time. Ours: the same 72 slices every epoch, with only a
+    brightness jitter.
+  - **A conv/attention hybrid backbone** (CoAtNet-RMLP-2 at 384 px).
+    Swapping backbones *within* this pipeline was worth about 0.001 on their
+    leaderboard, so the pipeline matters more than the exact backbone.
+- **No mirroring.** Their test of mirroring left knees was clearly negative
+  (-0.097 on a 2,000-study subset). They read it as a training side effect plus
+  wrong sides, not a verdict on the idea. See the hole in our own side check (13.6).
+- **Labels:** the best public label table agrees with gold at 0.899; theirs
+  0.855; ours (labels_llm) 0.837. Better labels helped a strong model by only
+  +0.006 (Synovitis +0.067). **Five public label tables contain the gold labels
+  verbatim**, so any external table must be checked before a gold-58 number
+  computed with it can be trusted.
+- **Gold-58 noise:** their standard error estimate is about 0.02, the same as
+  ours. Changes of 0.01 cannot be ranked on the 58.
+
+**Honest summary:** our experiments have been changing one part at a time
+around a representation (one grey slice, 224 px, shared attention, fixed
+slices) that other teams' measurements put about 0.05 below the proven family.
+Single changes of that kind moved us by less than the noise, which is why
+T3, T4 and T5 read as null or negative.
+
 ---
 
 # PART V. ENGINEERING DISCIPLINE
@@ -2481,6 +2548,7 @@ you will meet again.
 | 33 | Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it | the v5 check found 0 wrong labels and the picture did not change | A picture shows *that* something is wrong, not *why*. Confirm the cause with a diagnostic (here `04_inspect_series.py`) before building a fix. The real cause: an oblique ACL series chosen for being listed first |
 | 34 | Started the worker pool before what the workers need existed (a settings variable, then the function itself) | the test hung; a debugger on the stuck processes showed the workers had died unable to find `work` | Worker processes are copies taken when the pool starts: define and prepare everything they use first. A hung job is worse than a crash, so a test now checks the order |
 | 35 | Called DINOv2 "a stronger backbone" before measuring it on our data, and guessed 15 to 20 minutes an epoch | T5 scored REAL AUC 0.818 against ResNet18's 0.868, at 24.3 minutes an epoch | A result someone else got with their whole recipe is not a property of one part of it. Name the experiment by what changes ("a different backbone"), not by the hoped-for outcome |
+| 36 | Validated the position side rule only on studies that already had a written side | found by reading another team's header study, 27 Sep; the size of the damage is being measured (`05_check_laterality.py`) | A check must be run where the rule is used. Agreement measured on the easy cases says nothing about the cases the rule exists for |
 
 ---
 
