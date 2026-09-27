@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-27** (T5 built: the DINOv2-small backbone, ready to train; best so far is still the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-27** (T5, the DINOv2-small backbone: REAL AUC 0.818, clearly worse than ResNet18's 0.868; best so far is still the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2065,7 +2065,7 @@ time.
   direction on both yardsticks (+0.006 on the 58, +0.003 on the board): T4, no
   better alone, earns its place as a third opinion.
 
-### 14.13 T5: a stronger backbone (DINOv2-small), built, not yet trained
+### 14.13 T5: a different backbone (DINOv2-small)
 
 Two changes to the images did not help a single model (14.11, 14.12). The one
 part never changed is the **backbone**: the network that turns one slice into a
@@ -2125,6 +2125,58 @@ and the submission reproduces its saved REAL AUC exactly.
 **How it will be judged:** REAL AUC against T3's 0.868 and derived AUC against
 0.843, knowing differences under about 0.02 are noise; then as a fourth
 ensemble member, since a different kind of network should make different mistakes.
+
+#### The result: REAL AUC 0.818, clearly worse than ResNet18
+
+| Finding | T3, ResNet18 | T5, DINOv2-small | Change |
+|---|---|---|---|
+| ACL | 0.903 | 0.746 | -0.157 |
+| MCL | 0.939 | 0.855 | -0.084 |
+| Medial Meniscus | 0.875 | 0.646 | -0.229 |
+| Lateral Meniscus | 0.755 | 0.821 | +0.066 |
+| Medial OA | 0.974 | 0.898 | -0.076 |
+| Lateral OA | 0.783 | 0.824 | +0.041 |
+| PF OA | 0.830 | 0.803 | -0.027 |
+| Effusion | 0.871 | 0.875 | +0.004 |
+| Synovitis | 0.740 | 0.744 | +0.004 |
+| Baker's | 0.973 | 0.870 | -0.103 |
+| Contusion | 0.879 | 0.856 | -0.023 |
+| Fracture | 0.896 | 0.885 | -0.011 |
+| **Macro** | **0.868** | **0.818** | **-0.050** |
+
+- **A real negative result, not noise.** Both yardsticks fell by more than
+  their noise, in the same direction: REAL AUC 0.868 to 0.818 (-0.050) and
+  derived AUC 0.843 to 0.783 (-0.060, on 434 studies, same labels). Compare T3
+  and T4, where the changes were under 0.02 and the two yardsticks disagreed.
+- **It learned slowly and never caught up.** Training loss was 0.664 at the
+  end (T2 reached 0.461 with the same labels), the derived AUC kept rising
+  until epoch 7 (ResNet18 peaked at 5), and the curve then flattened as the
+  learning rate decayed. The derived AUC chose epoch 7 (REAL 0.818); epoch 8
+  had 0.823, and the 58 did not choose.
+- **The losses concentrate on small structures:** ACL -0.157, Medial Meniscus
+  -0.229, Baker's cyst -0.103, MCL -0.084. Two findings rose (Lateral Meniscus
+  +0.066, Lateral OA +0.041). Per finding on 58 studies this is suggestive only.
+- **24.3 minutes an epoch, 4.9 hours** in all (estimated 15 to 20): 3.3 times
+  T3's 7.4. Memory was fine with one study per pass.
+
+**Possible reasons, none tested:**
+- **Too gentle a learning rate for the backbone.** 3e-5 may keep the
+  features too close to ordinary photos; the high final loss points this way.
+  The rejected alternative (full rate) is now the obvious thing to try.
+- **Patches too coarse for the findings.** Each 14-pixel patch covers about
+  10 mm of knee on our 0.71 mm grid; an ACL is about 10 mm wide and a meniscal
+  tear far thinner, while ResNet18's first layers see single pixels. It fits
+  the per-finding pattern, but it is a story, not a measurement.
+- **Transformers need more data** than about 3,900 weakly labelled studies to
+  beat a convolutional network, which has "nearby pixels belong together"
+  built in. The top teams' success with DINOv2 came with their whole recipe,
+  not the backbone alone.
+
+**Decision:** ResNet18 stays the backbone for B (five-fold cross-validation).
+T5 costs almost 5 hours of GPU per try, so a second DINOv2 attempt (full
+learning rate) goes on the list rather than in front of B. T5 may still be
+worth a place in the ensemble, being a different kind of network: that check
+costs one submission-notebook run.
 
 ---
 
@@ -2428,6 +2480,7 @@ you will meet again.
 | 32 | Proposed keeping consecutive slices around the centre of the stack | caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments | Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane |
 | 33 | Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it | the v5 check found 0 wrong labels and the picture did not change | A picture shows *that* something is wrong, not *why*. Confirm the cause with a diagnostic (here `04_inspect_series.py`) before building a fix. The real cause: an oblique ACL series chosen for being listed first |
 | 34 | Started the worker pool before what the workers need existed (a settings variable, then the function itself) | the test hung; a debugger on the stuck processes showed the workers had died unable to find `work` | Worker processes are copies taken when the pool starts: define and prepare everything they use first. A hung job is worse than a crash, so a test now checks the order |
+| 35 | Called DINOv2 "a stronger backbone" before measuring it on our data, and guessed 15 to 20 minutes an epoch | T5 scored REAL AUC 0.818 against ResNet18's 0.868, at 24.3 minutes an epoch | A result someone else got with their whole recipe is not a property of one part of it. Name the experiment by what changes ("a different backbone"), not by the hoped-for outcome |
 
 ---
 
@@ -2445,7 +2498,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T5: DINOv2-small backbone (train v9, submit v9) | **built, to train** | compare with T3's REAL AUC 0.868 |
+| T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907**: the best so far |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
@@ -2478,9 +2531,10 @@ by a submission. One change at a time, and every result goes into
      Trained (Section 14.12): REAL AUC 0.863, no better than T3 alone.
    - Slices stay 24 evenly spaced (the "consecutive slices" idea was withdrawn:
      mistake 32).
-3. **A stronger pretrained backbone (T5, built, Section 14.13):** DINOv2-small,
-   which the leading teams use, is publicly available and Apache-2.0 licensed.
-   Compared with ResNet18 on the same cache, nothing else changed.
+3. **Tried: DINOv2-small instead of ResNet18 (T5, Section 14.13):** REAL AUC
+   0.818 against 0.868, derived 0.783 against 0.843: worse on both. ResNet18
+   stays. A second try at the full learning rate is possible later but costs
+   about 5 GPU hours.
 4. **Train properly:** five-fold cross-validation, early stopping (the two runs
    peaked at epochs 4 and 5 of 12), and handling report silence explicitly (masking or
    down-weighting "not mentioned" instead of treating it as nearly absent).

@@ -40,7 +40,7 @@ fooling ourselves: a result that is not in this table did not happen.
 | T4 | 2026-09-26 | T3 plus a second series per plane (6 slots: fat-suppressed and not), micro-batches of 2 studies with gradients summed to 4 | L10 | preprocess v6 (primary + secondary), train v8 | 5 of 12 | 0.828 (T3 0.843, -0.015; same labels) | **0.863** (T3 0.868, -0.005) | not submitted alone | **no better alone**; per finding ACL +0.039, MCL +0.034, Contusion +0.031, Medial Meniscus -0.132; epoch 7 had REAL 0.870 but derived chose 5; 13.7 min/epoch, 2.8 h; next: as a third ensemble member |
 | E2a | 2026-09-26 | ensemble check, not submitted: mean of T2 and T4 | L10 | submit v8 | 5 and 5 | | **0.888** (T2 0.874, T4 0.863; T2 + T3 was 0.885) | not submitted | above both members on 8 of 12 findings (MCL 0.955, Medial OA 0.963, Lateral Meniscus 0.788, Lateral OA 0.812, PF OA 0.799, Effusion 0.918, Baker's 0.991, Contusion 0.916). T4's REAL AUC recomputed exactly (0.863): the 6-slot preparation path through the submission is verified |
 | E2 | 2026-09-26 | ensemble: mean of T2, T3 and T4 | L10 | submit v8 | 5, 5, 5 | | **0.891** (T2 0.874, T3 0.868, T4 0.863; pairs: T2+T3 0.885, T2+T4 0.888) | **0.907** (make_submission Version 8; E1 0.904, +0.003) | all three REAL AUCs reproduced exactly by the submission; matches or beats all three members on 6 of 12 findings (Lateral Meniscus 0.788, Lateral OA 0.816, Effusion 0.912, Baker's 0.989, Fracture 0.922, Medial OA 0.969 about equal to the best), below all three on none |
-| T5 | 2026-09-27 | T3 with only the backbone changed: DINOv2-small (ViT-S/14, 21.6M weights, 384 per slice) instead of ResNet18; backbone LR 0.1x (3e-5); one study per GPU pass, gradients summed to 4 | L10 | preprocess v6 primary, train v9 | | | | | **pending**: built and tested, not yet run on Kaggle. Compare with T3 (REAL 0.868, derived 0.843); then as a fourth ensemble member |
+| T5 | 2026-09-27 | T3 with only the backbone changed: DINOv2-small (ViT-S/14, 21.6M weights, 384 per slice) instead of ResNet18; backbone LR 0.1x (3e-5); one study per GPU pass, gradients summed to 4 | L10 | preprocess v6 primary, train v9 | 7 of 12 | 0.783 (T3 0.843, **-0.060**; same labels) | **0.818** (T3 0.868, **-0.050**) | not submitted alone | **clearly worse**: both yardsticks down beyond their noise. Learned slowly (final loss 0.664; T2 0.461), peaked later (epoch 7; epoch 8 had REAL 0.823, derived chose 7). Largest drops on small structures: Medial Meniscus -0.229, ACL -0.157, Baker's -0.103, MCL -0.084; up: Lateral Meniscus +0.066, Lateral OA +0.041. 24.3 min/epoch (estimated 15 to 20), 4.9 h. ResNet18 stays; next: ensemble check |
 
 ## Pipeline and runtime
 
@@ -77,7 +77,8 @@ traced to the exact saved version that produced it.
 | Version 3 | cancelled at 0 s | none | | |
 | Version 4 | 1 h 29 min | T3 | train v7 | private dataset `knee-model-t3` |
 | Version 5 | cancelled at 0 s | none | | |
-| Version 6 | 2 h 45 min | T4 | train v8 | attached directly (latest version) |
+| Version 6 | 2 h 45 min | T4 | train v8 | private dataset `knee-model-t4` (to make before it stops being the latest) |
+| Version 7 (to confirm) | about 4 h 55 min | T5 | train v9 | attached directly (latest version) |
 
 **make_submission notebook**
 

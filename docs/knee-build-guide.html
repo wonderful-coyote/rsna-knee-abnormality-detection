@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-27 · T5 built: the DINOv2-small backbone, ready to train; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-27 · T5, the DINOv2-small backbone: REAL AUC 0.818, clearly worse than ResNet18's 0.868; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1397,7 +1397,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </table></div>
 <div class="caveat"><b>A second null result</b>REAL AUC 0.868 to 0.863 is noise, but the derived AUC fell 0.843 to 0.828 on 434 studies with the same labels: if anything T4 is a little worse alone. Per finding it goes both ways (ACL, MCL, Contusion up; Medial Meniscus down 0.13, the largest move so far). Epoch 7 had the highest REAL AUC but the derived AUC chose epoch 5, as the rule requires. Two image-side changes have now not helped a single model while the ensemble did; T4 is still worth checking as a third ensemble member, since it saw images the others did not.</div>
 <p><strong>As an ensemble member it helps:</strong> T2 + T4 scored REAL AUC <strong>0.888</strong> (T2 + T3: 0.885), above both members on 8 of 12 findings. The submission reproduced T4's REAL AUC exactly (0.863), so the 6-slot path from both caches through to the submission is verified. <strong>All three together: REAL AUC 0.891</strong> (pairs 0.885 and 0.888): each member added helps a little, in a consistent direction, though the last step is too small for the 58 to prove alone. <strong>On the leaderboard: 0.907</strong> (two-model ensemble 0.904): small, but the same direction on both yardsticks, so T4 earns its place as a third opinion.</p>
-<h3>T5: a stronger backbone (DINOv2-small), built, not yet trained</h3>
+<h3>T5: a different backbone (DINOv2-small)</h3>
 <p><strong>Why:</strong> two image changes did not help a single model. The one part never changed is the <strong>backbone</strong>, the network that turns one slice into a list of numbers. T5 swaps it and changes nothing else: same labels, cache (v6 primary), split, one series per plane, so T3's 0.868 is the number to compare with.</p>
 <p><strong>What DINOv2-small is:</strong> a vision transformer (ViT-S/14) from Meta, trained <em>without labels</em> on about 142 million images, by making two views of the same picture give matching answers, which forces it to describe shapes and textures well. The top teams use it; it is Apache-2.0 and timm (already on Kaggle) provides it.</p>
 <div class="tbl"><table>
@@ -1416,6 +1416,20 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </ul>
 <p><strong>The submission</strong> reads <code>backbone</code> from the checkpoint, builds that network empty (Internet is off, nothing downloads) and fills it with our weights. Older checkpoints are read as ResNet18, so T2, T3 and T4 still join the same ensemble; an unknown backbone stops with a clear "newer script needed" message. <strong>Tests</strong> (260) build it offline, check missing planes are ignored, and end to end train a small DINOv2 model, ensemble it with a 6-slot ResNet18, and reproduce its saved REAL AUC exactly.</p>
 <div class="why"><b>Expected cost and how it will be judged</b>Several times T3's 7.4 minutes an epoch, perhaps 15 to 20 (an estimate; the first epoch will say). Judged by REAL AUC against 0.868 and derived AUC against 0.843, remembering differences under about 0.02 are noise; then as a fourth ensemble member, since a different kind of network should make different mistakes.</div>
+<h4>The result: REAL AUC 0.818, clearly worse than ResNet18</h4>
+<div class="tbl"><table>
+<tr><th>Finding</th><th class="r">T3, ResNet18</th><th class="r">T5, DINOv2-small</th><th class="r">Change</th></tr>
+<tr><td>ACL</td><td class="r">0.903</td><td class="r">0.746</td><td class="r">-0.157</td></tr><tr><td>MCL</td><td class="r">0.939</td><td class="r">0.855</td><td class="r">-0.084</td></tr><tr><td>Medial Meniscus</td><td class="r">0.875</td><td class="r">0.646</td><td class="r">-0.229</td></tr><tr><td>Lateral Meniscus</td><td class="r">0.755</td><td class="r">0.821</td><td class="r">+0.066</td></tr><tr><td>Medial OA</td><td class="r">0.974</td><td class="r">0.898</td><td class="r">-0.076</td></tr><tr><td>Lateral OA</td><td class="r">0.783</td><td class="r">0.824</td><td class="r">+0.041</td></tr><tr><td>PF OA</td><td class="r">0.830</td><td class="r">0.803</td><td class="r">-0.027</td></tr><tr><td>Effusion</td><td class="r">0.871</td><td class="r">0.875</td><td class="r">+0.004</td></tr><tr><td>Synovitis</td><td class="r">0.740</td><td class="r">0.744</td><td class="r">+0.004</td></tr><tr><td>Baker&#39;s</td><td class="r">0.973</td><td class="r">0.870</td><td class="r">-0.103</td></tr><tr><td>Contusion</td><td class="r">0.879</td><td class="r">0.856</td><td class="r">-0.023</td></tr><tr><td>Fracture</td><td class="r">0.896</td><td class="r">0.885</td><td class="r">-0.011</td></tr>
+<tr><td class="hl">Macro</td><td class="r hl">0.868</td><td class="r hl">0.818</td><td class="r hl">-0.050</td></tr>
+</table></div>
+<div class="caveat"><b>A real negative result, not noise</b>Both yardsticks fell by more than their noise, in the same direction: REAL AUC 0.868 to 0.818 and derived AUC 0.843 to 0.783 (434 studies, same labels). It learned slowly and never caught up: final training loss 0.664 (T2 reached 0.461), derived AUC rising until epoch 7 (ResNet18 peaked at 5). The losses concentrate on small structures (ACL -0.16, Medial Meniscus -0.23, Baker's -0.10); Lateral Meniscus and Lateral OA rose. 24.3 minutes an epoch (estimated 15 to 20), 4.9 hours in all.</div>
+<p><strong>Possible reasons, none tested:</strong></p>
+<ul>
+<li><strong>Too gentle a learning rate for the backbone</strong> (3e-5), keeping its features too close to ordinary photos; the high final loss points this way.</li>
+<li><strong>Patches too coarse:</strong> a 14-pixel patch covers about 10 mm of knee on our grid, while an ACL is about 10 mm wide and a meniscal tear far thinner. It fits the per-finding pattern, but it is a story, not a measurement.</li>
+<li><strong>Transformers need more data</strong> than about 3,900 weakly labelled studies to beat a convolutional network. The top teams' DINOv2 results came with their whole recipe, not the backbone alone.</li>
+</ul>
+<div class="why"><b>Decision</b>ResNet18 stays the backbone for five-fold cross-validation. A second DINOv2 try (full learning rate) costs almost 5 GPU hours, so it goes on the list rather than in front. T5 may still earn an ensemble place as a different kind of network: that check costs one submission-notebook run.</div>
 </section>
 
 <section class="ch col" id="c15">
@@ -1553,6 +1567,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="r">32</td><td>Proposed keeping consecutive slices around the centre of the stack</td><td>caught on reflection, before any code: sagittal slices step from side to side, so a central block drops both menisci and compartments</td><td>Check an idea against the anatomy before building it; a plan that sounds general can be wrong for one plane</td></tr>
 <tr><td class="r">33</td><td>Named the cause (a wrong CSV plane label) from one preview image, and built the fix before confirming it</td><td>the v5 check found 0 wrong labels and the picture did not change</td><td>A picture shows <em>that</em> something is wrong, not <em>why</em>. Confirm the cause with a diagnostic (here <code>04_inspect_series.py</code>) before building a fix. The real cause: an oblique ACL series chosen for being listed first</td></tr>
 <tr><td class="r">34</td><td>Started the worker pool before what the workers need existed (a settings variable, then the function itself)</td><td>the test hung; a debugger on the stuck processes showed the workers had died unable to find <code>work</code></td><td>Worker processes are copies taken when the pool starts: define and prepare everything they use first. A hung job is worse than a crash, so a test now checks the order</td></tr>
+<tr><td class="r">35</td><td>Called DINOv2 &quot;a stronger backbone&quot; before measuring it on our data, and guessed 15 to 20 minutes an epoch</td><td>T5 scored REAL AUC 0.818 against ResNet18&#39;s 0.868, at 24.3 minutes an epoch</td><td>A result someone else got with their whole recipe is not a property of one part of it. Name the experiment by what changes (&quot;a different backbone&quot;), not by the hoped-for outcome</td></tr>
 </table></div>
 </section>
 
@@ -1571,7 +1586,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
 <tr><td>T4: second series per plane (train v8, submit v8)</td><td>trained</td><td>REAL AUC <strong>0.863</strong> (T3 0.868), derived 0.828 (T3 0.843): no better alone</td></tr>
-<tr><td>T5: DINOv2-small backbone (train v9, submit v9)</td><td><strong>built, to train</strong></td><td>compare with T3's REAL AUC 0.868</td></tr>
+<tr><td>T5: DINOv2-small backbone (train v9, submit v9)</td><td>trained</td><td>REAL AUC <strong>0.818</strong>, derived 0.783 (T3 0.868 / 0.843): <strong>clearly worse</strong>; ensemble check next</td></tr>
 <tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>done, submitted</td><td>REAL AUC <strong>0.891</strong>, public leaderboard <strong>0.907</strong>: the best so far</td></tr>
 <tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.904</strong>: the best so far</td></tr>
 <tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
@@ -1587,7 +1602,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <ol class="steps">
 <li><strong>Done: language-model labels.</strong> REAL AUC 0.749 to 0.874, public leaderboard 0.754 to 0.886. From here on, <code>labels_llm.csv</code> is the default label file, and 0.874 / 0.886 is the baseline to beat.</li>
 <li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; trained: REAL AUC 0.863, no better than T3 alone. Slices stay 24 evenly spaced (mistake 32).</li>
-<li><strong>A stronger pretrained backbone (T5, built, Chapter 14):</strong> DINOv2-small (public, Apache-2.0), compared with ResNet18 on the same cache and nothing else changed.</li>
+<li><strong>Tried: DINOv2-small instead of ResNet18 (T5, Chapter 14):</strong> REAL AUC 0.818 against 0.868, derived 0.783 against 0.843, worse on both. ResNet18 stays; a second try at the full learning rate costs about 5 GPU hours and waits.</li>
 <li><strong>Train properly:</strong> five-fold cross-validation, early stopping (the two runs peaked at epochs 4 and 5 of 12), and explicit handling of report silence.</li>
 <li><strong>Ensembles:</strong> first T2 + T3 (make_submission v7), then the five fold models, then different recipes.</li>
 <li><strong>Efficiency track:</strong> keep the submission fast (0.1 minutes on the public studies).</li>
