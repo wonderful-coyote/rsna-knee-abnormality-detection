@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-28** (T6 built: our own version of the design other teams measured at 0.91 to 0.92, Section 14.14; T5, DINOv2-small, scored 0.818; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-28** (T6 fold 0: REAL AUC 0.885 from one model, not overfitting, Section 14.14; leaderboard check next; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2213,7 +2213,7 @@ learning rate) goes on the list rather than in front of B. T5 may still be
 worth a place in the ensemble, being a different kind of network: that check
 costs one submission-notebook run.
 
-### 14.14 T6: our own version of the proven design (built, not yet trained)
+### 14.14 T6: our own version of the proven design
 
 Section 15.6 showed the strongest measured models share a design, and that
 ours differs from it in several ways at once. T6 is that design, written from
@@ -2292,6 +2292,60 @@ remembering the 58 move about 0.02; its derived AUC is on a different split,
 so not comparable with T3's. Other teams' single models of this design scored
 0.91 to 0.92; ours will not match that on the first try, and the gap is itself
 information.
+
+#### Fold 0: REAL AUC 0.885 from one model
+
+| Epoch | Loss | Derived AUC (fold 0, 870) | REAL AUC | Minutes |
+|---|---|---|---|---|
+| 0 | 0.968 | 0.734 | 0.765 | 11.5 |
+| 1 | 0.896 | 0.788 | 0.837 | 10.7 |
+| 2 | 0.844 | 0.815 | 0.848 | 10.7 |
+| 3 | 0.806 | 0.827 | 0.870 | 10.7 |
+| 4 | 0.761 | 0.841 | 0.884 | 10.7 |
+| 5 | 0.722 | 0.843 | 0.883 | 10.7 |
+| 6 | 0.690 | 0.845 | 0.888 | 10.7 |
+| **7** | **0.676** | **0.846** | **0.885** | 10.8 |
+
+| Finding | T3 | T6 fold 0 | Change |
+|---|---|---|---|
+| ACL | 0.903 | 0.931 | +0.028 |
+| MCL | 0.939 | 0.900 | -0.039 |
+| Medial Meniscus | 0.875 | 0.879 | +0.004 |
+| Lateral Meniscus | 0.755 | 0.840 | +0.085 |
+| Medial OA | 0.974 | 0.964 | -0.010 |
+| Lateral OA | 0.783 | 0.812 | +0.029 |
+| PF OA | 0.830 | 0.786 | -0.044 |
+| Effusion | 0.871 | 0.873 | +0.002 |
+| Synovitis | 0.740 | 0.785 | +0.045 |
+| Baker's | 0.973 | 0.967 | -0.006 |
+| Contusion | 0.879 | 0.933 | +0.054 |
+| Fracture | 0.896 | 0.954 | +0.058 |
+| **Macro** | **0.868** | **0.885** | **+0.017** |
+
+**How to read it, honestly:**
+- **+0.017 on the 58 is not "clearly better" by itself.** It is just inside the
+  noise of about 0.02, so by the rule set before the run (14.14: "only if it
+  beats T3 clearly") the 58 alone do not decide it.
+- **Three other signs all point the same way:**
+  - **It did not overfit.** The derived AUC rose every epoch and the last
+    epoch was the best; T1 to T5 all peaked at epoch 4 or 5 and then got worse.
+    Random windows are doing the job augmentation should.
+  - **One model matches our best three-model ensemble** (E2: 0.891).
+  - **The gains sit where the design should help:** Lateral Meniscus +0.085,
+    Fracture +0.058, Contusion +0.054, Synovitis +0.045, ACL +0.028; 8 of 12
+    findings up.
+- **PF OA fell 0.044 and MCL 0.039.** PF OA is the watch item from the tight
+  sagittal crop (the front of the knee); on 21 positives it may be noise, but
+  it is the finding to check first in the other folds.
+- **10.7 minutes an epoch, 87 minutes in all** (estimated 10 to 15 a epoch).
+  One step was skipped at the start on a numerical overflow: normal while the
+  mixed-precision scaler calibrates.
+- The derived AUC (0.846) is measured on fold 0's 870 studies, not T3's 434, so
+  it is not comparable with T1 to T5.
+
+**The tie-breaker is the leaderboard**, which scores about 390 hidden studies,
+nearly seven times the 58: one submission of fold 0 alone, compared with T3's
+0.893. That decides whether folds 1 to 4 (about 6 GPU hours) are worth it.
 
 ---
 
@@ -2671,7 +2725,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **both caches built** (68 and 19 min); fold 0 next | compare fold 0 with T3's REAL AUC 0.868 |
+| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **fold 0 trained** (87 min); leaderboard check next | REAL AUC **0.885** from one model (T3 0.868); still improving at the last epoch | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907**: the best so far |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |

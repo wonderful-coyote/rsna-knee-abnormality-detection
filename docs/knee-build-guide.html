@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-28 · T6 built: our own version of the design other teams measured at 0.91 to 0.92; T5, DINOv2-small, scored 0.818; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-28 · T6 fold 0: REAL AUC 0.885 from one model, not overfitting; leaderboard check next; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1441,7 +1441,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>Transformers need more data</strong> than about 3,900 weakly labelled studies to beat a convolutional network. The top teams' DINOv2 results came with their whole recipe, not the backbone alone.</li>
 </ul>
 <div class="why"><b>Decision</b>ResNet18 stays the backbone for five-fold cross-validation. A second DINOv2 try (full learning rate) costs almost 5 GPU hours, so it goes on the list rather than in front. T5 may still earn an ensemble place as a different kind of network: that check costs one submission-notebook run.</div>
-<h3>T6: our own version of the proven design (built, not yet trained)</h3>
+<h3>T6: our own version of the proven design</h3>
 <p>The strongest measured models share a design, and ours differs from it in several ways at once. T6 is that design, written from scratch here and trained from ImageNet weights: nobody else's code, checkpoints or labels.</p>
 <div class="tbl"><table>
 <tr><th></th><th>T3 (ResNet18)</th><th>T6 (WindowNet)</th></tr>
@@ -1465,6 +1465,18 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p><strong>Tested (275 tests)</strong>, including end to end with two folds, a v6 cache refused clearly, a fold not started when time is short, and a submission reproducing each fold's REAL AUC. Breaking the span in the submission on purpose made that check fail (0.668 against a saved 0.617).</p>
 <p><strong>The v7 caches:</strong> the primary cache took 68 minutes (every plane in every study, 0 unreadable, sides as in v6; why 2.5 times v6's 27 minutes is not known, probably Kaggle's storage that day). The secondary cache took 19 minutes (17.9 GB, 0 unreadable) and found the second series exactly as v6 did (sagittal 96.7%, coronal 73.7%, axial 19.4%). The median scanner field of view is 160 mm on every plane, so at 140 mm only 0 to 4% of series are padded. The sagittal window is the tightest fit (the knee is about 125 to 130 mm front to back), but the joint, condyles and notch are inside every preview tile: a watch item for PF OA and Effusion, not a fix.</p>
 <div class="why"><b>How it will be judged</b>Fold 0's REAL AUC against T3's 0.868, remembering the 58 move about 0.02 (its derived AUC is on a different split). Other teams' single models of this design scored 0.91 to 0.92; ours will not match that on the first try, and the gap is itself information.</div>
+<h4>Fold 0: REAL AUC 0.885 from one model</h4>
+<div class="tbl"><table>
+<tr><th>Epoch</th><th class="r">Loss</th><th class="r">Derived AUC (fold 0, 870)</th><th class="r">REAL AUC</th></tr>
+<tr><td>0</td><td class="r">0.968</td><td class="r">0.734</td><td class="r">0.765</td></tr><tr><td>1</td><td class="r">0.896</td><td class="r">0.788</td><td class="r">0.837</td></tr><tr><td>2</td><td class="r">0.844</td><td class="r">0.815</td><td class="r">0.848</td></tr><tr><td>3</td><td class="r">0.806</td><td class="r">0.827</td><td class="r">0.870</td></tr><tr><td>4</td><td class="r">0.761</td><td class="r">0.841</td><td class="r">0.884</td></tr><tr><td>5</td><td class="r">0.722</td><td class="r">0.843</td><td class="r">0.883</td></tr><tr><td>6</td><td class="r">0.690</td><td class="r">0.845</td><td class="r">0.888</td></tr><tr><td class="hl">7</td><td class="r hl">0.676</td><td class="r hl">0.846</td><td class="r hl">0.885</td></tr>
+</table></div>
+<div class="tbl"><table>
+<tr><th>Finding</th><th class="r">T3</th><th class="r">T6 fold 0</th><th class="r">Change</th></tr>
+<tr><td>ACL</td><td class="r">0.903</td><td class="r">0.931</td><td class="r">+0.028</td></tr><tr><td>MCL</td><td class="r">0.939</td><td class="r">0.900</td><td class="r">-0.039</td></tr><tr><td>Medial Meniscus</td><td class="r">0.875</td><td class="r">0.879</td><td class="r">+0.004</td></tr><tr><td>Lateral Meniscus</td><td class="r">0.755</td><td class="r">0.840</td><td class="r">+0.085</td></tr><tr><td>Medial OA</td><td class="r">0.974</td><td class="r">0.964</td><td class="r">-0.010</td></tr><tr><td>Lateral OA</td><td class="r">0.783</td><td class="r">0.812</td><td class="r">+0.029</td></tr><tr><td>PF OA</td><td class="r">0.830</td><td class="r">0.786</td><td class="r">-0.044</td></tr><tr><td>Effusion</td><td class="r">0.871</td><td class="r">0.873</td><td class="r">+0.002</td></tr><tr><td>Synovitis</td><td class="r">0.740</td><td class="r">0.785</td><td class="r">+0.045</td></tr><tr><td>Baker&#39;s</td><td class="r">0.973</td><td class="r">0.967</td><td class="r">-0.006</td></tr><tr><td>Contusion</td><td class="r">0.879</td><td class="r">0.933</td><td class="r">+0.054</td></tr><tr><td>Fracture</td><td class="r">0.896</td><td class="r">0.954</td><td class="r">+0.058</td></tr>
+<tr><td class="hl">Macro</td><td class="r hl">0.868</td><td class="r hl">0.885</td><td class="r hl">+0.017</td></tr>
+</table></div>
+<div class="caveat"><b>Not "clearly better" on the 58 alone</b>+0.017 is just inside the noise of about 0.02, so by the rule set before the run the 58 do not decide it. PF OA fell 0.044 (the watch item from the tight sagittal crop) and MCL 0.039.</div>
+<div class="why"><b>But three signs point the same way</b>It did not overfit: the derived AUC rose every epoch and the last was best, where T1 to T5 all peaked at epoch 4 or 5. One model matches our best three-model ensemble (0.891). And the gains sit where the design should help: Lateral Meniscus +0.085, Fracture +0.058, Contusion +0.054, Synovitis +0.045, ACL +0.028; 8 of 12 up. 10.7 minutes an epoch, 87 in all. The tie-breaker is one leaderboard submission of fold 0 alone (about 390 hidden studies) against T3's 0.893.</div>
 </section>
 
 <section class="ch col" id="c15">
@@ -1645,7 +1657,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
 <tr><td>T4: second series per plane (train v8, submit v8)</td><td>trained</td><td>REAL AUC <strong>0.863</strong> (T3 0.868), derived 0.828 (T3 0.843): no better alone</td></tr>
-<tr><td>T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10)</td><td><strong>both caches built</strong> (68 and 19 min)</td><td>fold 0 next; compare with T3&#39;s 0.868</td></tr>
+<tr><td>T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10)</td><td><strong>fold 0 trained</strong> (87 min)</td><td>REAL AUC <strong>0.885</strong> from one model (T3 0.868); leaderboard check next</td></tr>
 <tr><td>T5: DINOv2-small backbone (train v9, submit v9)</td><td>trained</td><td>REAL AUC <strong>0.818</strong>, derived 0.783 (T3 0.868 / 0.843): <strong>clearly worse</strong>; ensemble check next</td></tr>
 <tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>done, submitted</td><td>REAL AUC <strong>0.891</strong>, public leaderboard <strong>0.907</strong>: the best so far</td></tr>
 <tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.904</strong>: the best so far</td></tr>
