@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-28 · T6 fold 0: REAL AUC 0.885 from one model, not overfitting; leaderboard check next; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-28 · T6 fold 0, one model: REAL AUC 0.885, public leaderboard 0.911, the best so far; folds 1 to 4 next. Before it, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1477,6 +1477,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </table></div>
 <div class="caveat"><b>Not "clearly better" on the 58 alone</b>+0.017 is just inside the noise of about 0.02, so by the rule set before the run the 58 do not decide it. PF OA fell 0.044 (the watch item from the tight sagittal crop) and MCL 0.039.</div>
 <div class="why"><b>But three signs point the same way</b>It did not overfit: the derived AUC rose every epoch and the last was best, where T1 to T5 all peaked at epoch 4 or 5. One model matches our best three-model ensemble (0.891). And the gains sit where the design should help: Lateral Meniscus +0.085, Fracture +0.058, Contusion +0.054, Synovitis +0.045, ACL +0.028; 8 of 12 up. 10.7 minutes an epoch, 87 in all. The tie-breaker is one leaderboard submission of fold 0 alone (about 390 hidden studies) against T3's 0.893.</div>
+<div class="why"><b>The leaderboard: 0.911</b>Above T3&#39;s 0.893 and our best three-model ensemble (0.907), from one model. Both yardsticks agree in sign and size (+0.017 on the 58, +0.018 on the board), so by the rule set before the score, folds 1 to 4 go ahead. The submission recomputed fold 0&#39;s REAL AUC exactly from DICOM with Internet off: the whole T6 path is verified end to end.</div>
 </section>
 
 <section class="ch col" id="c15">
@@ -1526,7 +1527,8 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="hl">T2, language-model labels</td><td class="r">0.874</td><td class="r hl">0.886</td><td class="r">+0.012</td></tr>
 <tr><td class="hl">T3, 224 px cache</td><td class="r">0.868</td><td class="r hl">0.893</td><td class="r">+0.025</td></tr>
 <tr><td class="hl">Ensemble T2 + T3</td><td class="r">0.885</td><td class="r hl">0.904</td><td class="r">+0.019</td></tr>
-<tr><td class="hl">Ensemble T2 + T3 + T4</td><td class="r">0.891</td><td class="r hl">0.907</td><td class="r">+0.016</td></tr>
+<tr><td>Ensemble T2 + T3 + T4</td><td class="r">0.891</td><td class="r">0.907</td><td class="r">+0.016</td></tr>
+<tr><td class="hl">T6 fold 0, one model</td><td class="r">0.885</td><td class="r hl">0.911</td><td class="r">+0.026</td></tr>
 </table></div>
 <p>Twice now the REAL AUC has predicted the public score to within about 0.01, well inside either number's noise (the public board is about 30% of the hidden test). The distance to the leaders (0.956 to 0.959 when last checked) is now about 0.07.</p>
 <div class="why"><b>The fix, v3</b>Search the shallowest folders first, stop at the first hit, and never enter <code>train_series/</code> or <code>test_series/</code>. Tests plant a file only inside a DICOM folder and check the search cannot find it. Nothing needs re-running: the same files are found, so every output is the same. It matters for the hidden test run and for the efficiency track, which rewards runtime.</div>
@@ -1657,9 +1659,9 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
 <tr><td>T4: second series per plane (train v8, submit v8)</td><td>trained</td><td>REAL AUC <strong>0.863</strong> (T3 0.868), derived 0.828 (T3 0.843): no better alone</td></tr>
-<tr><td>T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10)</td><td><strong>fold 0 trained</strong> (87 min)</td><td>REAL AUC <strong>0.885</strong> from one model (T3 0.868); leaderboard check next</td></tr>
+<tr><td>T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10)</td><td><strong>fold 0 trained and submitted</strong></td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.911</strong> from one model: <strong>the best so far</strong></td></tr>
 <tr><td>T5: DINOv2-small backbone (train v9, submit v9)</td><td>trained</td><td>REAL AUC <strong>0.818</strong>, derived 0.783 (T3 0.868 / 0.843): <strong>clearly worse</strong>; ensemble check next</td></tr>
-<tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>done, submitted</td><td>REAL AUC <strong>0.891</strong>, public leaderboard <strong>0.907</strong>: the best so far</td></tr>
+<tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>done, submitted</td><td>REAL AUC <strong>0.891</strong>, public leaderboard <strong>0.907</strong> (best until T6)</td></tr>
 <tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.904</strong>: the best so far</td></tr>
 <tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
