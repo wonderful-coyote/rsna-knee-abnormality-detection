@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-28** (T6: all five folds trained, single folds 0.885 to 0.891, folds 1 to 4 averaged REAL AUC **0.900**; fold 0 alone scored **0.911** on the leaderboard, the best so far, Section 14.14. Before it, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; PF OA is its weak spot. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2391,7 +2391,9 @@ REAL AUC reproduced exactly, and the five-fold average scores **REAL AUC
 0.901**. Per finding, averaged: ACL 0.928, MCL 0.941, Medial Meniscus 0.897,
 Lateral Meniscus 0.855, Medial OA 0.972, Lateral OA 0.820, PF OA 0.807,
 Effusion 0.897, Synovitis 0.830, Baker's 0.967, Contusion 0.945, Fracture
-0.957. Leaderboard pending.
+0.957. **Public leaderboard 0.916** (fold 0 alone 0.911, +0.005): the best
+so far. The five-fold average adds on both yardsticks (+0.016 on the 58,
++0.005 on the board).
 
 
 ---
@@ -2529,6 +2531,7 @@ public board, up from 0.754.
 | Ensemble T2 + T3 (Section 15.5) | 0.885 | **0.904** | +0.019 |
 | Ensemble T2 + T3 + T4 (Section 14.12) | 0.891 | **0.907** | +0.016 |
 | T6 fold 0, one model (Section 14.14) | 0.885 | **0.911** | +0.026 |
+| T6, five folds averaged (Section 14.14) | 0.901 | **0.916** | +0.015 |
 
 Twice now the REAL AUC has predicted the public score to within about 0.01, well
 inside either number's noise (the public board is about 30% of the hidden test).
@@ -2774,7 +2777,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **all five folds trained**; five-fold submission next | single folds REAL 0.885 to 0.891; folds 1-4 averaged **0.900**; fold 0 alone leaderboard **0.911** | compare fold 0 with T3's REAL AUC 0.868 |
+| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **done, submitted** | five folds averaged: REAL AUC **0.901**, public leaderboard **0.916**: **the best so far** | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907** (best until T6) |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
