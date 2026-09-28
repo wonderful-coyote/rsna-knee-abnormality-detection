@@ -2274,6 +2274,16 @@ reproduces each fold's REAL AUC. Breaking the span in the submission on
 purpose made that last check fail (0.668 against a saved 0.617): the parity
 check works.
 
+**The v7 caches.** The secondary cache took 19 minutes (17.9 GB, 0.90 s a
+study, 0 unreadable) and found the second series exactly as v6 did (sagittal
+96.7%, coronal 73.7%, axial 19.4%). At 140 mm almost nothing is padded: the
+median scanner field of view is 160 mm on every plane, and only 0 to 4% of
+series are smaller than the crop. In the primary trial's preview the sagittal
+window is the tightest fit (soft tissue reaches both edges; the knee is about
+125 to 130 mm front to back), but the joint, condyles and notch are inside
+every tile. A watch item, not a fix: if T6 is weak on PF OA or Effusion, the
+front of the knee in sagittal is the first place to look.
+
 **How it will be judged:** fold 0's REAL AUC against T3's 0.868 (one model),
 remembering the 58 move about 0.02; its derived AUC is on a different split,
 so not comparable with T3's. Other teams' single models of this design scored

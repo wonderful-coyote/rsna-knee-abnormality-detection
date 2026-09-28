@@ -61,6 +61,7 @@ fooling ourselves: a result that is not in this table did not happen.
 | P12 | 2026-09-26 | submission v7, ensemble of 2, check on the 58 on | 1.1 min on the 3 public studies (the check on the 58, prepared two ways, is most of it); 0 unreadable; public leaderboard **0.904** |
 | P13 | 2026-09-26 | submission v8, ensemble of 3 (one 6-slot model), check on the 58 on | 0.7 min on the 3 public studies; 0 unreadable; all three members' REAL AUCs reproduced exactly; public leaderboard **0.907** |
 | D1 | 2026-09-27 | 05_check_laterality v1: our side call vs the side the report states (CPU, CSVs only) | report names one side in 1,738 of 4,407; answer key on tagged studies 98.3% (982); **position rule where it is used 98.0% (595 checkable of 1,985)**, 93.5% within 20-50 mm; about 40 knees (0.9%) mirrored wrongly: mirroring is not the problem |
+| P14 | 2026-09-28 | preprocess v7 full run, secondary (T6 cache: 12 slices from 15-85% of each series, 336 px on 140 mm) | **19 min, 17.9 GB**, 0.90 s per study (v6: 22 min); second series found exactly as v6: sagittal 4,260 (96.7%), coronal 3,249 (73.7%), axial 857 (19.4%); 0 unreadable, 0 wrong plane labels; field of view median 160 mm on every plane, padded below 140 mm: sagittal 0%, coronal 4%, axial 2%; preview: knee inside every tile |
 
 ## Which Kaggle version holds what
 
