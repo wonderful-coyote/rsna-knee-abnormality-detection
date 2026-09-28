@@ -2613,6 +2613,21 @@ run first and then treats that run as one member, like any other model;
 ways, so the choice is made on evidence. A test checks the arithmetic,
 including a fold that could not read a study.
 
+**The check (E3): T6's five folds plus T2, T3 and T4.** Every member's REAL AUC
+reproduced exactly. Each group one vote (the pre-chosen weighting): **0.902**;
+each model one vote: 0.906; T6 alone: 0.901. Per finding the old models help
+PF OA (0.807 to 0.821), ACL, MCL, Effusion and Baker's, and cost Lateral
+Meniscus (0.855 to 0.812), Contusion, Fracture and Synovitis.
+
+**Reading it honestly:** +0.001 and +0.005 are both far inside the 58's noise,
+so the 58 cannot tell these apart. The rule set before the run was "submit
+only if the group-weighted ensemble beats 0.901", with no margin, so a
+difference of 0.001 technically met it while meaning nothing (mistake 38).
+Picking the "each model" weighting because it scored higher on the 58 would be
+choosing on the 58; the leaderboard (about 390 studies) is the tie-breaker, so
+the pre-chosen group weighting is submitted once, and Version 10 (0.916) stays
+the reference.
+
 ### 15.6 What the strong pipelines actually are (competitor review, 27 Sep)
 
 After T5, three public GitHub repos by other competitors were read (to learn,
@@ -2769,6 +2784,7 @@ you will meet again.
 | 35 | Called DINOv2 "a stronger backbone" before measuring it on our data, and guessed 15 to 20 minutes an epoch | T5 scored REAL AUC 0.818 against ResNet18's 0.868, at 24.3 minutes an epoch | A result someone else got with their whole recipe is not a property of one part of it. Name the experiment by what changes ("a different backbone"), not by the hoped-for outcome |
 | 36 | Validated the position side rule only on studies that already had a written side | found by reading another team's header study, 27 Sep. Measured where it is used: 98.0% correct, about 40 knees wrong, so no harm done this time | A check must be run where the rule is used. Agreement measured on the easy cases says nothing about the cases the rule exists for. And a scare from another team's data is a reason to measure, not a result |
 | 37 | Read one fold's PF OA (0.830) as the pattern and called fold 0's 0.786 noise | the submission's table showed four of five folds near 0.79 and the average at 0.807, below T3's 0.830 | Judge a pattern on every fold, not the one that happens to be printed. The training script now prints every fold's per-finding scores (train_windows v2) |
+| 38 | Set a decision rule with no margin ("submit if the ensemble beats 0.901") | the ensemble scored 0.902: the rule fired on a difference of 0.001, which is noise | A rule needs a margin at least as large as the yardstick's noise (about 0.02 on the 58), or it decides by chance. When the 58 cannot decide, say so and use the bigger yardstick |
 
 ---
 
