@@ -91,7 +91,7 @@ traced to the exact saved version that produced it.
 | Kaggle version | Run time | Experiment | Script | Kept as |
 |---|---|---|---|---|
 | Version 1 | 1 h 27 min + start-up | T6 fold 0 | train_windows v1 | private dataset `knee-model-t6-fold0` |
-| Version 2 | 5 h 17 min + start-up | T6 folds 1-4 | train_windows v1 | attached directly (latest version); make `knee-model-t6-folds1-4` before any new version |
+| Version 2 | 5 h 17 min + start-up | T6 folds 1-4 | train_windows v1 | a new private dataset (folds 1-4): Kaggle offered only "New version" (the notebook already had the fold 0 dataset), so the output was downloaded and uploaded as a new dataset, as guide 15.5 says |
 
 **make_submission notebook**
 
