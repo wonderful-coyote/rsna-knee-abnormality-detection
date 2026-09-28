@@ -2628,6 +2628,13 @@ choosing on the 58; the leaderboard (about 390 studies) is the tie-breaker, so
 the pre-chosen group weighting is submitted once, and Version 10 (0.916) stays
 the reference.
 
+**The leaderboard: 0.916, exactly T6 alone.** The old models add nothing
+measurable on either yardstick, cost about 20 extra minutes of test-time
+preparation (two more ways of reading every scan), and trade some findings
+for others. Decision: **T6 alone (Version 10) is the submission**; T2, T3
+and T4 are retired from the ensemble. The weighting code stays for future
+members that are genuinely different.
+
 ### 15.6 What the strong pipelines actually are (competitor review, 27 Sep)
 
 After T5, three public GitHub repos by other competitors were read (to learn,
