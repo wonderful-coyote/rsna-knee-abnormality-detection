@@ -1113,7 +1113,10 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v1")
+    assert out.startswith("train_windows.py  v2")
+    header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
+    assert header.split() == ["fold", "0", "fold", "1", "averaged"]        # every fold shown, not the last
+    assert re.search(r"^\s+Fracture\s+[\d.]+\s+[\d.]+\s+[\d.]+$", out, re.M)
     assert "6 slots x 2 windows of 3 slices = up to 12 windows per study; 5 random" in out
     assert "FOLD 0: train 4   validate on derived 2" in out and "FOLD 1:" in out
     assert "the 2 folds averaged: REAL AUC" in out

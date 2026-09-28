@@ -2374,15 +2374,24 @@ end. REAL AUC again ran below the board (+0.026, as T3's +0.025).
 - **Eight epochs is about right.** Folds 1 and 2 peaked at epoch 5 and stayed
   flat (0.857 to 0.858); folds 3 and 4 were still creeping up by 0.001 at the
   end. More epochs would add little.
-- **PF OA recovered:** 0.830 in fold 4 (T3: 0.830), so fold 0's 0.786 looks
-  like one fold's noise rather than the tight sagittal crop. Watch item eased,
-  not closed.
+- **PF OA: corrected the next day.** Fold 4 scored 0.830 (T3: 0.830), and I
+  read fold 0's 0.786 as one fold's noise. The submission's table then showed
+  all five: 0.786, 0.785, 0.792, 0.795, 0.830. Four of five sit near 0.79, and
+  the five-fold average is 0.807, below T3. **PF OA is consistently weaker in
+  T6**, which fits the tight sagittal window at the front of the knee (13.x /
+  14.14 watch item), though that cause is not yet tested. Mistake 37: the
+  training script printed per-finding scores for the last fold only;
+  train_windows v2 prints every fold.
 - Occasional steps skipped on overflow (one or two an epoch in some epochs):
   mixed precision re-calibrating, harmless at this rate.
 - 5.3 hours for four folds (about 80 minutes each).
 
-Next: the five-fold average on the leaderboard (fold 0's dataset plus this
-run's four models, averaged by make_submission v10).
+**All five together (make_submission v10, 58-study check):** every fold's
+REAL AUC reproduced exactly, and the five-fold average scores **REAL AUC
+0.901**. Per finding, averaged: ACL 0.928, MCL 0.941, Medial Meniscus 0.897,
+Lateral Meniscus 0.855, Medial OA 0.972, Lateral OA 0.820, PF OA 0.807,
+Effusion 0.897, Synovitis 0.830, Baker's 0.967, Contusion 0.945, Fracture
+0.957. Leaderboard pending.
 
 
 ---
@@ -2747,6 +2756,7 @@ you will meet again.
 | 34 | Started the worker pool before what the workers need existed (a settings variable, then the function itself) | the test hung; a debugger on the stuck processes showed the workers had died unable to find `work` | Worker processes are copies taken when the pool starts: define and prepare everything they use first. A hung job is worse than a crash, so a test now checks the order |
 | 35 | Called DINOv2 "a stronger backbone" before measuring it on our data, and guessed 15 to 20 minutes an epoch | T5 scored REAL AUC 0.818 against ResNet18's 0.868, at 24.3 minutes an epoch | A result someone else got with their whole recipe is not a property of one part of it. Name the experiment by what changes ("a different backbone"), not by the hoped-for outcome |
 | 36 | Validated the position side rule only on studies that already had a written side | found by reading another team's header study, 27 Sep. Measured where it is used: 98.0% correct, about 40 knees wrong, so no harm done this time | A check must be run where the rule is used. Agreement measured on the easy cases says nothing about the cases the rule exists for. And a scare from another team's data is a reason to measure, not a result |
+| 37 | Read one fold's PF OA (0.830) as the pattern and called fold 0's 0.786 noise | the submission's table showed four of five folds near 0.79 and the average at 0.807, below T3's 0.830 | Judge a pattern on every fold, not the one that happens to be printed. The training script now prints every fold's per-finding scores (train_windows v2) |
 
 ---
 

@@ -52,7 +52,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v1  (2026-09-28)"
+SCRIPT_VERSION = "train_windows.py  v2  (2026-09-29)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -679,17 +679,21 @@ for s in summaries:
     print(f"  {s['fold']:>4}   {s['epoch']:>10}   {s['derived_auc']:>11.3f}   {s['real_auc']:>13.3f}"
           f"   {s['minutes']:>7.0f}")
 print("=" * 70)
+# Per finding for EVERY fold, not just the last: v1 printed only the last fold,
+# and one fold's PF OA (0.830) was read as the pattern when the other four
+# folds all sat near 0.79 (mistake 37).
+columns = {f"fold {s['fold']}": s["real_per_label"] for s in summaries}
 if len(summaries) > 1:
     # The folds' average, as the submission will make it: usually better than any one fold.
     mean = np.mean([pd.read_csv(WORKING / f"real_fold{s['fold']}.csv")[LABELS].to_numpy()
                     for s in summaries], axis=0)
-    print(f"  the {len(summaries)} folds averaged: REAL AUC {mean_auc(aucs(real_t, mean)):.3f}")
-last = summaries[-1]
-print("  Per finding, on the 58 real labels (fold %d):" % last["fold"])
-for label, value in zip(LABELS, last["real_per_label"]):
-    bar = "#" * int(max(0.0, value - 0.5) * 40) if value == value else ""
-    shown = "  n/a" if value != value else f"{value:.3f}"
-    print(f"    {label:18} {shown}  {bar}")
+    columns["averaged"] = aucs(real_t, mean)
+    print(f"  the {len(summaries)} folds averaged: REAL AUC {mean_auc(columns['averaged']):.3f}")
+print("  Per finding, on the 58 real labels:")
+print("    " + " " * 18 + "".join(f"{name:>10}" for name in columns))
+for j, label in enumerate(LABELS):
+    print(f"    {label:18}" + "".join("       n/a" if values[j] != values[j] else f"{values[j]:10.3f}"
+                                       for values in columns.values()))
 print("""
   0.5 is a coin flip, 1.0 is perfect ranking. With only 58 studies each number
   moves about 0.02 between runs: look at the pattern, not the third decimal.
