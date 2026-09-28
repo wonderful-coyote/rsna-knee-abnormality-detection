@@ -2604,6 +2604,15 @@ could not find it, died, and the run waited forever, which on Kaggle would burn
 the 9-hour limit. Found by attaching a debugger to the stuck processes; now the
 settings travel with each study, and a test checks the order.
 
+**Weighting the members (make_submission v11).** A plain mean gives every
+attached checkpoint one vote. With T6's five folds plus T2, T3 and T4 that
+would hand T6 five-eighths of the average only because it was cut into five
+pieces. `WEIGHTING = "group"` (the default) averages the folds of one training
+run first and then treats that run as one member, like any other model;
+`"model"` is the old behaviour. The check on the 58 prints the ensemble both
+ways, so the choice is made on evidence. A test checks the arithmetic,
+including a fold that could not read a study.
+
 ### 15.6 What the strong pipelines actually are (competitor review, 27 Sep)
 
 After T5, three public GitHub repos by other competitors were read (to learn,

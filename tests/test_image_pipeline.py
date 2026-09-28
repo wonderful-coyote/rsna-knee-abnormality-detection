@@ -1148,6 +1148,8 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     out = run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
               {**env, "KNEE_WORKING": str(sub_out)}, tmp_path)
     assert "2 model(s)  -> their predictions are averaged" in out
+    assert "in 1 group(s): [0 1]   weighting: each group one vote" in out
+    assert "(each group one vote)" in out and "the other weighting:" in out
     assert "resnet18 windows  fold 0" in out and "slices from 15%-85% of each series" in out
     assert "preparation mismatch" not in out
     for m in (0, 1):
@@ -1178,6 +1180,21 @@ def test_train_windows_does_not_start_a_fold_it_cannot_finish(tmp_path):
     assert "stopping fold 0" in out
     assert "not starting fold 1" in out and "FOLDS = (1, 2)" in out
     assert (tmp_path / "knee_model_fold0.pt").exists() and not (tmp_path / "knee_model_fold1.pt").exists()
+
+
+def test_submission_gives_each_group_one_vote():
+    source = SUBMIT.read_text()
+    namespace = {"np": np, "LABELS": LABELS}
+    exec(re.search(r"def average\(.*?\n\n\n", source, re.S).group(0), namespace)
+    average = namespace["average"]
+    ones, zeros = np.ones(len(LABELS)), np.zeros(len(LABELS))
+    per_model = {0: {"a": ones, "b": ones}, 1: {"a": ones}, 2: {"a": zeros, "b": zeros}}
+    # models 0 and 1 are two folds of one run; model 2 is another model
+    grouped = average(per_model, ["a", "b", "c"], [[0, 1], [2]])
+    assert np.allclose(grouped["a"], 0.5)                 # (mean of folds) and model 2, one vote each
+    assert np.allclose(average(per_model, ["a"])["a"], 2 / 3)       # every model one vote
+    assert np.allclose(grouped["b"], 0.5)                 # fold 1 missed b: its group still votes once
+    assert np.allclose(grouped["c"], 0.5)                 # nobody read c: neutral
 
 
 # --- finding inputs without walking the DICOM folders ----------------------------------

@@ -34,6 +34,10 @@
 # images prepared from the middle part of each series (span). Every
 # knee_model_fold<k>.pt is used as well as knee_model_best.pt, so the five fold
 # models of one run are averaged together with any older model attached.
+# v11: WEIGHTING. With five T6 folds and T2, T3, T4 attached, "every model one
+# vote" would give the folds 5/8 of the average only because T6 was cut into
+# five pieces. "group" averages the folds first, then treats T6 as one member
+# like any other model. The check on the 58 prints the ensemble both ways.
 #
 # When you run it, you will see only 3 test studies. That is the public
 # sample. When you SUBMIT, Kaggle re-runs this notebook on the hidden test
@@ -60,11 +64,13 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v10  (2026-09-28)"
+SCRIPT_VERSION = "make_submission.py  v11  (2026-09-29)"
 
 BATCH = 8
 WORKERS = 4
 CHECK_ON_REAL = True    # score each model and the ensemble on the 58 before predicting
+WEIGHTING = "group"     # "group": the folds of one training run share ONE vote, every other
+                        # model has its own; "model": every model one vote (v7 to v10)
 
 # ==== SHARED BLOCK: volume ===================================================
 # This block is IDENTICAL in preprocess_images.py and make_submission.py, and a
@@ -850,6 +856,24 @@ if not MODELS:
                             " Your Work -> the train_image_model or train_windows notebook.")
 
 print(f"{len(MODELS)} model(s)" + ("  -> their predictions are averaged" if len(MODELS) > 1 else ""))
+
+
+def vote_of(saved, path):
+    """Fold models from one training run share one vote; any other model is its own."""
+    if saved.get("fold") is None:
+        return str(path)
+    return (saved["script_version"], saved.get("model_type"), saved.get("backbone"), saved.get("n_folds"))
+
+
+VOTES = {}                                    # {vote: [model indices]}, in order of appearance
+for m, model_info in enumerate(MODELS):
+    VOTES.setdefault(vote_of(model_info["saved"], model_info["path"]), []).append(m)
+VOTES = list(VOTES.values())
+if WEIGHTING not in ("group", "model"):
+    raise ValueError(f"WEIGHTING must be 'group' or 'model', not {WEIGHTING!r}")
+if len(VOTES) < len(MODELS):
+    print(f"  in {len(VOTES)} group(s): " + ", ".join("[" + " ".join(map(str, v)) + "]" for v in VOTES)
+          + f"   weighting: {'each group one vote' if WEIGHTING == 'group' else 'each model one vote'}")
 for m, model_info in enumerate(MODELS):
     saved, (n, s, crop, geometry, _, slots, span) = model_info["saved"], model_info["prep"]
     fold = f"  fold {saved['fold']}" if saved.get("fold") is not None else ""
@@ -988,15 +1012,22 @@ def run_models(split, studies, show_progress=False):
     return per_model, problems, sides
 
 
-def average(per_model, studies):
+def average(per_model, studies, votes=None):
     """Mean probability over the models that could read each study; 0.5 if none could.
 
+    votes: lists of model indices that share one vote (the folds of one run).
+    Each group is averaged first, then the groups; None = every model one vote.
     0.5 is the neutral value for AUC: it places the study in the middle of the
     ranking and claims nothing.
     """
+    votes = votes or [[m] for m in per_model]
     out = {}
     for sid in studies:
-        rows = [per_model[m][sid] for m in per_model if sid in per_model[m]]
+        rows = []
+        for group in votes:
+            members = [per_model[m][sid] for m in group if m in per_model and sid in per_model[m]]
+            if members:
+                rows.append(np.mean(members, axis=0))
         out[sid] = np.mean(rows, axis=0) if rows else np.full(len(LABELS), 0.5)
     return out
 
@@ -1027,8 +1058,16 @@ if CHECK_ON_REAL:
         flag = "" if abs(score - stored) < 0.01 else "   <- differs from training: preparation mismatch?"
         print(f"  model [{m}]   {score:.3f}   (saved in its checkpoint: {stored:.3f}){flag}")
     if len(MODELS) > 1:
-        score, table["mean"] = real_auc(average(real_models, REAL.index), REAL)
-        print(f"  ENSEMBLE    {score:.3f}")
+        chosen = VOTES if WEIGHTING == "group" else None
+        score, table["mean"] = real_auc(average(real_models, REAL.index, chosen), REAL)
+        print(f"  ENSEMBLE    {score:.3f}" + ("   (each group one vote)" if chosen and len(VOTES) < len(MODELS)
+                                           else "   (each model one vote)" if len(VOTES) < len(MODELS) else ""))
+        if len(VOTES) < len(MODELS):
+            other = None if chosen else VOTES
+            score, _ = real_auc(average(real_models, REAL.index, other), REAL)
+            print(f"  the other weighting: {score:.3f}"
+                  + ("   (each model one vote)" if chosen else "   (each group one vote)")
+                  + "   <- not used; set WEIGHTING to switch")
     print("\n  per finding: " + "  ".join(f"{name:>8}" for name in table))
     for j, label in enumerate(LABELS):
         print(f"  {label:17}" + "  ".join(f"{values[j]:8.3f}" for values in table.values()))
@@ -1039,7 +1078,7 @@ if CHECK_ON_REAL:
 test_models, problems, sides = run_models("test", STUDIES, show_progress=True)
 pool.close()
 pool.join()
-predictions = average(test_models, STUDIES)
+predictions = average(test_models, STUDIES, VOTES if WEIGHTING == "group" else None)
 # A study none of the models could read still gets a row, at 0.5.
 unreadable = [sid for sid in STUDIES if all(sid not in test_models[m] for m in test_models)]
 
