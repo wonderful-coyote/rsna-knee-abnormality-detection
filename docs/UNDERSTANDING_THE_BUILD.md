@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-28** (T6 fold 0: REAL AUC 0.885 from one model, not overfitting, Section 14.14; leaderboard check next; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-28** (T6 fold 0, one model: REAL AUC 0.885, **public leaderboard 0.911**, the best so far, Section 14.14; folds 1 to 4 next. Before it, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2347,6 +2347,14 @@ information.
 nearly seven times the 58: one submission of fold 0 alone, compared with T3's
 0.893. That decides whether folds 1 to 4 (about 6 GPU hours) are worth it.
 
+**The leaderboard: 0.911.** Above T3's 0.893 (+0.018) and above our best
+three-model ensemble (0.907), from one model. Both yardsticks now agree in
+sign and size (+0.017 on the 58, +0.018 on the board), so by the rule set
+before the score, folds 1 to 4 go ahead. The submission recomputed fold 0's
+REAL AUC exactly (0.885, every finding identical) from DICOM with Internet off,
+so the v7 preparation, both series, the span and WindowNet are verified end to
+end. REAL AUC again ran below the board (+0.026, as T3's +0.025).
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -2481,6 +2489,7 @@ public board, up from 0.754.
 | T3, 224 px cache (Section 14.11) | 0.868 | **0.893** | +0.025 |
 | Ensemble T2 + T3 (Section 15.5) | 0.885 | **0.904** | +0.019 |
 | Ensemble T2 + T3 + T4 (Section 14.12) | 0.891 | **0.907** | +0.016 |
+| T6 fold 0, one model (Section 14.14) | 0.885 | **0.911** | +0.026 |
 
 Twice now the REAL AUC has predicted the public score to within about 0.01, well
 inside either number's noise (the public board is about 30% of the hidden test).
@@ -2725,9 +2734,9 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **fold 0 trained** (87 min); leaderboard check next | REAL AUC **0.885** from one model (T3 0.868); still improving at the last epoch | compare fold 0 with T3's REAL AUC 0.868 |
+| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **fold 0 trained and submitted**; folds 1 to 4 next | REAL AUC **0.885**, public leaderboard **0.911** from one model: **the best so far** | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
-| Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907**: the best so far |
+| Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907** (best until T6) |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
