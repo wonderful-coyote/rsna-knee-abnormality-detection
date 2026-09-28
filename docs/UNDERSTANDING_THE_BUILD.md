@@ -2274,9 +2274,12 @@ reproduces each fold's REAL AUC. Breaking the span in the submission on
 purpose made that last check fail (0.668 against a saved 0.617): the parity
 check works.
 
-**The v7 caches.** The secondary cache took 19 minutes (17.9 GB, 0.90 s a
-study, 0 unreadable) and found the second series exactly as v6 did (sagittal
-96.7%, coronal 73.7%, axial 19.4%). At 140 mm almost nothing is padded: the
+**The v7 caches.** The primary cache took 68 minutes (17.9 GB): every plane
+in every study, 0 unreadable, 0 wrong plane labels, sides exactly as in v6.
+Why it took 2.5 times v6's 27 minutes while reading fewer slices is not known
+(probably Kaggle's storage that day; nothing in the code explains it). The
+secondary cache took 19 minutes (17.9 GB, 0 unreadable) and found the second
+series exactly as v6 did (sagittal 96.7%, coronal 73.7%, axial 19.4%). At 140 mm almost nothing is padded: the
 median scanner field of view is 160 mm on every plane, and only 0 to 4% of
 series are smaller than the crop. In the primary trial's preview the sagittal
 window is the tightest fit (soft tissue reaches both edges; the knee is about
@@ -2668,7 +2671,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **built, to run**: two caches, then fold 0 | compare fold 0 with T3's REAL AUC 0.868 |
+| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **both caches built** (68 and 19 min); fold 0 next | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907**: the best so far |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
