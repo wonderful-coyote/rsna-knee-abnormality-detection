@@ -88,7 +88,8 @@ def test_label_lists_agree_with_the_labels_script(mdl):
 
 @pytest.mark.parametrize("path", [KAGGLE / "labels_from_reports.py", PREPROCESS, TRAIN, SUBMIT,
                                   KAGGLE / "04_inspect_series.py",
-                                  KAGGLE / "05_check_laterality.py", WINDOWS])
+                                  KAGGLE / "05_check_laterality.py", KAGGLE / "06_check_crop.py",
+                                  WINDOWS])
 def test_every_script_prints_its_version(path):
     # The user once ran a stale copy from an old browser tab. The first line of
     # output now says which version ran.
@@ -1195,6 +1196,37 @@ def test_submission_gives_each_group_one_vote():
     assert np.allclose(average(per_model, ["a"])["a"], 2 / 3)       # every model one vote
     assert np.allclose(grouped["b"], 0.5)                 # fold 1 missed b: its group still votes once
     assert np.allclose(grouped["c"], 0.5)                 # nobody read c: neutral
+
+
+# --- 06_check_crop.py diagnostic ----------------------------------------------------------
+def test_crop_check_finds_tissue_cut_at_the_front_edge(tmp_path):
+    pre = tmp_path / "input" / "preprocess_images"
+    pre.mkdir(parents=True)
+    n, size = 10, 32
+    cache = np.zeros((n, 3, 4, size, size), np.uint8)
+    cache[:, :, :, 8:24, 8:24] = 120                 # a knee in the middle: no edge touched
+    cache[:3, 0, :, 6:26, 0:20] = 120                # studies 0-2: sagittal tissue runs into the LEFT edge
+    cache[0, 2, :, 0:10, 8:24] = 120                 # study 0: axial tissue runs into the TOP edge
+    cache[5, 1] = 0                                  # study 5 has no coronal series
+    np.save(pre / "cache_images.npy", cache)
+    planes = [7] * n
+    planes[5] = 0b101
+    pd.DataFrame({"index": range(n), ID: [f"s{i}" for i in range(n)], "planes": planes}).to_csv(
+        pre / "cache_index.csv", index=False)
+    (pre / "cache_config.json").write_text(json.dumps(
+        {"n_studies": n, "n_slices": 4, "size": size, "crop_mm": 12, "script_version": "test"}))
+    result = subprocess.run([sys.executable, str(KAGGLE / "06_check_crop.py")], capture_output=True,
+                            text=True, timeout=120,
+                            env={**os.environ, "KNEE_INPUT_ROOT": str(tmp_path / "input"),
+                                 "KNEE_WORKING": str(tmp_path)})
+    assert result.returncode == 0, result.stderr[-3000:]
+    out = result.stdout
+    assert out.startswith("06_check_crop.py  v1")
+    assert "SAGITTAL FRONT cut in 30.0% of studies (back 0.0%); AXIAL FRONT cut in 10.0%." in out
+    assert "often cuts the front" in out
+    assert "Coronal  (9 studies)" in out                     # a missing series is not counted
+    assert re.search(r"Coronal.*\n.*\n.*\n.*\n\s+bottom.*tissue at the edge\s+0\.0%", out)
+    assert (tmp_path / "crop_check_worst_front.png").exists()
 
 
 # --- finding inputs without walking the DICOM folders ----------------------------------

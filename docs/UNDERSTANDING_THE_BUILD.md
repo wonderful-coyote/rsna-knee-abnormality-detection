@@ -2635,6 +2635,16 @@ for others. Decision: **T6 alone (Version 10) is the submission**; T2, T3
 and T4 are retired from the ensemble. The weighting code stays for future
 members that are genuinely different.
 
+**What next, from the per-finding table.** On PF OA (0.807) and Lateral OA
+(0.820) the five-fold model scores **below its own labels** (0.825 and 0.868
+against the experts on the 58), so better labels would not lift them: the
+images are the limit there. The first suspect for PF OA is the tight sagittal
+crop at the front of the knee, so before any retraining `06_check_crop.py`
+(CPU, a few minutes, reads the cache only) measures in what share of studies
+knee tissue runs into each edge of the picture, front edge first, and saves a
+picture of the most-cut sagittal slices. If the front is often cut: a wider or
+front-shifted sagittal crop and one fold. If not: resolution is the next suspect.
+
 ### 15.6 What the strong pipelines actually are (competitor review, 27 Sep)
 
 After T5, three public GitHub repos by other competitors were read (to learn,
