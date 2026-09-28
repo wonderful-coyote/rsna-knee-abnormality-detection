@@ -42,6 +42,7 @@ fooling ourselves: a result that is not in this table did not happen.
 | E2 | 2026-09-26 | ensemble: mean of T2, T3 and T4 | L10 | submit v8 | 5, 5, 5 | | **0.891** (T2 0.874, T3 0.868, T4 0.863; pairs: T2+T3 0.885, T2+T4 0.888) | **0.907** (make_submission Version 8; E1 0.904, +0.003) | all three REAL AUCs reproduced exactly by the submission; matches or beats all three members on 6 of 12 findings (Lateral Meniscus 0.788, Lateral OA 0.816, Effusion 0.912, Baker's 0.989, Fracture 0.922, Medial OA 0.969 about equal to the best), below all three on none |
 | T5 | 2026-09-27 | T3 with only the backbone changed: DINOv2-small (ViT-S/14, 21.6M weights, 384 per slice) instead of ResNet18; backbone LR 0.1x (3e-5); one study per GPU pass, gradients summed to 4 | L10 | preprocess v6 primary, train v9 | 7 of 12 | 0.783 (T3 0.843, **-0.060**; same labels) | **0.818** (T3 0.868, **-0.050**) | not submitted alone | **clearly worse**: both yardsticks down beyond their noise. Learned slowly (final loss 0.664; T2 0.461), peaked later (epoch 7; epoch 8 had REAL 0.823, derived chose 7). Largest drops on small structures: Medial Meniscus -0.229, ACL -0.157, Baker's -0.103, MCL -0.084; up: Lateral Meniscus +0.066, Lateral OA +0.041. 24.3 min/epoch (estimated 15 to 20), 4.9 h. ResNet18 stays; next: ensemble check |
 | T6 | 2026-09-28 | new design (guide 14.14): 2.5-D windows of 3 neighbouring slices, 336 px on 140 mm, 6 slots (both series), one attention per finding, 12 random windows per study per step, ConvNeXt-Tiny (ImageNet-22k), 5 folds, no mirroring; backbone LR 1e-4, head 1e-3, wd 0.02, 8 epochs | L10 | preprocess v7 (primary + secondary), train_windows v1 | fold 0: 7 of 8 | 0.846 (fold 0, 870 studies; not comparable with T1-T5) | **0.885** (T3 0.868, +0.017: just inside the noise) | **0.911** (make_submission Version 9; T3 0.893, +0.018; E2 0.907): the best so far, from one model | fold 0 only. **No overfitting**: derived AUC rose every epoch, last epoch best (T1-T5 peaked at 4-5). One model = the E2 three-model ensemble (0.891). Per finding vs T3: Lateral Meniscus +0.085, Fracture +0.058, Contusion +0.054, Synovitis +0.045, ACL +0.028; PF OA -0.044, MCL -0.039; 8 of 12 up. 10.7 min/epoch, 87 min; 1 overflow step skipped at the start |
+| T6 folds 1-4 | 2026-09-28 | the same recipe, folds 1 to 4 in one run (FOLDS = (1, 2, 3, 4)) | L10 | train_windows v1 | 5, 5, 7, 7 | 0.858, 0.858, 0.863, 0.858 (each on its own 870) | 0.891, 0.886, 0.891, 0.888; **folds 1-4 averaged 0.900** | pending (five folds together) | all five folds within 0.006 on the 58 (0.885-0.891): a stable recipe. Folds 1-2 flat from epoch 5, 3-4 still +0.001 at the end: 8 epochs about right. Fold 4 PF OA 0.830 (T3 0.830): fold 0's 0.786 looks like fold noise. 80 min/fold, 5.3 h; a few overflow-skipped steps |
 
 ## Pipeline and runtime
 
@@ -89,7 +90,8 @@ traced to the exact saved version that produced it.
 
 | Kaggle version | Run time | Experiment | Script | Kept as |
 |---|---|---|---|---|
-| Version 1 | 1 h 27 min + start-up | T6 fold 0 | train_windows v1 | private dataset `knee-model-t6-fold0` (to make before folds 1-4 run) |
+| Version 1 | 1 h 27 min + start-up | T6 fold 0 | train_windows v1 | private dataset `knee-model-t6-fold0` |
+| Version 2 | 5 h 17 min + start-up | T6 folds 1-4 | train_windows v1 | attached directly (latest version); make `knee-model-t6-folds1-4` before any new version |
 
 **make_submission notebook**
 

@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-28** (T6 fold 0, one model: REAL AUC 0.885, **public leaderboard 0.911**, the best so far, Section 14.14; folds 1 to 4 next. Before it, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-28** (T6: all five folds trained, single folds 0.885 to 0.891, folds 1 to 4 averaged REAL AUC **0.900**; fold 0 alone scored **0.911** on the leaderboard, the best so far, Section 14.14. Before it, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2355,6 +2355,36 @@ REAL AUC exactly (0.885, every finding identical) from DICOM with Internet off,
 so the v7 preparation, both series, the span and WindowNet are verified end to
 end. REAL AUC again ran below the board (+0.026, as T3's +0.025).
 
+#### Folds 1 to 4: every fold alike, and their average 0.900
+
+| Fold | Best epoch | Derived AUC (its own 870) | REAL AUC (58) | Minutes |
+|---|---|---|---|---|
+| 0 | 7 | 0.846 | 0.885 | 87 |
+| 1 | 5 | 0.858 | 0.891 | 80 |
+| 2 | 5 | 0.858 | 0.886 | 79 |
+| 3 | 7 | 0.863 | 0.891 | 79 |
+| 4 | 7 | 0.858 | 0.888 | 79 |
+| **Folds 1 to 4 averaged** | | | **0.900** | |
+
+- **The recipe is stable:** five models trained on different four-fifths of
+  the data land within 0.006 of each other on the 58 (0.885 to 0.891). T3,
+  T4 and T5 differed from each other by more than that.
+- **Averaging four folds gives 0.900,** above every single model and above
+  our old best ensemble (E2, 0.891): the first REAL AUC at 0.90.
+- **Eight epochs is about right.** Folds 1 and 2 peaked at epoch 5 and stayed
+  flat (0.857 to 0.858); folds 3 and 4 were still creeping up by 0.001 at the
+  end. More epochs would add little.
+- **PF OA recovered:** 0.830 in fold 4 (T3: 0.830), so fold 0's 0.786 looks
+  like one fold's noise rather than the tight sagittal crop. Watch item eased,
+  not closed.
+- Occasional steps skipped on overflow (one or two an epoch in some epochs):
+  mixed precision re-calibrating, harmless at this rate.
+- 5.3 hours for four folds (about 80 minutes each).
+
+Next: the five-fold average on the leaderboard (fold 0's dataset plus this
+run's four models, averaged by make_submission v10).
+
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -2734,7 +2764,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **fold 0 trained and submitted**; folds 1 to 4 next | REAL AUC **0.885**, public leaderboard **0.911** from one model: **the best so far** | compare fold 0 with T3's REAL AUC 0.868 |
+| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **all five folds trained**; five-fold submission next | single folds REAL 0.885 to 0.891; folds 1-4 averaged **0.900**; fold 0 alone leaderboard **0.911** | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907** (best until T6) |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
