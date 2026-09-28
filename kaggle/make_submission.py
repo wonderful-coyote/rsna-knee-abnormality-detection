@@ -5,7 +5,7 @@
 #
 # Kaggle settings:  Accelerator GPU,  Internet OFF (the competition requires it)
 #   + Add Input -> the competition
-#   + Add Input -> Your Work -> train_image_model       (step 3)
+#   + Add Input -> Your Work -> train_image_model       (step 3; or train_windows for T6)
 #   ENSEMBLE: attach several trained models and their predictions are averaged.
 #   Kaggle attaches one version per notebook, so to add an older model, open
 #   that training version -> Output -> "New Dataset" (keep it Private), then
@@ -30,6 +30,10 @@
 # both series prepared for every test study; older 3-slot models are unchanged.
 # v9: models may use the DINOv2 backbone (train v9). Its network is built empty
 # (nothing downloaded: Internet is off) and filled with the checkpoint's weights.
+# v10: T6 models (train_windows.py): 2.5-D windows, one attention per finding,
+# images prepared from the middle part of each series (span). Every
+# knee_model_fold<k>.pt is used as well as knee_model_best.pt, so the five fold
+# models of one run are averaged together with any older model attached.
 #
 # When you run it, you will see only 3 test studies. That is the public
 # sample. When you SUBMIT, Kaggle re-runs this notebook on the hidden test
@@ -56,7 +60,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v9  (2026-09-27)"
+SCRIPT_VERSION = "make_submission.py  v10  (2026-09-28)"
 
 BATCH = 8
 WORKERS = 4
@@ -367,7 +371,21 @@ def _crop_on_knee(volume, size):
     return out
 
 
-def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
+def slice_positions(n_available, n_slices, span=None):
+    """Which of a series' ordered slices to keep: n_slices evenly spaced.
+
+    span=None spreads them over the whole series (v2 to v6). span=(0.15, 0.85)
+    keeps them within the middle 70%: the first and last slices of a knee
+    series are mostly soft tissue beside the joint, so the same number of
+    slices lands closer together, where the findings are. Adjacent kept slices
+    are then close enough to stack three of them as one 2.5-D window.
+    """
+    first, last = (0.0, 1.0) if span is None else span
+    return np.linspace(first * (n_available - 1), last * (n_available - 1),
+                       n_slices).round().astype(int)
+
+
+def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, span=None):
     """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm).
 
     crop_mm=None: each whole slice is shrunk to size x size (every model up to
@@ -377,6 +395,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
     around the knee. Smaller fields of view are padded with zeros.
     expect_plane: raise PlaneMismatch, before any pixels are read, if the
     series' geometry clearly says it is another plane.
+    span: which part of the series the slices come from (slice_positions).
     """
     paths = _dicom_files(series_dir)
     if not paths:
@@ -396,7 +415,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
     centres = [c for c in (_centre_x(h) for h, _ in headers) if c is not None]
     centre_x = float(np.median(centres)) if centres else None
 
-    keep = np.linspace(0, len(headers) - 1, n_slices).round().astype(int)
+    keep = slice_positions(len(headers), n_slices, span)
     # One spacing for the whole series, so every slice lands on the same grid.
     spacing = _pixel_spacing(headers[keep[0]][0]) if crop_mm else None
     frames, first = [], None
@@ -440,7 +459,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
 
 
 def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
-                  crop_mm=None, group="primary", use_geometry=False):
+                  crop_mm=None, group="primary", use_geometry=False, span=None):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
@@ -449,7 +468,8 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
     read each series' own geometry to (1) prefer a standard series over an
     oblique one of the same kind, and (2) skip a series that is clearly
     another plane, trying the plane's next one; if none fits, the slot stays
-    empty (missing is better than wrong). The defaults reproduce v3 exactly.
+    empty (missing is better than wrong). span: see slice_positions. The
+    defaults reproduce v3 exactly.
     """
     volume = np.zeros((3, n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
@@ -475,7 +495,7 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
                 continue
             try:
                 volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
-                                                      plane if use_geometry else None)
+                                                      plane if use_geometry else None, span)
             except PlaneMismatch as exc:
                 meta["plane_mismatch"] += f"{plane}>{exc};"
                 continue
@@ -569,7 +589,7 @@ def plane_mask(planes_bits, n_slots=3):
     return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
 
 
-BACKBONES = ("resnet18", "dinov2_small")
+BACKBONES = ("resnet18", "dinov2_small", "convnext_tiny")
 
 
 def build_encoder(backbone, pretrained, image_size):
@@ -583,6 +603,10 @@ def build_encoder(backbone, pretrained, image_size):
                   trained at 518 px; timm resizes its position table to
                   image_size. With pretrained=False nothing is downloaded: the
                   submission builds the empty network and loads our weights.
+    convnext_tiny: a modern convolutional network (ConvNeXt-Tiny, MIT licence),
+                  pretrained on ImageNet-22k (14 million photos, 21,841
+                  classes) then ImageNet-1k, via timm. 27.8 million weights,
+                  768 numbers per image. The T6 backbone.
     """
     if backbone == "resnet18":
         weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
@@ -593,6 +617,10 @@ def build_encoder(backbone, pretrained, image_size):
         import timm
         net = timm.create_model("vit_small_patch14_dinov2.lvd142m", pretrained=pretrained,
                                 num_classes=0, img_size=image_size)
+        return net, net.num_features
+    if backbone == "convnext_tiny":
+        import timm
+        net = timm.create_model("convnext_tiny.fb_in22k_ft_in1k", pretrained=pretrained, num_classes=0)
         return net, net.num_features
     raise ValueError(f"unknown backbone {backbone!r}; this script knows {BACKBONES}."
                      " A newer script may be needed.")
@@ -637,6 +665,119 @@ class KneeNet(nn.Module):
         logits = logits.masked_fill(~keep.any(dim=1, keepdim=True), 0.0)
         weights = torch.softmax(logits, dim=1).to(features.dtype)
         return self.head((weights[..., None] * features).sum(dim=1))
+
+
+# -----------------------------------------------------------------------------
+# T6: 2.5-D WINDOWS (WindowNet). The design other teams measured at 0.91-0.92
+# on the 58 (guide 15.6), written from scratch here.
+# -----------------------------------------------------------------------------
+# The backbone was pretrained on colour photos, so each window's three slices
+# are scaled like the photos' red, green and blue channels.
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+def window_centres(n_slices):
+    """Centre slice of every 2.5-D window in a slot: each needs a neighbour on both sides."""
+    if n_slices < 3:
+        raise ValueError(f"2.5-D windows need at least 3 slices per slot, got {n_slices}.")
+    return np.arange(1, n_slices - 1)
+
+
+def canonicalise_window(window, slot, laterality):
+    """canonicalise() for ONE window (3, H, W): a left knee's window, mirrored.
+
+    Mirroring a whole sagittal stack reverses the slice order, which turns the
+    window centred on slice c into the window centred on n-1-c with its three
+    slices in reverse order; coronal and axial windows are flipped left-right.
+    The windows a mirrored volume contains are exactly these, so training on
+    random windows and predicting from a mirrored volume see the same images.
+    """
+    if laterality != "L":
+        return window
+    return np.ascontiguousarray(window[::-1] if slot % 3 == 0 else window[:, :, ::-1])
+
+
+class WindowNet(nn.Module):
+    """Windows of three neighbouring slices -> one 2-D network -> one attention PER FINDING.
+
+    Three things differ from KneeNet, each taken from the design that other
+    teams measured at 0.91-0.92 on the 58:
+    - a window is three NEIGHBOURING slices as the three colour channels, so
+      the 2-D network sees a little depth instead of one flat slice;
+    - each of the twelve findings has its OWN attention over the windows, so
+      the windows that show an ACL do not compete with the ones that show a
+      Baker's cyst for one shared set of weights;
+    - in training, each study shows a random handful of its windows, different
+      every epoch (the training script's job): more variety than the same 72
+      slices every time, and much less work per study.
+    A learned tag per slot says which plane and series a window came from.
+    """
+
+    def __init__(self, n_labels=12, pretrained=False, n_slots=6, backbone="convnext_tiny",
+                 image_size=336):
+        super().__init__()
+        self.encoder, dim = build_encoder(backbone, pretrained, image_size)
+        self.slot_embed = nn.Parameter(torch.zeros(n_slots, dim))
+        self.norm = nn.LayerNorm(dim)
+        self.attend = nn.Sequential(nn.Linear(dim, 256), nn.Tanh(), nn.Dropout(0.2),
+                                    nn.Linear(256, n_labels))
+        self.classify = nn.Parameter(torch.zeros(n_labels, dim))
+        self.bias = nn.Parameter(torch.zeros(n_labels))
+        nn.init.trunc_normal_(self.classify, std=0.02)
+        self.register_buffer("mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1), persistent=False)
+        self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1), persistent=False)
+
+    def forward_windows(self, windows, slots, valid, chunk=64):
+        """windows (b, k, 3, H, W) uint8, slots (b, k) int, valid (b, k) bool -> (b, n_labels).
+
+        Only valid windows go through the backbone (a missing series costs
+        nothing), at most `chunk` at a time so a big batch cannot run out of memory.
+        """
+        b, k = valid.shape
+        flat = windows.reshape(b * k, *windows.shape[2:])
+        keep = valid.reshape(-1).nonzero().squeeze(1)
+        parts = [self.encoder((flat[keep[i:i + chunk]].float() / 255.0 - self.mean) / self.std)
+                 for i in range(0, len(keep), chunk)]
+        features = torch.zeros(b * k, self.slot_embed.shape[1], device=windows.device,
+                               dtype=parts[0].dtype if parts else torch.float32)
+        if parts:
+            features[keep] = torch.cat(parts)
+        features = features.reshape(b, k, -1) + self.slot_embed[slots]
+        h = self.norm(features)
+        scores = self.attend(h).float()                                    # (b, k, findings)
+        scores = scores.masked_fill(~valid[:, :, None], float("-inf"))
+        # A study with no readable window: attend uniformly instead of NaN.
+        scores = scores.masked_fill(~valid.any(dim=1)[:, None, None], 0.0)
+        weights = torch.softmax(scores, dim=1)
+        pooled = torch.einsum("bkl,bkd->bld", weights, h.float())          # one vector per finding
+        return (pooled * self.classify).sum(-1) + self.bias
+
+    def forward(self, x, mask):
+        """EVERY window of every present slot: x (b, slots, slices, H, W) uint8, mask (b, slots).
+
+        The same call signature as KneeNet, so the submission and the
+        training's validation use both models the same way.
+        """
+        b, p, s, h, w = x.shape
+        centres = torch.as_tensor(window_centres(s), device=x.device)
+        n = len(centres)
+        windows = torch.stack([x[:, :, centres - 1], x[:, :, centres], x[:, :, centres + 1]], dim=3)
+        slots = torch.arange(p, device=x.device).repeat_interleave(n).expand(b, -1)
+        valid = mask[:, :, None].expand(b, p, n).reshape(b, p * n)
+        return self.forward_windows(windows.reshape(b, p * n, 3, h, w), slots, valid)
+
+
+def build_model(saved, pretrained=False):
+    """The network a checkpoint was trained as, empty (weights not loaded)."""
+    kind = saved.get("model_type", "slices")
+    common = dict(pretrained=pretrained, n_slots=saved.get("n_slots", 3),
+                  backbone=saved.get("backbone", "resnet18"), image_size=saved["size"])
+    if kind == "windows":
+        return WindowNet(len(LABELS), **common)
+    if kind == "slices":
+        return KneeNet(len(LABELS), **common)
+    raise ValueError(f"unknown model type {kind!r}; a newer make_submission.py may be needed.")
 # ==== END SHARED BLOCK: model ================================================
 
 
@@ -654,11 +795,12 @@ COMP = find_competition_dir()
 
 
 def find_all(name, root=None):
-    """Every file with this name under the inputs, shallowest first.
+    """Every file whose name matches this pattern under the inputs, shallowest first.
 
     Same bounded walk as find_file (never into the DICOM folders), but it does
     not stop at the first hit: an ensemble needs every attached checkpoint.
     """
+    pattern = _re.compile(name)
     hits, level = [], [Path(root or INPUT_ROOT)]
     for _ in range(MAX_DEPTH):
         deeper = []
@@ -667,7 +809,7 @@ def find_all(name, root=None):
                 entries = sorted(os.scandir(folder), key=lambda e: e.name)
             except OSError:
                 continue
-            hits += [Path(e.path) for e in entries if e.name == name and e.is_file()]
+            hits += [Path(e.path) for e in entries if pattern.fullmatch(e.name) and e.is_file()]
             deeper += [Path(e.path) for e in entries if e.is_dir() and e.name not in SKIP_DIRS]
         level = deeper
     return hits
@@ -680,11 +822,11 @@ def find_all(name, root=None):
 # image at 160 px against a 224 px crop) needs its own pass.
 # -----------------------------------------------------------------------------
 MODELS, seen = [], set()
-for path in find_all("knee_model_best.pt"):
+for path in find_all(r"knee_model_(best|fold\d+)\.pt"):
     saved = torch.load(path, map_location="cpu", weights_only=False)
     if saved["labels"] != LABELS:
         raise ValueError(f"{path} was trained with a different label order than this script.")
-    signature = (saved["script_version"], saved["epoch"], round(saved["real_auc"], 6),
+    signature = (saved["script_version"], saved.get("fold"), saved["epoch"], round(saved["real_auc"], 6),
                  round(saved["derived_auc"], 6))
     if signature in seen:         # the same model attached twice counts once
         print(f"  skipping a duplicate of an attached model: {path}")
@@ -695,22 +837,29 @@ for path in find_all("knee_model_best.pt"):
                          " know. Use the make_submission.py that matches the training script.")
     if saved.get("n_slots", 3) not in (3, 6):
         raise ValueError(f"{path} has {saved.get('n_slots')} slots; this script handles 3 or 6.")
+    if saved.get("model_type", "slices") not in ("slices", "windows"):
+        raise ValueError(f"{path} is a {saved.get('model_type')!r} model, which this script does not"
+                         " know. Use the make_submission.py that matches the training script.")
+    span = tuple(saved["span"]) if saved.get("span") else None     # older models: the whole series
     prep = (saved["n_slices"], saved["size"], saved.get("crop_mm"),
             saved.get("use_geometry", False), saved["canonicalise_laterality"],
-            saved.get("n_slots", 3))
+            saved.get("n_slots", 3), span)
     MODELS.append({"path": path, "saved": saved, "prep": prep})
 if not MODELS:
-    raise FileNotFoundError("knee_model_best.pt not found. "
-                            "+ Add Input -> Your Work -> the train_image_model notebook.")
+    raise FileNotFoundError("No knee_model_best.pt or knee_model_fold<k>.pt found. + Add Input ->"
+                            " Your Work -> the train_image_model or train_windows notebook.")
 
 print(f"{len(MODELS)} model(s)" + ("  -> their predictions are averaged" if len(MODELS) > 1 else ""))
 for m, model_info in enumerate(MODELS):
-    saved, (n, s, crop, geometry, _, slots) = model_info["saved"], model_info["prep"]
-    print(f"  [{m}] {saved.get('backbone', 'resnet18')}  epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
+    saved, (n, s, crop, geometry, _, slots, span) = model_info["saved"], model_info["prep"]
+    fold = f"  fold {saved['fold']}" if saved.get("fold") is not None else ""
+    print(f"  [{m}] {saved.get('backbone', 'resnet18')} {saved.get('model_type', 'slices')}{fold}"
+          f"  epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
           f"  REAL AUC {saved['real_auc']:.3f}  ({saved['script_version']})")
     print(f"      images: {n} slices x {s} px, " + (f"{crop} mm around the knee" if crop else "whole image")
           + (", series chosen by geometry" if geometry else "")
-          + (", second series per plane (6 slots)" if slots == 6 else ""))
+          + (", second series per plane (6 slots)" if slots == 6 else "")
+          + (f", slices from {span[0]:.0%}-{span[1]:.0%} of each series" if span else ""))
 
 SERIES = pd.read_csv(COMP / "test_series.csv", dtype={ID: str, "SeriesInstanceUID": str})
 TEST = pd.read_csv(COMP / "test.csv", dtype={ID: str})
@@ -761,14 +910,15 @@ def work(job):
     job = (study id, "train" or "test", preparation): passed with each study,
     because the workers cannot see anything set after they started.
     """
-    study_id, split, (n, s, crop, geometry, mirror, slots) = job
+    study_id, split, (n, s, crop, geometry, mirror, slots, span) = job
     rows = SERIES_BY_STUDY[split].get(study_id, EMPTY)
     try:
-        volume, meta = prepare_study(COMP, split, study_id, rows, n, s, crop, "primary", geometry)
+        volume, meta = prepare_study(COMP, split, study_id, rows, n, s, crop, "primary", geometry, span)
         if slots == 6:
             # The second series per plane, exactly as preprocess_images_2 made it.
             # The side comes from the primary series, as in training.
-            second, meta2 = prepare_study(COMP, split, study_id, rows, n, s, crop, "secondary", geometry)
+            second, meta2 = prepare_study(COMP, split, study_id, rows, n, s, crop, "secondary", geometry,
+                                          span)
             volume = np.concatenate([volume, second])
             meta["planes"] |= meta2["planes"] << 3
     except Exception as exc:
@@ -790,8 +940,7 @@ pool = mp.get_context("fork").Pool(WORKERS)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 use_amp = device.type == "cuda"
 for model_info in MODELS:
-    net = KneeNet(len(LABELS), pretrained=False, n_slots=model_info["prep"][5],   # weights from the checkpoint
-                  backbone=model_info["saved"].get("backbone", "resnet18"), image_size=model_info["prep"][1])
+    net = build_model(model_info["saved"])              # empty; the weights come from the checkpoint
     net.load_state_dict(model_info["saved"]["model"])
     model_info["net"] = net.to(device).eval()
 

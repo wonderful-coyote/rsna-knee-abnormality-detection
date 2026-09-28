@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-27 · T5, DINOv2-small: REAL AUC 0.818, worse than ResNet18; competitor review in Chapter 15; the side rule re-checked where it is used, 98.0% correct; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-28 · T6 built: our own version of the design other teams measured at 0.91 to 0.92; T5, DINOv2-small, scored 0.818; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1441,6 +1441,29 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>Transformers need more data</strong> than about 3,900 weakly labelled studies to beat a convolutional network. The top teams' DINOv2 results came with their whole recipe, not the backbone alone.</li>
 </ul>
 <div class="why"><b>Decision</b>ResNet18 stays the backbone for five-fold cross-validation. A second DINOv2 try (full learning rate) costs almost 5 GPU hours, so it goes on the list rather than in front. T5 may still earn an ensemble place as a different kind of network: that check costs one submission-notebook run.</div>
+<h3>T6: our own version of the proven design (built, not yet trained)</h3>
+<p>The strongest measured models share a design, and ours differs from it in several ways at once. T6 is that design, written from scratch here and trained from ImageNet weights: nobody else's code, checkpoints or labels.</p>
+<div class="tbl"><table>
+<tr><th></th><th>T3 (ResNet18)</th><th>T6 (WindowNet)</th></tr>
+<tr><td>What the network sees</td><td>one slice, copied into 3 channels</td><td>a <strong>window</strong>: 3 neighbouring slices as the 3 channels</td></tr>
+<tr><td>Pixels</td><td>224 px on 160 mm (0.71 mm)</td><td>336 px on 140 mm (<strong>0.42 mm</strong>)</td></tr>
+<tr><td>Series</td><td>3</td><td><strong>6</strong> (both per plane)</td></tr>
+<tr><td>Slices per series</td><td>24 over the whole series</td><td>12 over the middle 70%</td></tr>
+<tr><td>Pooling</td><td>one attention for all findings</td><td><strong>one attention per finding</strong></td></tr>
+<tr><td>Per training step</td><td>the same 72 slices</td><td><strong>12 random windows</strong>, new each epoch</td></tr>
+<tr><td>Backbone</td><td>ResNet18 (11.7 M)</td><td>ConvNeXt-Tiny, ImageNet-22k (27.8 M)</td></tr>
+<tr><td>Validation</td><td>434 studies</td><td>a <strong>fold</strong>: about 870</td></tr>
+<tr><td>Left knees</td><td>mirrored</td><td>not mirrored</td></tr>
+</table></div>
+<ul>
+<li><strong>preprocess v7:</strong> a <code>SPAN</code> setting (None reproduces v6, so T3 and T4 are untouched); new defaults 12 slices, 336 px, 140 mm, span 15-85%: 17.9 GB per cache, second series in a second notebook.</li>
+<li><strong>WindowNet</strong> (shared model block): random windows in training; every window at validation and submission, called exactly like KneeNet.</li>
+<li><strong>train_windows.py v1</strong>, a new script so T1 to T5 stay reproducible: folds, and each fold's held-out and 58-study predictions saved for study-by-study comparisons.</li>
+<li><strong>make_submission v10:</strong> finds <code>knee_model_fold&lt;k&gt;.pt</code> too, prepares each model's images with its own span, builds WindowNet or KneeNet from the checkpoint.</li>
+</ul>
+<p><strong>Decisions:</strong> ConvNeXt-Tiny rather than CoAtNet (about 75 against 13 images a second on a T4 by the other team's measurement, and backbone swaps inside this design were worth about 0.001); five folds built in rather than B on the old design; <strong>fold 0 alone first</strong> as the trial (roughly 1.5 hours, an estimate); no mirroring, as in the design copied, kept as a setting to test; learning rates 1e-4 and 1e-3 are a choice, not a measurement; two studies (24 windows, about 153 MB each) per GPU pass.</p>
+<p><strong>Tested (275 tests)</strong>, including end to end with two folds, a v6 cache refused clearly, a fold not started when time is short, and a submission reproducing each fold's REAL AUC. Breaking the span in the submission on purpose made that check fail (0.668 against a saved 0.617).</p>
+<div class="why"><b>How it will be judged</b>Fold 0's REAL AUC against T3's 0.868, remembering the 58 move about 0.02 (its derived AUC is on a different split). Other teams' single models of this design scored 0.91 to 0.92; ours will not match that on the first try, and the gap is itself information.</div>
 </section>
 
 <section class="ch col" id="c15">
@@ -1621,6 +1644,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
 <tr><td>T4: second series per plane (train v8, submit v8)</td><td>trained</td><td>REAL AUC <strong>0.863</strong> (T3 0.868), derived 0.828 (T3 0.843): no better alone</td></tr>
+<tr><td>T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10)</td><td><strong>built, to run</strong></td><td>two caches, then fold 0; compare with T3&#39;s 0.868</td></tr>
 <tr><td>T5: DINOv2-small backbone (train v9, submit v9)</td><td>trained</td><td>REAL AUC <strong>0.818</strong>, derived 0.783 (T3 0.868 / 0.843): <strong>clearly worse</strong>; ensemble check next</td></tr>
 <tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>done, submitted</td><td>REAL AUC <strong>0.891</strong>, public leaderboard <strong>0.907</strong>: the best so far</td></tr>
 <tr><td>Ensemble T2 + T3 (make_submission v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.885</strong>, public leaderboard <strong>0.904</strong>: the best so far</td></tr>
@@ -1638,7 +1662,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <li><strong>Done: language-model labels.</strong> REAL AUC 0.749 to 0.874, public leaderboard 0.754 to 0.886. From here on, <code>labels_llm.csv</code> is the default label file, and 0.874 / 0.886 is the baseline to beat.</li>
 <li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; trained: REAL AUC 0.863, no better than T3 alone. Slices stay 24 evenly spaced (mistake 32).</li>
 <li><strong>Tried: DINOv2-small instead of ResNet18 (T5, Chapter 14):</strong> REAL AUC 0.818 against 0.868, derived 0.783 against 0.843, worse on both. ResNet18 stays; a second try at the full learning rate costs about 5 GPU hours and waits.</li>
-<li><strong>Train properly:</strong> five-fold cross-validation, early stopping (the two runs peaked at epochs 4 and 5 of 12), and explicit handling of report silence.</li>
+<li><strong>Train properly (five folds now built into T6):</strong> five-fold cross-validation, early stopping (the two runs peaked at epochs 4 and 5 of 12), and explicit handling of report silence.</li>
 <li><strong>Ensembles:</strong> first T2 + T3 (make_submission v7), then the five fold models, then different recipes.</li>
 <li><strong>Efficiency track:</strong> keep the submission fast (0.1 minutes on the public studies).</li>
 </ol>

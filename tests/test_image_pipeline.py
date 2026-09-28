@@ -38,6 +38,7 @@ KAGGLE = Path(__file__).resolve().parent.parent / "kaggle"
 PREPROCESS = KAGGLE / "preprocess_images.py"
 TRAIN = KAGGLE / "train_image_model.py"
 SUBMIT = KAGGLE / "make_submission.py"
+WINDOWS = KAGGLE / "train_windows.py"
 
 LABELS = ["ACL", "MCL", "Medial Meniscus", "Lateral Meniscus",
           "Medial OA", "Lateral OA", "PF OA",
@@ -75,7 +76,7 @@ def test_volume_block_identical_in_preprocess_and_submission():
 
 
 def test_model_block_identical_in_train_and_submission():
-    assert block(TRAIN, "model") == block(SUBMIT, "model")
+    assert block(TRAIN, "model") == block(SUBMIT, "model") == block(WINDOWS, "model")
 
 
 def test_label_lists_agree_with_the_labels_script(mdl):
@@ -87,7 +88,7 @@ def test_label_lists_agree_with_the_labels_script(mdl):
 
 @pytest.mark.parametrize("path", [KAGGLE / "labels_from_reports.py", PREPROCESS, TRAIN, SUBMIT,
                                   KAGGLE / "04_inspect_series.py",
-                                  KAGGLE / "05_check_laterality.py"])
+                                  KAGGLE / "05_check_laterality.py", WINDOWS])
 def test_every_script_prints_its_version(path):
     # The user once ran a stale copy from an old browser tab. The first line of
     # output now says which version ran.
@@ -436,7 +437,7 @@ def test_preprocess_refuses_a_cache_over_the_output_limit(tmp_path):
     # Found out before 40 minutes of work, not after.
     inputs = tmp_path / "input"
     make_competition(inputs, n_train=2, n_test=1)
-    source = configure(PREPROCESS.read_text(), {"SIZE = 224 ": "SIZE = 400 "})
+    source = configure(PREPROCESS.read_text(), {"SIZE = 336 ": "SIZE = 400 "})
     path = tmp_path / "pre.py"
     path.write_text(source)
     result = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, timeout=300,
@@ -521,8 +522,8 @@ def test_preprocess_report_counts_wrong_plane_labels(tmp_path):
         f.unlink()
     write_series(folder, "Coronal", n=5, geometry="Axial")
     out = run(PREPROCESS, configure(PREPROCESS.read_text(), {
-        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 24 ": "N_SLICES = 4 ",
-        "SIZE = 224 ": "SIZE = 32 ", "CROP_MM = 160 ": "CROP_MM = 12 ", "WORKERS = 4 ": "WORKERS = 2 "}),
+        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 4 ",
+        "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 12 ", "WORKERS = 4 ": "WORKERS = 2 "}),
         {**os.environ, "KNEE_INPUT_ROOT": str(inputs), "KNEE_WORKING": str(tmp_path)}, tmp_path)
     assert "PLANE LABEL WRONG (CSV says one plane, the images another): 1 studies" in out
     assert re.search(r"labelled Coronal\s+but really Axial\s+1 series\s+\(0 of those studies", out)
@@ -756,8 +757,9 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     # step 2 - its output lands inside the input root, as "+ Add Input" would place it
     pre_out = inputs / "preprocess_images"
     pre_out.mkdir()
-    settings = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 24 ": "N_SLICES = 4 ",
-                "SIZE = 224 ": "SIZE = 32 ", "CROP_MM = 160 ": "CROP_MM = 12 ",
+    settings = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 4 ",
+                "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 12 ",
+                "SPAN = (0.15, 0.85)": "SPAN = None",       # the v6 preparation T3 and T4 used
                 "WORKERS = 4 ": "WORKERS = 2 "}
     out = run(PREPROCESS, configure(PREPROCESS.read_text(), settings),
               {**env, "KNEE_WORKING": str(pre_out)}, tmp_path)
@@ -831,7 +833,7 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     os.symlink(inputs / "competitions", other / "competitions")
     os.symlink(inputs / "labels_from_reports", other / "labels_from_reports")
     (other / "pre").mkdir()
-    run(PREPROCESS, configure(PREPROCESS.read_text(), {**settings, "CROP_MM = 160 ": "CROP_MM = None ",
+    run(PREPROCESS, configure(PREPROCESS.read_text(), {**settings, "CROP_MM = 140 ": "CROP_MM = None ",
                                                         "USE_GEOMETRY = True ": "USE_GEOMETRY = False "}),
         {**env, "KNEE_INPUT_ROOT": str(other), "KNEE_WORKING": str(other / "pre")}, tmp_path)
     model_b = other / "model_b"
@@ -984,6 +986,195 @@ def test_laterality_check_measures_the_position_rule_where_it_is_used(tmp_path):
     assert "agrees with the report on 50.0% of 40" in out
     assert "about 20 knees" in out and "close to a guess" in out
     assert re.search(r"20-50 mm\s+20 studies\s+checked\s+20", out)
+
+
+# --- T6: spans, 2.5-D windows, WindowNet ------------------------------------------------
+def test_slice_positions_without_a_span_are_the_v6_choice(vol):
+    for available in (5, 24, 30, 160):
+        expected = np.linspace(0, available - 1, 12).round().astype(int)
+        assert vol.slice_positions(available, 12).tolist() == expected.tolist()
+
+
+def test_slice_positions_stay_inside_the_span(vol):
+    keep = vol.slice_positions(40, 12, (0.15, 0.85))
+    assert keep[0] == round(0.15 * 39) and keep[-1] == round(0.85 * 39)
+    assert (np.diff(keep) >= 1).all() and len(keep) == 12      # 40 slices: no repeats needed
+
+
+def test_window_centres_need_three_slices(mdl):
+    assert mdl.window_centres(12).tolist() == list(range(1, 11))
+    with pytest.raises(ValueError, match="at least 3 slices"):
+        mdl.window_centres(2)
+
+
+def _all_windows(volume):
+    n = volume.shape[1]
+    return [(k, volume[k, c - 1:c + 2]) for k in range(len(volume)) for c in range(1, n - 1)]
+
+
+@pytest.mark.parametrize("n_slots", [3, 6])
+def test_mirroring_one_window_matches_mirroring_the_whole_volume(mdl, n_slots):
+    # Training mirrors random windows; validation and the submission mirror whole
+    # volumes. Both must produce exactly the same set of windows.
+    rng = np.random.default_rng(1)
+    volume = rng.integers(0, 255, (n_slots, 5, 6, 7), dtype=np.uint8)
+    one_by_one = sorted((k, mdl.canonicalise_window(w, k, "L").tobytes()) for k, w in _all_windows(volume))
+    whole = sorted((k, w.tobytes()) for k, w in _all_windows(mdl.canonicalise(volume, "L")))
+    assert one_by_one == whole
+    assert mdl.canonicalise_window(volume[0, 0:3], 0, "R") is volume[0, 0:3] or \
+        np.array_equal(mdl.canonicalise_window(volume[0, 0:3], 0, "R"), volume[0, 0:3])
+
+
+@pytest.fixture(scope="module")
+def window_net(mdl):
+    torch.manual_seed(0)
+    return mdl.WindowNet(len(LABELS), n_slots=6, backbone="resnet18", image_size=32).eval()
+
+
+def test_windownet_sees_every_window_and_ignores_missing_slots(window_net):
+    x = torch.randint(0, 255, (2, 6, 5, 32, 32), dtype=torch.uint8)
+    mask = torch.tensor([[1, 1, 1, 1, 0, 0], [1, 0, 0, 0, 0, 0]], dtype=torch.bool)
+    with torch.no_grad():
+        full = window_net(x, mask)
+        # the same windows, built by hand, through the training entry point
+        windows = torch.stack([x[:, :, c - 1:c + 2] for c in (1, 2, 3)], dim=2).reshape(2, 18, 3, 32, 32)
+        slots = torch.arange(6).repeat_interleave(3).expand(2, -1)
+        valid = mask[:, :, None].expand(2, 6, 3).reshape(2, 18)
+        torch.testing.assert_close(full, window_net.forward_windows(windows, slots, valid))
+        # what is in a missing slot changes nothing
+        y = x.clone()
+        y[0, 4:] = 255 - y[0, 4:]
+        y[1, 1:] = 0
+        torch.testing.assert_close(full, window_net(y, mask))
+        # and the order of the windows does not matter either
+        order = torch.randperm(18)
+        torch.testing.assert_close(full, window_net.forward_windows(windows[:, order], slots[:, order],
+                                                                    valid[:, order]))
+        empty = window_net(x, torch.zeros(2, 6, dtype=torch.bool))       # nothing readable: no NaN
+        assert torch.isfinite(empty).all()
+
+
+def test_windownet_has_one_attention_per_finding(window_net):
+    assert window_net.attend[-1].out_features == len(LABELS)
+    assert window_net.classify.shape == (len(LABELS), 512)
+
+
+def test_build_model_rebuilds_both_kinds(mdl, window_net):
+    windows = mdl.build_model({"model_type": "windows", "n_slots": 6, "backbone": "resnet18", "size": 32})
+    windows.load_state_dict(window_net.state_dict())
+    old = mdl.build_model({"size": 32})                                  # T2's checkpoint had neither key
+    old.load_state_dict(mdl.KneeNet(len(LABELS)).state_dict())
+    with pytest.raises(ValueError, match="unknown model type"):
+        mdl.build_model({"model_type": "voxels", "size": 32})
+
+
+def test_convnext_builds_offline(mdl):
+    net = mdl.WindowNet(len(LABELS), n_slots=3, backbone="convnext_tiny", image_size=32).eval()
+    assert 27e6 < sum(p.numel() for p in net.encoder.parameters()) < 29e6
+    with torch.no_grad():
+        out = net(torch.randint(0, 255, (1, 3, 3, 32, 32), dtype=torch.uint8), torch.ones(1, 3, dtype=torch.bool))
+    assert out.shape == (1, len(LABELS)) and torch.isfinite(out).all()
+
+
+def test_windows_second_cache_must_share_the_span():
+    source = WINDOWS.read_text()
+    namespace = {"ID": ID}
+    exec(re.search(r"def check_second_cache\(.*?\n\n\n", source, re.S).group(0), namespace)
+    config = {"n_studies": 2, "n_slices": 4, "size": 32, "crop_mm": 12, "use_geometry": True,
+              "group": "primary", "span": [0.15, 0.85]}
+    index = pd.DataFrame({ID: ["a", "b"]})
+    namespace["check_second_cache"](config, {**config, "group": "secondary"}, index, index)
+    with pytest.raises(ValueError, match="span"):
+        namespace["check_second_cache"](config, {**config, "group": "secondary", "span": None}, index, index)
+
+
+@pytest.mark.slow
+def test_t6_windows_pipeline_end_to_end(tmp_path):
+    inputs = tmp_path / "input"
+    make_competition(inputs)
+    (inputs / "labels_from_reports" / "labels_from_reports.csv").rename(
+        inputs / "labels_from_reports" / "labels_llm.csv")
+    env = {**os.environ, "KNEE_INPUT_ROOT": str(inputs), "CUDA_VISIBLE_DEVICES": ""}
+    small = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 4 ",
+             "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 12 ", "WORKERS = 4 ": "WORKERS = 2 "}
+    for folder, group in (("preprocess_images", "primary"), ("preprocess_images_2", "secondary")):
+        (inputs / folder).mkdir()
+        out = run(PREPROCESS, configure(PREPROCESS.read_text(), {
+            **small, 'SLOT_GROUP = "primary"': f'SLOT_GROUP = "{group}"'}),
+            {**env, "KNEE_WORKING": str(inputs / folder)}, tmp_path)
+        assert "from 15% to 85% of each series" in out
+    assert json.loads((inputs / "preprocess_images" / "cache_config.json").read_text())["span"] == [0.15, 0.85]
+
+    trained = inputs / "train_windows"
+    trained.mkdir()
+    settings = {"FOLDS = (0,) ": "FOLDS = (0, 1) ", "N_FOLDS = 5": "N_FOLDS = 3", "EPOCHS = 8": "EPOCHS = 2",
+                "WINDOWS_PER_STUDY = 12 ": "WINDOWS_PER_STUDY = 5 ", "BATCH = 8 ": "BATCH = 2 ",
+                "MICRO_BATCH = 2 ": "MICRO_BATCH = 1 ", "PRETRAINED = True ": "PRETRAINED = False ",
+                'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
+    out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
+              tmp_path)
+    assert out.startswith("train_windows.py  v1")
+    assert "6 slots x 2 windows of 3 slices = up to 12 windows per study; 5 random" in out
+    assert "FOLD 0: train 4   validate on derived 2" in out and "FOLD 1:" in out
+    assert "the 2 folds averaged: REAL AUC" in out
+    oof = [pd.read_csv(trained / f"oof_fold{f}.csv") for f in (0, 1)]
+    assert not set(oof[0][ID]) & set(oof[1][ID])              # each study held out once
+    assert (pd.read_csv(trained / "real_fold0.csv")[ID].nunique()) == 6
+    saved = torch.load(trained / "knee_model_fold1.pt", map_location="cpu", weights_only=False)
+    assert saved["model_type"] == "windows" and saved["fold"] == 1 and saved["span"] == [0.15, 0.85]
+    assert saved["n_slots"] == 6 and saved["model"]["slot_embed"].shape == (6, 512)
+
+    # a v6 cache is refused with a clear message, not trained on silently
+    old = tmp_path / "old_input"
+    old.mkdir()
+    for name in ("competitions", "labels_from_reports", "preprocess_images_2"):
+        os.symlink(inputs / name, old / name)
+    (old / "preprocess_images").mkdir()
+    for name in ("cache_images.npy", "cache_index.csv"):
+        os.symlink(inputs / "preprocess_images" / name, old / "preprocess_images" / name)
+    config = json.loads((inputs / "preprocess_images" / "cache_config.json").read_text())
+    del config["span"]
+    (old / "preprocess_images" / "cache_config.json").write_text(json.dumps(config))
+    result = subprocess.run([sys.executable, str(WINDOWS)], capture_output=True, text=True, timeout=300,
+                            env={**env, "KNEE_INPUT_ROOT": str(old), "KNEE_WORKING": str(tmp_path)})
+    assert result.returncode != 0 and "needs the v7 cache" in result.stderr
+
+    # the submission averages both folds and reproduces each fold's REAL AUC
+    sub_out = tmp_path / "submission"
+    sub_out.mkdir()
+    out = run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2"}),
+              {**env, "KNEE_WORKING": str(sub_out)}, tmp_path)
+    assert "2 model(s)  -> their predictions are averaged" in out
+    assert "resnet18 windows  fold 0" in out and "slices from 15%-85% of each series" in out
+    assert "preparation mismatch" not in out
+    for m in (0, 1):
+        assert re.search(rf"model \[{m}\]\s+([\d.]+)\s+\(saved in its checkpoint: \1\)", out), out
+    submission = pd.read_csv(sub_out / "submission.csv")
+    values = submission[LABELS].to_numpy()
+    assert len(submission) == 3 and np.isfinite(values).all() and not np.allclose(values, 0.5)
+
+
+@pytest.mark.slow
+def test_train_windows_does_not_start_a_fold_it_cannot_finish(tmp_path):
+    inputs = tmp_path / "input"
+    make_competition(inputs)
+    (inputs / "labels_from_reports" / "labels_from_reports.csv").rename(
+        inputs / "labels_from_reports" / "labels_llm.csv")
+    env = {**os.environ, "KNEE_INPUT_ROOT": str(inputs), "CUDA_VISIBLE_DEVICES": ""}
+    (inputs / "pre").mkdir()
+    run(PREPROCESS, configure(PREPROCESS.read_text(), {
+        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 3 ", "SIZE = 336 ": "SIZE = 32 ",
+        "CROP_MM = 140 ": "CROP_MM = 12 ", "WORKERS = 4 ": "WORKERS = 2 "}),
+        {**env, "KNEE_WORKING": str(inputs / "pre")}, tmp_path)
+    out = run(WINDOWS, configure(WINDOWS.read_text(), {
+        "FOLDS = (0,) ": "FOLDS = (0, 1, 2) ", "N_FOLDS = 5": "N_FOLDS = 3", "EPOCHS = 8": "EPOCHS = 3",
+        "SECOND_SERIES = True ": "SECOND_SERIES = False ", "BATCH = 8 ": "BATCH = 2 ",
+        "MICRO_BATCH = 2 ": "MICRO_BATCH = 1 ", "PRETRAINED = True ": "PRETRAINED = False ",
+        'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0",
+        "TIME_BUDGET_MIN = 480 ": "TIME_BUDGET_MIN = 0.0001 "}), {**env, "KNEE_WORKING": str(tmp_path)}, tmp_path)
+    assert "stopping fold 0" in out
+    assert "not starting fold 1" in out and "FOLDS = (1, 2)" in out
+    assert (tmp_path / "knee_model_fold0.pt").exists() and not (tmp_path / "knee_model_fold1.pt").exists()
 
 
 # --- finding inputs without walking the DICOM folders ----------------------------------

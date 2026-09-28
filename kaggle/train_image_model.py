@@ -118,7 +118,7 @@ def plane_mask(planes_bits, n_slots=3):
     return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
 
 
-BACKBONES = ("resnet18", "dinov2_small")
+BACKBONES = ("resnet18", "dinov2_small", "convnext_tiny")
 
 
 def build_encoder(backbone, pretrained, image_size):
@@ -132,6 +132,10 @@ def build_encoder(backbone, pretrained, image_size):
                   trained at 518 px; timm resizes its position table to
                   image_size. With pretrained=False nothing is downloaded: the
                   submission builds the empty network and loads our weights.
+    convnext_tiny: a modern convolutional network (ConvNeXt-Tiny, MIT licence),
+                  pretrained on ImageNet-22k (14 million photos, 21,841
+                  classes) then ImageNet-1k, via timm. 27.8 million weights,
+                  768 numbers per image. The T6 backbone.
     """
     if backbone == "resnet18":
         weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
@@ -142,6 +146,10 @@ def build_encoder(backbone, pretrained, image_size):
         import timm
         net = timm.create_model("vit_small_patch14_dinov2.lvd142m", pretrained=pretrained,
                                 num_classes=0, img_size=image_size)
+        return net, net.num_features
+    if backbone == "convnext_tiny":
+        import timm
+        net = timm.create_model("convnext_tiny.fb_in22k_ft_in1k", pretrained=pretrained, num_classes=0)
         return net, net.num_features
     raise ValueError(f"unknown backbone {backbone!r}; this script knows {BACKBONES}."
                      " A newer script may be needed.")
@@ -186,6 +194,119 @@ class KneeNet(nn.Module):
         logits = logits.masked_fill(~keep.any(dim=1, keepdim=True), 0.0)
         weights = torch.softmax(logits, dim=1).to(features.dtype)
         return self.head((weights[..., None] * features).sum(dim=1))
+
+
+# -----------------------------------------------------------------------------
+# T6: 2.5-D WINDOWS (WindowNet). The design other teams measured at 0.91-0.92
+# on the 58 (guide 15.6), written from scratch here.
+# -----------------------------------------------------------------------------
+# The backbone was pretrained on colour photos, so each window's three slices
+# are scaled like the photos' red, green and blue channels.
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+def window_centres(n_slices):
+    """Centre slice of every 2.5-D window in a slot: each needs a neighbour on both sides."""
+    if n_slices < 3:
+        raise ValueError(f"2.5-D windows need at least 3 slices per slot, got {n_slices}.")
+    return np.arange(1, n_slices - 1)
+
+
+def canonicalise_window(window, slot, laterality):
+    """canonicalise() for ONE window (3, H, W): a left knee's window, mirrored.
+
+    Mirroring a whole sagittal stack reverses the slice order, which turns the
+    window centred on slice c into the window centred on n-1-c with its three
+    slices in reverse order; coronal and axial windows are flipped left-right.
+    The windows a mirrored volume contains are exactly these, so training on
+    random windows and predicting from a mirrored volume see the same images.
+    """
+    if laterality != "L":
+        return window
+    return np.ascontiguousarray(window[::-1] if slot % 3 == 0 else window[:, :, ::-1])
+
+
+class WindowNet(nn.Module):
+    """Windows of three neighbouring slices -> one 2-D network -> one attention PER FINDING.
+
+    Three things differ from KneeNet, each taken from the design that other
+    teams measured at 0.91-0.92 on the 58:
+    - a window is three NEIGHBOURING slices as the three colour channels, so
+      the 2-D network sees a little depth instead of one flat slice;
+    - each of the twelve findings has its OWN attention over the windows, so
+      the windows that show an ACL do not compete with the ones that show a
+      Baker's cyst for one shared set of weights;
+    - in training, each study shows a random handful of its windows, different
+      every epoch (the training script's job): more variety than the same 72
+      slices every time, and much less work per study.
+    A learned tag per slot says which plane and series a window came from.
+    """
+
+    def __init__(self, n_labels=12, pretrained=False, n_slots=6, backbone="convnext_tiny",
+                 image_size=336):
+        super().__init__()
+        self.encoder, dim = build_encoder(backbone, pretrained, image_size)
+        self.slot_embed = nn.Parameter(torch.zeros(n_slots, dim))
+        self.norm = nn.LayerNorm(dim)
+        self.attend = nn.Sequential(nn.Linear(dim, 256), nn.Tanh(), nn.Dropout(0.2),
+                                    nn.Linear(256, n_labels))
+        self.classify = nn.Parameter(torch.zeros(n_labels, dim))
+        self.bias = nn.Parameter(torch.zeros(n_labels))
+        nn.init.trunc_normal_(self.classify, std=0.02)
+        self.register_buffer("mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1), persistent=False)
+        self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1), persistent=False)
+
+    def forward_windows(self, windows, slots, valid, chunk=64):
+        """windows (b, k, 3, H, W) uint8, slots (b, k) int, valid (b, k) bool -> (b, n_labels).
+
+        Only valid windows go through the backbone (a missing series costs
+        nothing), at most `chunk` at a time so a big batch cannot run out of memory.
+        """
+        b, k = valid.shape
+        flat = windows.reshape(b * k, *windows.shape[2:])
+        keep = valid.reshape(-1).nonzero().squeeze(1)
+        parts = [self.encoder((flat[keep[i:i + chunk]].float() / 255.0 - self.mean) / self.std)
+                 for i in range(0, len(keep), chunk)]
+        features = torch.zeros(b * k, self.slot_embed.shape[1], device=windows.device,
+                               dtype=parts[0].dtype if parts else torch.float32)
+        if parts:
+            features[keep] = torch.cat(parts)
+        features = features.reshape(b, k, -1) + self.slot_embed[slots]
+        h = self.norm(features)
+        scores = self.attend(h).float()                                    # (b, k, findings)
+        scores = scores.masked_fill(~valid[:, :, None], float("-inf"))
+        # A study with no readable window: attend uniformly instead of NaN.
+        scores = scores.masked_fill(~valid.any(dim=1)[:, None, None], 0.0)
+        weights = torch.softmax(scores, dim=1)
+        pooled = torch.einsum("bkl,bkd->bld", weights, h.float())          # one vector per finding
+        return (pooled * self.classify).sum(-1) + self.bias
+
+    def forward(self, x, mask):
+        """EVERY window of every present slot: x (b, slots, slices, H, W) uint8, mask (b, slots).
+
+        The same call signature as KneeNet, so the submission and the
+        training's validation use both models the same way.
+        """
+        b, p, s, h, w = x.shape
+        centres = torch.as_tensor(window_centres(s), device=x.device)
+        n = len(centres)
+        windows = torch.stack([x[:, :, centres - 1], x[:, :, centres], x[:, :, centres + 1]], dim=3)
+        slots = torch.arange(p, device=x.device).repeat_interleave(n).expand(b, -1)
+        valid = mask[:, :, None].expand(b, p, n).reshape(b, p * n)
+        return self.forward_windows(windows.reshape(b, p * n, 3, h, w), slots, valid)
+
+
+def build_model(saved, pretrained=False):
+    """The network a checkpoint was trained as, empty (weights not loaded)."""
+    kind = saved.get("model_type", "slices")
+    common = dict(pretrained=pretrained, n_slots=saved.get("n_slots", 3),
+                  backbone=saved.get("backbone", "resnet18"), image_size=saved["size"])
+    if kind == "windows":
+        return WindowNet(len(LABELS), **common)
+    if kind == "slices":
+        return KneeNet(len(LABELS), **common)
+    raise ValueError(f"unknown model type {kind!r}; a newer make_submission.py may be needed.")
 # ==== END SHARED BLOCK: model ================================================
 
 

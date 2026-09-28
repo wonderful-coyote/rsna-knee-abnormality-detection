@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-27** (T5, DINOv2-small: REAL AUC 0.818, worse than ResNet18; a review of three public competitor repos, Section 15.6; the side rule re-checked where it is used, 98.0% correct; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-28** (T6 built: our own version of the design other teams measured at 0.91 to 0.92, Section 14.14; T5, DINOv2-small, scored 0.818; best so far the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2207,10 +2207,78 @@ ensemble member, since a different kind of network should make different mistake
   not the backbone alone.
 
 **Decision:** ResNet18 stays the backbone for B (five-fold cross-validation).
+(Superseded a day later: the competitor review in 15.6 moved B into T6, 14.14.)
 T5 costs almost 5 hours of GPU per try, so a second DINOv2 attempt (full
 learning rate) goes on the list rather than in front of B. T5 may still be
 worth a place in the ensemble, being a different kind of network: that check
 costs one submission-notebook run.
+
+### 14.14 T6: our own version of the proven design (built, not yet trained)
+
+Section 15.6 showed the strongest measured models share a design, and that
+ours differs from it in several ways at once. T6 is that design, written from
+scratch in this repository and trained from ImageNet weights: nobody else's
+code, checkpoints or labels.
+
+| | T3 (ResNet18) | T6 (WindowNet) |
+|---|---|---|
+| What the network sees | one slice, copied into 3 colour channels | a **window**: 3 neighbouring slices as the 3 channels |
+| Pixels | 224 px on 160 mm (0.71 mm) | 336 px on 140 mm (**0.42 mm**) |
+| Series | 3 (fat-suppressed, one per plane) | **6** (both series per plane) |
+| Slices per series | 24 over the whole series | 12 over the middle 70% (SPAN) |
+| Pooling | one attention for all findings | **one attention per finding** |
+| Per training step | the same 72 slices every epoch | **12 random windows**, different every epoch |
+| Backbone | ResNet18 (11.7 M) | ConvNeXt-Tiny, ImageNet-22k (27.8 M) |
+| Validation | 434 studies | a **fold**: about 870 studies |
+| Left knees | mirrored | not mirrored |
+
+**The pieces:**
+- **preprocess v7:** a `SPAN` setting chooses the part of each series the
+  slices come from; `SPAN = None` reproduces v6 exactly, so T3 and T4 are
+  untouched. New defaults 12 slices, 336 px, 140 mm, span 15-85%: 17.9 GB per
+  cache, so the second series is again a second notebook.
+- **WindowNet** (shared model block): `forward_windows` for training on random
+  windows, and `forward(volume, mask)` which builds every window, so
+  validation and the submission call it exactly like KneeNet.
+- **train_windows.py v1** (a new script, so T1 to T5 stay reproducible):
+  folds, random windows, and each fold's held-out and 58-study predictions
+  saved as CSV for study-by-study comparisons later.
+- **make_submission v10:** finds `knee_model_fold<k>.pt` as well as
+  `knee_model_best.pt`, prepares each model's images with its own span, and
+  builds WindowNet or KneeNet from the checkpoint.
+
+**Decisions, and the alternatives turned down:**
+- **ConvNeXt-Tiny, not the CoAtNet the other team used.** CoAtNet-2 at 384 px
+  trains at about 13 images a second on a T4 (their measurement), about 7
+  hours per run; ConvNeXt-Tiny about 75. Swapping backbones inside this design
+  was worth about 0.001 on their leaderboard, so speed wins.
+- **Five folds built in, rather than B on the old design.** B would have cost
+  about 8 GPU hours on a design measured about 0.05 lower.
+- **Fold 0 alone first**, as the trial: roughly 1.5 hours (an estimate). Only
+  if it beats T3 clearly do folds 1 to 4 follow.
+- **No mirroring.** Our side rule is fine (13.6), but the design being copied
+  did not mirror, and one change at a time applies to the design as a whole.
+  Mirroring stays a setting (`CANONICALISE_LATERALITY`) to test later.
+- **Learning rates 1e-4 (backbone) and 1e-3 (new layers):** a choice, not a
+  measurement. T5's gentle 3e-5 may have left DINOv2 underfitted; the other
+  team used 3e-5 with CoAtNet. Fold 0 will show whether it learns.
+- **Memory:** measured about 153 MB per window for the backward pass, so two
+  studies (24 windows) per GPU pass, eight per step.
+
+**Tested (275 tests):** span choices, windows needing three slices, mirroring
+one window equals mirroring the whole volume, every window seen and missing
+slots ignored, window order irrelevant, ConvNeXt building offline, and end to
+end: both v7 caches, two folds, a v6 cache refused with a clear message, the
+time budget refusing to start a fold it cannot finish, and a submission that
+reproduces each fold's REAL AUC. Breaking the span in the submission on
+purpose made that last check fail (0.668 against a saved 0.617): the parity
+check works.
+
+**How it will be judged:** fold 0's REAL AUC against T3's 0.868 (one model),
+remembering the 58 move about 0.02; its derived AUC is on a different split,
+so not comparable with T3's. Other teams' single models of this design scored
+0.91 to 0.92; ours will not match that on the first try, and the gap is itself
+information.
 
 ---
 
@@ -2590,6 +2658,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
+| T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **built, to run**: two caches, then fold 0 | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907**: the best so far |
 | Ensemble T2 + T3 (make_submission v7) | done, submitted | REAL AUC **0.885**, public leaderboard **0.904**: the best so far |
@@ -2627,7 +2696,7 @@ by a submission. One change at a time, and every result goes into
    0.818 against 0.868, derived 0.783 against 0.843: worse on both. ResNet18
    stays. A second try at the full learning rate is possible later but costs
    about 5 GPU hours.
-4. **Train properly:** five-fold cross-validation, early stopping (the two runs
+4. **Train properly (five folds now built into T6, Section 14.14):** five-fold cross-validation, early stopping (the two runs
    peaked at epochs 4 and 5 of 12), and handling report silence explicitly (masking or
    down-weighting "not mentioned" instead of treating it as nearly absent).
 5. **Ensembles:** first T2 + T3 (make_submission v7, Section 15.5), then the five

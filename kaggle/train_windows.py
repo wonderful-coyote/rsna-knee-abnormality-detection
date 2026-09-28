@@ -1,0 +1,701 @@
+# =============================================================================
+# TRAIN WINDOWS  -  step 3 for T6, one self-contained script
+#
+# Paste the WHOLE thing into ONE cell and run.
+#
+# Kaggle settings:  Accelerator GPU (T4 x2 or P100),  Internet ON
+#   + Add Input -> the competition
+#   + Add Input -> Your Work -> labels_llm              (the labels)
+#   + Add Input -> Your Work -> preprocess_images       (v7, SLOT_GROUP primary)
+#   + Add Input -> Your Work -> preprocess_images_2     (v7, SLOT_GROUP secondary)
+# Internet is needed ONCE, to download the pretrained ConvNeXt weights.
+# Runtime: estimated 10 to 15 minutes per epoch on a T4 (the first epoch's
+# time is the real number). It stops by itself before TIME_BUDGET_MIN.
+#
+# -----------------------------------------------------------------------------
+# WHAT THIS DOES, AND WHY IT IS A NEW SCRIPT
+#
+# T1 to T5 (train_image_model.py) showed every slice to the network on its own
+# and pooled 72 slices with one shared attention. Other teams measured a
+# different design at 0.91 to 0.92 on the same 58 studies (guide 15.6), and
+# our single changes around the old design stayed inside the noise. T6 is our
+# own version of that design, written from scratch:
+#
+#   a WINDOW = three neighbouring slices stacked as the three colour channels,
+#       so the 2-D network sees a little depth
+#   0.42 mm per pixel (336 px on 140 mm), both series per plane: 6 slots
+#   each finding has its OWN attention over the windows (WindowNet)
+#   each training step shows a study as WINDOWS_PER_STUDY random windows,
+#       different every epoch; validation and the submission use them all
+#   ConvNeXt-Tiny, pretrained on ImageNet-22k
+#
+# FIVE FOLDS. The report-labelled studies are split into N_FOLDS parts. Fold k
+# trains on the other parts and is measured on part k (about 870 studies
+# instead of 434), so every study is held out exactly once. Each fold's model
+# is saved as knee_model_fold<k>.pt, and make_submission averages them. Each
+# fold also saves its held-out predictions (oof_fold<k>.csv) and its
+# predictions on the 58 (real_fold<k>.csv), so models can be compared study
+# by study afterwards instead of by one noisy number.
+#
+# The 58 expert-labelled studies are never trained on and never choose
+# anything: every fold picks its best epoch on its own held-out fold.
+# =============================================================================
+#
+# PIPELINE for T6:
+#
+#   1  labels_llm.py            GPU  Internet ON    reports        -> labels_llm.csv
+#   2  preprocess_images.py v7  CPU  Internet OFF   DICOMs         -> cache (primary)
+#      preprocess_images.py v7  CPU  Internet OFF   DICOMs         -> cache2 (secondary)
+#   3  train_windows.py         GPU  Internet ON    labels + both  -> knee_model_fold<k>.pt
+#   4  make_submission.py v10   GPU  Internet OFF   models + test  -> submission.csv
+
+# =============================================================================
+# SETTINGS - the only lines you should normally change
+# =============================================================================
+SCRIPT_VERSION = "train_windows.py  v1  (2026-09-28)"
+
+LABELS_FILE = "labels_llm.csv"
+BACKBONE = "convnext_tiny"
+FOLDS = (0,)              # which folds THIS run trains. TRIAL: fold 0 alone, then (1, 2, 3, 4)
+N_FOLDS = 5
+SECOND_SERIES = True      # both series per plane (6 slots); False = the primary cache only
+EPOCHS = 8
+WINDOWS_PER_STUDY = 12    # random windows per study per training step (all of them at validation)
+BATCH = 8                 # studies per optimiser step
+MICRO_BATCH = 2           # studies per GPU pass: 2 x 12 windows, about 3.7 GB (measured ~153 MB/window)
+LR = 1e-3                 # learning rate of the new layers on top
+BACKBONE_LR = 1e-4        # the pretrained backbone moves 10x more gently
+WEIGHT_DECAY = 0.02
+PRETRAINED = True         # start from ImageNet-22k weights (needs Internet ON)
+CANONICALISE_LATERALITY = False   # T6 does not mirror left knees (the design it follows did not)
+TIME_BUDGET_MIN = 480     # stop before this many minutes (GPU sessions allow 540)
+SEED = 42                 # fixes the fold split and the random choices
+WORKERS = 4
+
+# ==== SHARED BLOCK: model ====================================================
+# IDENTICAL in train_image_model.py and make_submission.py, enforced by a test.
+# The submission must rebuild exactly the network that was trained and feed it
+# exactly the same kind of input.
+import numpy as np
+import torch
+import torch.nn as nn
+import torchvision
+
+LABELS = ["ACL", "MCL", "Medial Meniscus", "Lateral Meniscus",
+          "Medial OA", "Lateral OA", "PF OA",
+          "Effusion", "Synovitis", "Baker's", "Contusion", "Fracture"]
+
+# ImageNet statistics collapsed to one grey channel. The backbone learned on
+# ImageNet expects inputs scaled like its training photos.
+GREY_MEAN, GREY_STD = 0.449, 0.226
+
+
+def canonicalise(volume, laterality):
+    """Mirror LEFT knees so every knee looks like a right knee.
+
+    Medial and lateral are on opposite sides of the image for left and right
+    knees. Without this the model has to learn every finding twice, once per
+    side - and "Medial Meniscus" vs "Lateral Meniscus" is exactly the kind of
+    distinction that depends on which side is which.
+
+    After preprocessing, sagittal slices run along the patient's left-right
+    axis, and coronal and axial image rows run left-right too. So mirroring is
+    one reversal per plane. Unknown laterality is left untouched.
+
+    Slots come in plane order, repeated for each series group: slot k is plane
+    k % 3 (sagittal, coronal, axial, then the second series of each).
+    """
+    if laterality != "L":
+        return volume
+    mirrored = volume.copy()
+    for k in range(len(volume)):
+        if k % 3 == 0:
+            mirrored[k] = mirrored[k][::-1]           # sagittal: reverse slice order
+        else:
+            mirrored[k] = mirrored[k][:, :, ::-1]     # coronal, axial: flip left-right
+    return np.ascontiguousarray(mirrored)
+
+
+def plane_mask(planes_bits, n_slots=3):
+    """Which slots hold a series: bit k of planes_bits is slot k."""
+    return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
+
+
+BACKBONES = ("resnet18", "dinov2_small", "convnext_tiny")
+
+
+def build_encoder(backbone, pretrained, image_size):
+    """(network turning one slice into a vector, that vector's length).
+
+    resnet18:     torchvision's, pretrained on ImageNet's 1.2 million labelled
+                  photos. 11.7 million weights, 512 numbers per slice.
+    dinov2_small: a vision transformer (ViT-S/14) pretrained WITHOUT labels on
+                  about 142 million images (Meta's DINOv2, Apache-2.0), via
+                  timm. 21.6 million weights, 384 numbers per slice. It was
+                  trained at 518 px; timm resizes its position table to
+                  image_size. With pretrained=False nothing is downloaded: the
+                  submission builds the empty network and loads our weights.
+    convnext_tiny: a modern convolutional network (ConvNeXt-Tiny, MIT licence),
+                  pretrained on ImageNet-22k (14 million photos, 21,841
+                  classes) then ImageNet-1k, via timm. 27.8 million weights,
+                  768 numbers per image. The T6 backbone.
+    """
+    if backbone == "resnet18":
+        weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
+        net = torchvision.models.resnet18(weights=weights)
+        net.fc = nn.Identity()
+        return net, 512
+    if backbone == "dinov2_small":
+        import timm
+        net = timm.create_model("vit_small_patch14_dinov2.lvd142m", pretrained=pretrained,
+                                num_classes=0, img_size=image_size)
+        return net, net.num_features
+    if backbone == "convnext_tiny":
+        import timm
+        net = timm.create_model("convnext_tiny.fb_in22k_ft_in1k", pretrained=pretrained, num_classes=0)
+        return net, net.num_features
+    raise ValueError(f"unknown backbone {backbone!r}; this script knows {BACKBONES}."
+                     " A newer script may be needed.")
+
+
+class KneeNet(nn.Module):
+    """Every slice of all three planes -> one shared 2-D network -> attention.
+
+    A finding may be visible on two or three slices out of seventy. Averaging
+    over all slices would dilute it seventy-fold, so a small attention layer
+    learns WHICH slices matter. The plane embedding tells the network which
+    view a slice came from, since the same pixel pattern means different
+    things in a sagittal and an axial image.
+    """
+
+    def __init__(self, n_labels=12, pretrained=False, n_slots=3, backbone="resnet18", image_size=224):
+        super().__init__()
+        self.encoder, dim = build_encoder(backbone, pretrained, image_size)
+        # One learned tag per slot: which plane AND which kind of series (fat-
+        # suppressed or not), since the same tissue looks different in each.
+        self.plane_embed = nn.Parameter(torch.zeros(n_slots, dim))
+        self.attend = nn.Linear(dim, 128)
+        self.gate = nn.Linear(dim, 128)
+        self.score = nn.Linear(128, 1)
+        self.head = nn.Sequential(nn.LayerNorm(dim), nn.Dropout(0.2), nn.Linear(dim, n_labels))
+
+    def forward(self, x, mask):
+        # x: (batch, slots, slices, H, W) uint8.  mask: (batch, slots) bool.
+        b, p, s, h, w = x.shape
+        images = (x.float() / 255.0 - GREY_MEAN) / GREY_STD
+        images = images.reshape(b * p * s, 1, h, w).expand(-1, 3, -1, -1)
+        features = self.encoder(images).reshape(b, p, s, -1)
+        features = features + self.plane_embed[None, :, None, :]
+        features = features.reshape(b, p * s, -1)
+
+        logits = self.score(torch.tanh(self.attend(features)) * torch.sigmoid(self.gate(features)))
+        logits = logits.squeeze(-1).float()
+        keep = mask[:, :, None].expand(b, p, s).reshape(b, p * s)
+        logits = logits.masked_fill(~keep, float("-inf"))
+        # A study with no readable plane at all: attend uniformly instead of
+        # producing NaN from a softmax over nothing.
+        logits = logits.masked_fill(~keep.any(dim=1, keepdim=True), 0.0)
+        weights = torch.softmax(logits, dim=1).to(features.dtype)
+        return self.head((weights[..., None] * features).sum(dim=1))
+
+
+# -----------------------------------------------------------------------------
+# T6: 2.5-D WINDOWS (WindowNet). The design other teams measured at 0.91-0.92
+# on the 58 (guide 15.6), written from scratch here.
+# -----------------------------------------------------------------------------
+# The backbone was pretrained on colour photos, so each window's three slices
+# are scaled like the photos' red, green and blue channels.
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+def window_centres(n_slices):
+    """Centre slice of every 2.5-D window in a slot: each needs a neighbour on both sides."""
+    if n_slices < 3:
+        raise ValueError(f"2.5-D windows need at least 3 slices per slot, got {n_slices}.")
+    return np.arange(1, n_slices - 1)
+
+
+def canonicalise_window(window, slot, laterality):
+    """canonicalise() for ONE window (3, H, W): a left knee's window, mirrored.
+
+    Mirroring a whole sagittal stack reverses the slice order, which turns the
+    window centred on slice c into the window centred on n-1-c with its three
+    slices in reverse order; coronal and axial windows are flipped left-right.
+    The windows a mirrored volume contains are exactly these, so training on
+    random windows and predicting from a mirrored volume see the same images.
+    """
+    if laterality != "L":
+        return window
+    return np.ascontiguousarray(window[::-1] if slot % 3 == 0 else window[:, :, ::-1])
+
+
+class WindowNet(nn.Module):
+    """Windows of three neighbouring slices -> one 2-D network -> one attention PER FINDING.
+
+    Three things differ from KneeNet, each taken from the design that other
+    teams measured at 0.91-0.92 on the 58:
+    - a window is three NEIGHBOURING slices as the three colour channels, so
+      the 2-D network sees a little depth instead of one flat slice;
+    - each of the twelve findings has its OWN attention over the windows, so
+      the windows that show an ACL do not compete with the ones that show a
+      Baker's cyst for one shared set of weights;
+    - in training, each study shows a random handful of its windows, different
+      every epoch (the training script's job): more variety than the same 72
+      slices every time, and much less work per study.
+    A learned tag per slot says which plane and series a window came from.
+    """
+
+    def __init__(self, n_labels=12, pretrained=False, n_slots=6, backbone="convnext_tiny",
+                 image_size=336):
+        super().__init__()
+        self.encoder, dim = build_encoder(backbone, pretrained, image_size)
+        self.slot_embed = nn.Parameter(torch.zeros(n_slots, dim))
+        self.norm = nn.LayerNorm(dim)
+        self.attend = nn.Sequential(nn.Linear(dim, 256), nn.Tanh(), nn.Dropout(0.2),
+                                    nn.Linear(256, n_labels))
+        self.classify = nn.Parameter(torch.zeros(n_labels, dim))
+        self.bias = nn.Parameter(torch.zeros(n_labels))
+        nn.init.trunc_normal_(self.classify, std=0.02)
+        self.register_buffer("mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1), persistent=False)
+        self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1), persistent=False)
+
+    def forward_windows(self, windows, slots, valid, chunk=64):
+        """windows (b, k, 3, H, W) uint8, slots (b, k) int, valid (b, k) bool -> (b, n_labels).
+
+        Only valid windows go through the backbone (a missing series costs
+        nothing), at most `chunk` at a time so a big batch cannot run out of memory.
+        """
+        b, k = valid.shape
+        flat = windows.reshape(b * k, *windows.shape[2:])
+        keep = valid.reshape(-1).nonzero().squeeze(1)
+        parts = [self.encoder((flat[keep[i:i + chunk]].float() / 255.0 - self.mean) / self.std)
+                 for i in range(0, len(keep), chunk)]
+        features = torch.zeros(b * k, self.slot_embed.shape[1], device=windows.device,
+                               dtype=parts[0].dtype if parts else torch.float32)
+        if parts:
+            features[keep] = torch.cat(parts)
+        features = features.reshape(b, k, -1) + self.slot_embed[slots]
+        h = self.norm(features)
+        scores = self.attend(h).float()                                    # (b, k, findings)
+        scores = scores.masked_fill(~valid[:, :, None], float("-inf"))
+        # A study with no readable window: attend uniformly instead of NaN.
+        scores = scores.masked_fill(~valid.any(dim=1)[:, None, None], 0.0)
+        weights = torch.softmax(scores, dim=1)
+        pooled = torch.einsum("bkl,bkd->bld", weights, h.float())          # one vector per finding
+        return (pooled * self.classify).sum(-1) + self.bias
+
+    def forward(self, x, mask):
+        """EVERY window of every present slot: x (b, slots, slices, H, W) uint8, mask (b, slots).
+
+        The same call signature as KneeNet, so the submission and the
+        training's validation use both models the same way.
+        """
+        b, p, s, h, w = x.shape
+        centres = torch.as_tensor(window_centres(s), device=x.device)
+        n = len(centres)
+        windows = torch.stack([x[:, :, centres - 1], x[:, :, centres], x[:, :, centres + 1]], dim=3)
+        slots = torch.arange(p, device=x.device).repeat_interleave(n).expand(b, -1)
+        valid = mask[:, :, None].expand(b, p, n).reshape(b, p * n)
+        return self.forward_windows(windows.reshape(b, p * n, 3, h, w), slots, valid)
+
+
+def build_model(saved, pretrained=False):
+    """The network a checkpoint was trained as, empty (weights not loaded)."""
+    kind = saved.get("model_type", "slices")
+    common = dict(pretrained=pretrained, n_slots=saved.get("n_slots", 3),
+                  backbone=saved.get("backbone", "resnet18"), image_size=saved["size"])
+    if kind == "windows":
+        return WindowNet(len(LABELS), **common)
+    if kind == "slices":
+        return KneeNet(len(LABELS), **common)
+    raise ValueError(f"unknown model type {kind!r}; a newer make_submission.py may be needed.")
+# ==== END SHARED BLOCK: model ================================================
+
+
+# =============================================================================
+# RUN
+# =============================================================================
+import json
+import os
+import random
+import time
+from pathlib import Path
+
+import pandas as pd
+import torch.nn.functional as F
+from sklearn.metrics import roc_auc_score
+from torch.utils.data import DataLoader, Dataset
+
+print(SCRIPT_VERSION)
+SCRIPT_START = time.time()
+INPUT_ROOT = Path(os.environ.get("KNEE_INPUT_ROOT", "/kaggle/input"))
+WORKING = Path(os.environ.get("KNEE_WORKING", "/kaggle/working"))
+ID = "StudyInstanceUID"
+random.seed(SEED)
+np.random.seed(SEED)
+torch.manual_seed(SEED)
+
+SKIP_DIRS = {"train_series", "test_series"}
+
+
+def find_file(name, attach_hint, max_depth=6):
+    """Shallowest folders first, never into the DICOM folders."""
+    level = [INPUT_ROOT]
+    for _ in range(max_depth):
+        deeper = []
+        for folder in sorted(level):
+            try:
+                entries = sorted(os.scandir(folder), key=lambda e: e.name)
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name == name and entry.is_file():
+                    return Path(entry.path)
+            deeper += [Path(e.path) for e in entries
+                       if e.is_dir() and e.name not in SKIP_DIRS]
+        level = deeper
+    raise FileNotFoundError(f"{name} not found. Attach it: + Add Input -> {attach_hint}.")
+
+
+COMP = find_file("train_series.csv", "the competition").parent
+IMAGES = find_file("cache_images.npy", "Your Work -> preprocess_images (v7)")
+INDEX = pd.read_csv(find_file("cache_index.csv", "preprocess_images (v7)"), dtype={ID: str})
+CONFIG = json.loads(find_file("cache_config.json", "preprocess_images (v7)").read_text())
+REPORT_LABELS = pd.read_csv(find_file(LABELS_FILE, "Your Work -> the notebook that made " + LABELS_FILE),
+                            dtype={ID: str})
+print(f"training labels: {LABELS_FILE}")
+
+
+def check_second_cache(config, config2, index, index2):
+    """Refuse a second cache that does not line up with the first.
+
+    Row i of each cache must be the same study, prepared the same way, or
+    slot 4 would silently hold another knee.
+    """
+    if config2.get("group") != "secondary":
+        raise ValueError("cache2 was not made with SLOT_GROUP = 'secondary'.")
+    for key in ("n_studies", "n_slices", "size", "crop_mm", "use_geometry", "span"):
+        if config.get(key) != config2.get(key):
+            raise ValueError(f"the two caches differ in {key}: {config.get(key)} vs {config2.get(key)}."
+                             " Build both with the same preprocess settings.")
+    if len(index) != len(index2) or not (index[ID].to_numpy() == index2[ID].to_numpy()).all():
+        raise ValueError("the two caches list different studies, or in a different order.")
+
+
+print(f"inputs found in {time.time() - SCRIPT_START:.1f} s")
+print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px, "
+      + (f"{CONFIG['crop_mm']} mm around the knee" if CONFIG.get("crop_mm") else "whole image")
+      + (f", slices from {CONFIG['span'][0]:.0%}-{CONFIG['span'][1]:.0%} of each series"
+         if CONFIG.get("span") else ""))
+print(f"  made by: {CONFIG.get('script_version', 'unknown version')}")
+if "span" not in CONFIG:
+    raise ValueError("This cache was made by preprocess_images v6 or older (the T3/T4 cache). T6 needs"
+                     " the v7 cache: re-run preprocess_images.py v7 and attach that version.")
+window_centres(CONFIG["n_slices"])          # at least 3 slices per slot, or a clear error now
+if CONFIG["n_studies"] < 4000:
+    print("  WARNING: this looks like a TRIAL cache (LIMIT was set). Fine for a test run only.")
+
+IMAGES2 = None
+if SECOND_SERIES:
+    hint = "Your Work -> preprocess_images_2 (v7, SLOT_GROUP = 'secondary')"
+    IMAGES2 = find_file("cache2_images.npy", hint)
+    INDEX2 = pd.read_csv(find_file("cache2_index.csv", hint), dtype={ID: str})
+    CONFIG2 = json.loads(find_file("cache2_config.json", hint).read_text())
+    check_second_cache(CONFIG, CONFIG2, INDEX, INDEX2)
+    INDEX["planes2"] = INDEX2["planes"].to_numpy()
+    have = [f"{plane} {((INDEX2['planes'].to_numpy() >> k) & 1).mean():.0%}"
+            for k, plane in enumerate(("sagittal", "coronal", "axial"))]
+    print(f"second series (cache2): {', '.join(have)} of studies")
+else:
+    INDEX["planes2"] = 0
+N_SLOTS = 6 if SECOND_SERIES else 3
+N_SLICES, SIZE = CONFIG["n_slices"], CONFIG["size"]
+CENTRES = window_centres(N_SLICES)
+print(f"{N_SLOTS} slots x {len(CENTRES)} windows of 3 slices = up to {N_SLOTS * len(CENTRES)} windows"
+      f" per study; {WINDOWS_PER_STUDY} random ones per study per training step")
+
+# -----------------------------------------------------------------------------
+# THE 58 ARE NEVER TRAINED ON, and they never choose anything.
+# -----------------------------------------------------------------------------
+TRUTH = pd.read_csv(COMP / "train.csv", dtype={ID: str})
+REAL = TRUTH[TRUTH[LABELS].notna().any(axis=1)]
+REAL_IDS = set(REAL[ID])
+print(f"{len(REAL_IDS)} studies with real labels held out")
+
+# Soft targets: how much to trust each report-derived label (see train_image_model.py).
+SOFT = {"asserted": 0.95, "hedged": 0.75, "implied_by_effusion": 0.65,
+        "denied": 0.02, "suppressed": 0.10, "absent": 0.10, "mentioned_only": 0.15}
+HARD = {"asserted": 1.0, "hedged": 1.0, "implied_by_effusion": 1.0,
+        "denied": 0.0, "suppressed": 0.0, "absent": 0.0, "mentioned_only": 0.0}
+
+
+def derived_targets(frame, table):
+    """(targets, weights) arrays from the basis columns. no_text -> weight 0."""
+    targets = np.zeros((len(frame), len(LABELS)), np.float32)
+    weights = np.zeros_like(targets)
+    for j, label in enumerate(LABELS):
+        basis = frame[f"{label}__basis"].fillna("no_text")
+        targets[:, j] = basis.map(table).fillna(0.0).to_numpy(np.float32)
+        weights[:, j] = basis.isin(table.keys()).to_numpy(np.float32)
+    return targets, weights
+
+
+# THE FOLDS. Shuffled once with SEED, then dealt out like cards, so the split is
+# the same in every run and every notebook: fold 3 in one run is fold 3 in another.
+pool = INDEX[(INDEX["planes"] > 0) & ~INDEX[ID].isin(REAL_IDS)].merge(REPORT_LABELS, on=ID)
+pool = pool.sort_values(ID).sample(frac=1.0, random_state=SEED).reset_index(drop=True)
+pool["fold"] = np.arange(len(pool)) % N_FOLDS
+real_rows = INDEX[INDEX[ID].isin(REAL_IDS)].merge(REAL[[ID] + LABELS], on=ID)
+real_t = real_rows[LABELS].to_numpy(np.float32)
+bad = [f for f in FOLDS if not 0 <= f < N_FOLDS]
+if bad:
+    raise ValueError(f"FOLDS {bad} do not exist: folds are numbered 0 to {N_FOLDS - 1}.")
+print(f"{len(pool)} report-labelled studies in {N_FOLDS} folds of about {len(pool) // N_FOLDS};"
+      f" this run trains fold(s) {list(FOLDS)}")
+
+
+class Caches:
+    """Both image caches, opened lazily once per loader worker (memory-mapped)."""
+
+    def __init__(self):
+        self.images = self.images2 = None
+
+    def slices(self, row_index, slot, first, last):
+        if self.images is None:
+            self.images = np.load(IMAGES, mmap_mode="r")
+            if SECOND_SERIES:
+                self.images2 = np.load(IMAGES2, mmap_mode="r")
+        source, k = (self.images, slot) if slot < 3 else (self.images2, slot - 3)
+        return np.array(source[row_index, k, first:last])
+
+
+class TrainWindows(Dataset):
+    """A study as WINDOWS_PER_STUDY random windows, different every epoch.
+
+    Only the slices those windows need are read from disk. A study with fewer
+    windows than that repeats some, after using every one once.
+    """
+
+    def __init__(self, frame, targets, weights):
+        self.frame = frame.reset_index(drop=True)
+        self.targets, self.weights = targets, weights
+        self.caches = Caches()
+
+    def __len__(self):
+        return len(self.frame)
+
+    def __getitem__(self, i):
+        row = self.frame.iloc[i]
+        bits = int(row["planes"]) | (int(row["planes2"]) << 3)
+        present = [(slot, int(c)) for slot in range(N_SLOTS) if bits >> slot & 1 for c in CENTRES]
+        rng = np.random.default_rng(int(torch.randint(0, 2 ** 31 - 1, ()).item()))
+        order = np.concatenate([rng.permutation(len(present))
+                                for _ in range(-(-WINDOWS_PER_STUDY // len(present)))])
+        chosen = [present[j] for j in order[:WINDOWS_PER_STUDY]]
+        windows = np.stack([self.caches.slices(int(row["index"]), slot, c - 1, c + 2) for slot, c in chosen])
+        if CANONICALISE_LATERALITY:
+            windows = np.stack([canonicalise_window(w, slot, row["laterality"])
+                                for w, (slot, _) in zip(windows, chosen)])
+        return (torch.from_numpy(windows), torch.tensor([slot for slot, _ in chosen]),
+                torch.ones(len(chosen), dtype=torch.bool),
+                torch.from_numpy(self.targets[i]), torch.from_numpy(self.weights[i]))
+
+
+class WholeStudies(Dataset):
+    """Every slice of every slot, for validation: the model then uses every window."""
+
+    def __init__(self, frame):
+        self.frame = frame.reset_index(drop=True)
+        self.caches = Caches()
+
+    def __len__(self):
+        return len(self.frame)
+
+    def __getitem__(self, i):
+        row = self.frame.iloc[i]
+        volume = np.stack([self.caches.slices(int(row["index"]), slot, 0, N_SLICES)
+                           for slot in range(N_SLOTS)])
+        bits = int(row["planes"]) | (int(row["planes2"]) << 3)
+        if CANONICALISE_LATERALITY:
+            volume = canonicalise(volume, row["laterality"])
+        return torch.from_numpy(volume), torch.from_numpy(plane_mask(bits, N_SLOTS))
+
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print("device:", torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU - enable a GPU")
+use_amp = device.type == "cuda"
+real_loader = DataLoader(WholeStudies(real_rows), batch_size=4, num_workers=WORKERS)
+
+
+@torch.no_grad()
+def predict(model, data):
+    model.eval()
+    out = []
+    for volume, mask in data:
+        with torch.autocast(device.type, enabled=use_amp):
+            logits = model(volume.to(device), mask.to(device))
+        out.append(torch.sigmoid(logits.float()).cpu().numpy())
+    return np.concatenate(out) if out else np.zeros((0, len(LABELS)))
+
+
+def aucs(truth, scores):
+    """Per-finding AUC, NaN where a finding has only one class present."""
+    result = []
+    for j in range(len(LABELS)):
+        keep = ~np.isnan(truth[:, j])
+        t = truth[keep, j]
+        result.append(roc_auc_score(t, scores[keep, j]) if len(np.unique(t)) == 2 else np.nan)
+    return np.array(result)
+
+
+def mean_auc(per_label):
+    """Average over the findings that could be scored; NaN if none could (trial runs)."""
+    scored = per_label[~np.isnan(per_label)]
+    return float(scored.mean()) if len(scored) else float("nan")
+
+
+def save_predictions(path, ids, scores, fold):
+    frame = pd.DataFrame(scores, columns=LABELS)
+    frame.insert(0, ID, list(ids))
+    frame["fold"] = fold
+    frame.to_csv(path, index=False)
+
+
+def train_fold(fold, minutes_left):
+    """Train one fold; save its best checkpoint and predictions. Returns a summary dict."""
+    train_rows, valid_rows = pool[pool["fold"] != fold], pool[pool["fold"] == fold]
+    train_t, train_w = derived_targets(train_rows, SOFT)
+    valid_t, valid_w = derived_targets(valid_rows, HARD)
+    valid_t[valid_w == 0] = np.nan
+    print(f"\n{'=' * 70}\n  FOLD {fold}: train {len(train_rows)}   validate on derived {len(valid_rows)}"
+          f"   validate on REAL {len(real_rows)}\n{'=' * 70}")
+    train_loader = DataLoader(TrainWindows(train_rows, train_t, train_w), batch_size=BATCH, shuffle=True,
+                              num_workers=WORKERS, pin_memory=use_amp, drop_last=True)
+    valid_loader = DataLoader(WholeStudies(valid_rows), batch_size=4, num_workers=WORKERS)
+
+    torch.manual_seed(SEED + fold)
+    try:
+        model = WindowNet(len(LABELS), pretrained=PRETRAINED, n_slots=N_SLOTS, backbone=BACKBONE,
+                          image_size=SIZE).to(device)
+    except Exception as exc:
+        raise RuntimeError(f"Could not build {BACKBONE} with its pretrained weights ({exc}). In Kaggle:"
+                           " Settings -> Internet -> On. (Only the TRAINING notebook needs it.)") from exc
+    # Rare findings would be easy to ignore; pos_weight pushes back, capped
+    # because the labels are noisy.
+    positives = (train_t * train_w).sum(0)
+    negatives = ((1 - train_t) * train_w).sum(0)
+    pos_weight = torch.tensor(np.clip(negatives / np.maximum(positives, 1), 1.0, 10.0), device=device)
+    encoder_ids = {id(p) for p in model.encoder.parameters()}
+    groups = [{"params": list(model.encoder.parameters()), "lr": BACKBONE_LR},
+              {"params": [p for p in model.parameters() if id(p) not in encoder_ids], "lr": LR}]
+    optimiser = torch.optim.AdamW(groups, weight_decay=WEIGHT_DECAY)
+    schedule = torch.optim.lr_scheduler.OneCycleLR(optimiser, max_lr=[BACKBONE_LR, LR],
+                                                   total_steps=max(1, EPOCHS * len(train_loader)),
+                                                   pct_start=0.1)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+    path = WORKING / f"knee_model_fold{fold}.pt"
+    best, started = None, time.time()
+    for epoch in range(EPOCHS):
+        model.train()
+        epoch_start, total, skipped = time.time(), 0.0, 0
+        for windows, slots, valid, target, weight in train_loader:
+            windows, slots, valid = windows.to(device), slots.to(device), valid.to(device)
+            target, weight = target.to(device), weight.to(device)
+            # Brightness jitter per study: 16 sites, 16 ideas of "normal" contrast.
+            gain = torch.empty(len(windows), 1, 1, 1, 1, device=device).uniform_(0.85, 1.15)
+            windows = (windows.float() * gain).clamp_(0, 255)
+            optimiser.zero_grad(set_to_none=True)
+            denominator = weight.sum().clamp(min=1)
+            loss_value = 0.0
+            for part in range(0, len(windows), MICRO_BATCH):
+                piece = slice(part, part + MICRO_BATCH)
+                with torch.autocast(device.type, enabled=use_amp):
+                    logits = model.forward_windows(windows[piece], slots[piece], valid[piece])
+                loss = F.binary_cross_entropy_with_logits(logits.float(), target[piece],
+                                                          pos_weight=pos_weight, reduction="none")
+                loss = (loss * weight[piece]).sum() / denominator
+                scaler.scale(loss).backward()
+                loss_value += loss.item()
+            scaler.unscale_(optimiser)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scale = scaler.get_scale()
+            scaler.step(optimiser)
+            scaler.update()
+            skipped += int(scaler.get_scale() < scale)     # an overflow: this step was skipped
+            schedule.step()
+            total += loss_value
+
+        valid_scores = predict(model, valid_loader)
+        real_scores = predict(model, real_loader)
+        derived_auc = mean_auc(aucs(valid_t, valid_scores))
+        real_per_label = aucs(real_t, real_scores)
+        real_auc = mean_auc(real_per_label)
+        marker = ""
+        current = derived_auc if derived_auc == derived_auc else -np.inf
+        if best is None or current > best["score"]:
+            marker = "  <- best so far, saved"
+            best = {"score": current, "epoch": epoch, "derived_auc": derived_auc, "real_auc": real_auc,
+                    "real_per_label": real_per_label}
+            torch.save({"model": model.state_dict(), "labels": LABELS, "model_type": "windows",
+                        "n_slices": N_SLICES, "size": SIZE, "crop_mm": CONFIG.get("crop_mm"),
+                        "use_geometry": CONFIG.get("use_geometry", False), "span": CONFIG.get("span"),
+                        "n_slots": N_SLOTS, "second_series": SECOND_SERIES, "backbone": BACKBONE,
+                        "canonicalise_laterality": CANONICALISE_LATERALITY,
+                        "arch": f"{BACKBONE}-windows-v1", "epoch": epoch, "fold": fold,
+                        "n_folds": N_FOLDS, "derived_auc": derived_auc, "real_auc": real_auc,
+                        "real_auc_per_label": real_per_label.tolist(),
+                        "script_version": SCRIPT_VERSION}, path)
+            save_predictions(WORKING / f"oof_fold{fold}.csv", valid_rows[ID], valid_scores, fold)
+            save_predictions(WORKING / f"real_fold{fold}.csv", real_rows[ID], real_scores, fold)
+        minutes = (time.time() - epoch_start) / 60
+        print(f"fold {fold}  epoch {epoch:2d}  loss {total / max(1, len(train_loader)):.4f}"
+              f"  derived AUC {derived_auc:.3f}  REAL AUC {real_auc:.3f}  ({minutes:.1f} min"
+              + (f", {skipped} steps skipped on overflow" if skipped else "") + f"){marker}")
+        if (time.time() - started) / 60 + minutes * 1.2 > minutes_left:
+            print(f"stopping fold {fold}: another epoch would pass the time budget")
+            break
+    return {"fold": fold, **best, "minutes": (time.time() - started) / 60}
+
+
+# =============================================================================
+# TRAIN every fold asked for, as long as the time budget allows
+# =============================================================================
+summaries = []
+for fold in FOLDS:
+    minutes_left = TIME_BUDGET_MIN - (time.time() - SCRIPT_START) / 60
+    if summaries and summaries[-1]["minutes"] * 1.1 > minutes_left:
+        print(f"\nnot starting fold {fold}: about {summaries[-1]['minutes']:.0f} min needed,"
+              f" {minutes_left:.0f} left. Train it in another run: FOLDS = {tuple(FOLDS[FOLDS.index(fold):])}")
+        break
+    summaries.append(train_fold(fold, minutes_left))
+
+# =============================================================================
+# REPORT
+# =============================================================================
+print("\n" + "=" * 70)
+print("  fold   best epoch   derived AUC   REAL AUC (58)   minutes")
+for s in summaries:
+    print(f"  {s['fold']:>4}   {s['epoch']:>10}   {s['derived_auc']:>11.3f}   {s['real_auc']:>13.3f}"
+          f"   {s['minutes']:>7.0f}")
+print("=" * 70)
+if len(summaries) > 1:
+    # The folds' average, as the submission will make it: usually better than any one fold.
+    mean = np.mean([pd.read_csv(WORKING / f"real_fold{s['fold']}.csv")[LABELS].to_numpy()
+                    for s in summaries], axis=0)
+    print(f"  the {len(summaries)} folds averaged: REAL AUC {mean_auc(aucs(real_t, mean)):.3f}")
+last = summaries[-1]
+print("  Per finding, on the 58 real labels (fold %d):" % last["fold"])
+for label, value in zip(LABELS, last["real_per_label"]):
+    bar = "#" * int(max(0.0, value - 0.5) * 40) if value == value else ""
+    shown = "  n/a" if value != value else f"{value:.3f}"
+    print(f"    {label:18} {shown}  {bar}")
+print("""
+  0.5 is a coin flip, 1.0 is perfect ranking. With only 58 studies each number
+  moves about 0.02 between runs: look at the pattern, not the third decimal.
+  Compare with T3 (REAL AUC 0.868, one model) and the E2 ensemble (0.891).
+
+Next: Save Version -> Save & Run All so the knee_model_fold*.pt files are kept.
+To keep a fold's model when this notebook gets a newer version, download it and
+upload it as a new private dataset (never "Add version" on an existing one).
+""")

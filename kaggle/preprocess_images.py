@@ -47,12 +47,19 @@
 # CSV. v6 reads each series' own geometry (USE_GEOMETRY): standard series
 # before oblique ones of the same kind, and a series that is clearly another
 # plane than its label is skipped.
+#
+# v7 (the T6 cache): 140 mm at 336 px = 0.42 mm per pixel, 1.7 times finer
+# than v6, and 12 slices from the middle 70% of each series (SPAN), so that
+# three neighbouring kept slices can be stacked into one 2.5-D window. These
+# are the settings other teams' strongest models were measured with. 4,407 x
+# 3 x 12 x 336 x 336 bytes is 17.9 GB: it fits, and the second series per
+# plane is again a second notebook (SLOT_GROUP = "secondary").
 # =============================================================================
 #
 # PIPELINE - four notebooks, run in this order:
 #
 #   1  labels_llm.py            GPU  Internet ON    reports        -> labels CSV
-#   2  preprocess_images.py     CPU  Internet OFF   569 GB DICOMs  -> image cache (16 GB)
+#   2  preprocess_images.py     CPU  Internet OFF   569 GB DICOMs  -> image cache (18 GB)
 #   3  train_image_model.py     GPU  Internet ON    labels + cache -> model checkpoint
 #   4  make_submission.py       GPU  Internet OFF   model + test   -> submission.csv
 #
@@ -67,12 +74,15 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "preprocess_images.py  v6  (2026-09-26)"
+SCRIPT_VERSION = "preprocess_images.py  v7  (2026-09-28)"
 
 LIMIT = 50        # TRIAL: first 50 studies only. Set to None for the real run.
-N_SLICES = 24     # slices kept per plane
-SIZE = 224        # pixels per side (v3: 160)
-CROP_MM = 160     # millimetres of patient kept around the knee; None = whole image (v3)
+# v7 defaults are the T6 cache. The T3/T4 cache (v6) was: N_SLICES = 24,
+# SIZE = 224, CROP_MM = 160, SPAN = None.
+N_SLICES = 12     # slices kept per plane
+SIZE = 336        # pixels per side (v3: 160, v6: 224)
+CROP_MM = 140     # millimetres of patient kept around the knee; None = whole image (v3)
+SPAN = (0.15, 0.85)  # slices come from this part of each series; None = all of it (v6)
 USE_GEOMETRY = True  # read each series' own geometry: prefer standard over oblique series,
                      # and skip one that is clearly another plane than its label
 SLOT_GROUP = "primary"   # "primary": fat-suppressed series first (the usual one)
@@ -385,7 +395,21 @@ def _crop_on_knee(volume, size):
     return out
 
 
-def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
+def slice_positions(n_available, n_slices, span=None):
+    """Which of a series' ordered slices to keep: n_slices evenly spaced.
+
+    span=None spreads them over the whole series (v2 to v6). span=(0.15, 0.85)
+    keeps them within the middle 70%: the first and last slices of a knee
+    series are mostly soft tissue beside the joint, so the same number of
+    slices lands closer together, where the findings are. Adjacent kept slices
+    are then close enough to stack three of them as one 2.5-D window.
+    """
+    first, last = (0.0, 1.0) if span is None else span
+    return np.linspace(first * (n_available - 1), last * (n_available - 1),
+                       n_slices).round().astype(int)
+
+
+def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, span=None):
     """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm).
 
     crop_mm=None: each whole slice is shrunk to size x size (every model up to
@@ -395,6 +419,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
     around the knee. Smaller fields of view are padded with zeros.
     expect_plane: raise PlaneMismatch, before any pixels are read, if the
     series' geometry clearly says it is another plane.
+    span: which part of the series the slices come from (slice_positions).
     """
     paths = _dicom_files(series_dir)
     if not paths:
@@ -414,7 +439,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
     centres = [c for c in (_centre_x(h) for h, _ in headers) if c is not None]
     centre_x = float(np.median(centres)) if centres else None
 
-    keep = np.linspace(0, len(headers) - 1, n_slices).round().astype(int)
+    keep = slice_positions(len(headers), n_slices, span)
     # One spacing for the whole series, so every slice lands on the same grid.
     spacing = _pixel_spacing(headers[keep[0]][0]) if crop_mm else None
     frames, first = [], None
@@ -458,7 +483,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None):
 
 
 def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
-                  crop_mm=None, group="primary", use_geometry=False):
+                  crop_mm=None, group="primary", use_geometry=False, span=None):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
@@ -467,7 +492,8 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
     read each series' own geometry to (1) prefer a standard series over an
     oblique one of the same kind, and (2) skip a series that is clearly
     another plane, trying the plane's next one; if none fits, the slot stays
-    empty (missing is better than wrong). The defaults reproduce v3 exactly.
+    empty (missing is better than wrong). span: see slice_positions. The
+    defaults reproduce v3 exactly.
     """
     volume = np.zeros((3, n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
@@ -493,7 +519,7 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
                 continue
             try:
                 volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
-                                                      plane if use_geometry else None)
+                                                      plane if use_geometry else None, span)
             except PlaneMismatch as exc:
                 meta["plane_mismatch"] += f"{plane}>{exc};"
                 continue
@@ -557,7 +583,8 @@ if LIMIT:
     print(f"TRIAL RUN: first {LIMIT} studies only. Set LIMIT = None for the real run.")
 print(f"series group: {SLOT_GROUP}  ->  {PREFIX}_* files")
 print(f"{N_SLICES} slices x {SIZE} px" + (f", {CROP_MM} mm around the knee = {CROP_MM / SIZE:.2f} mm"
-                                          f" per pixel" if CROP_MM else ", whole image"))
+                                          f" per pixel" if CROP_MM else ", whole image")
+      + (f", from {SPAN[0]:.0%} to {SPAN[1]:.0%} of each series" if SPAN else ", from the whole series"))
 
 # Check the output fits BEFORE spending 40 minutes making it. The full run's
 # size is what matters, even during the trial.
@@ -576,7 +603,7 @@ def work(study_id):
     started = time.time()
     try:
         volume, meta = prepare_study(COMP, "train", study_id, GROUPS.get(study_id, EMPTY),
-                                     N_SLICES, SIZE, CROP_MM, SLOT_GROUP, USE_GEOMETRY)
+                                     N_SLICES, SIZE, CROP_MM, SLOT_GROUP, USE_GEOMETRY, SPAN)
     except Exception as exc:    # one bad study must never stop the other 4,406
         volume = np.zeros((3, N_SLICES, SIZE, SIZE), np.uint8)
         meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown",
@@ -607,7 +634,7 @@ index = pd.DataFrame(rows)
 index.to_csv(WORKING / f"{PREFIX}_index.csv", index=False)
 with open(WORKING / f"{PREFIX}_config.json", "w") as handle:
     json.dump({"n_slices": N_SLICES, "size": SIZE, "crop_mm": CROP_MM, "group": SLOT_GROUP,
-               "use_geometry": USE_GEOMETRY,
+               "use_geometry": USE_GEOMETRY, "span": list(SPAN) if SPAN else None,
                "n_studies": len(STUDIES), "planes": list(PLANES),
                "script_version": SCRIPT_VERSION}, handle, indent=2)
 
