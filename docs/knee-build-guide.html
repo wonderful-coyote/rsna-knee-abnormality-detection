@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-29 · T6, five folds averaged: REAL AUC 0.901, public leaderboard 0.916, the best so far; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar and averaging it with T6 added only +0.002 on 870 studies, so it is closed; next, label reader v7 (a larger model, graded answers), trial first. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-29 · T6, five folds averaged: REAL AUC 0.901, public leaderboard 0.916, the best so far; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar and averaging it with T6 added only +0.002 on 870 studies, so it is closed; label reader v7 (a larger model, graded answers) read no better than v6 on the 58 and was closed after its trial. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -998,7 +998,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </ol>
 <p>Items 1 to 3 are in v7 (Section 12.10); item 4 became a plain instruction to paste the output back before starting anything.</p>
 
-<h3>Version 7: a larger reader and graded answers (L11, trial next)</h3>
+<h3>Version 7: a larger reader and graded answers (L11: failed its rule)</h3>
 <p><strong>Why labels, and why now.</strong> After T6 the last four image experiments (DINOv2, adding the old models, re-centring the crop, more slices) all came in flat. The labels are the other input, and our label table agrees with the 58 at target AUC 0.837, where another team&#39;s best public table reaches 0.899 (Section 15.6).</p>
 <div class="caveat"><b>What to expect, honestly</b>The same team measured what better labels were worth to a strong model: moving from their 0.855 table to the 0.899 one raised its gold-58 AUC by only <strong>+0.006</strong> (Synovitis +0.067). Our own swap from the rule reader to the language model was worth +0.125, but that started from much worse labels (0.760). So the likely gain from here is small, possibly below what the 58 can see. I recommended this step without saying so: mistake 40. It is still worth one cheap trial, because the trial decides whether the expensive part happens at all.</div>
 <p><strong>What v7 changes</strong> (<code>labels_llm.py v7</code>):</p>
@@ -1021,6 +1021,36 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </table></div>
 <p><strong>Why stage 4 is judged on the 58, not the 870.</strong> The 870&#39;s &quot;truth&quot; is itself report labels. Scored with v6&#39;s labels it favours T6, which learned them; scored with v7&#39;s it favours T8. Only the 58 are neutral. A paired comparison on them narrows the noise to roughly plus or minus 0.0075 (E4&#39;s interval), which is why the margin here is 0.01 rather than 0.02. Stage 4 judges the average because T6 + T8 is what would be submitted.</p>
 <p><strong>Total if every gate passes:</strong> about 16 to 22 GPU hours, within a week&#39;s allowance, with the deadline on 22 October.</p>
+
+<p><strong>The trial result (L11, 2026-09-29): FAIL. No full run; the label track is closed.</strong></p>
+<div class="tbl"><table>
+<tr><th>Finding</th><th class="r">Expert positives</th><th class="r">v7 AUC</th><th class="r">v7 graded</th><th class="r">v6 AUC</th><th class="r">v7 minus v6</th></tr>
+<tr><td>ACL</td><td class="r">24</td><td class="r">0.888</td><td class="r">0.945</td><td class="r">0.926</td><td class="r">-0.038</td></tr>
+<tr><td>MCL</td><td class="r">9</td><td class="r">0.908</td><td class="r">0.929</td><td class="r">0.874</td><td class="r">+0.034</td></tr>
+<tr><td>Medial Meniscus</td><td class="r">26</td><td class="r">0.916</td><td class="r">0.934</td><td class="r">0.902</td><td class="r">+0.014</td></tr>
+<tr><td>Lateral Meniscus</td><td class="r">23</td><td class="r">0.811</td><td class="r">0.863</td><td class="r">0.781</td><td class="r">+0.030</td></tr>
+<tr><td>Medial OA</td><td class="r">15</td><td class="r">0.860</td><td class="r">0.911</td><td class="r">0.888</td><td class="r">-0.028</td></tr>
+<tr><td>Lateral OA</td><td class="r">11</td><td class="r">0.859</td><td class="r">0.869</td><td class="r">0.868</td><td class="r">-0.009</td></tr>
+<tr><td>PF OA</td><td class="r">21</td><td class="r">0.799</td><td class="r">0.831</td><td class="r">0.825</td><td class="r">-0.026</td></tr>
+<tr><td>Effusion</td><td class="r">35</td><td class="r">0.652</td><td class="r">0.742</td><td class="r">0.674</td><td class="r">-0.022</td></tr>
+<tr><td>Synovitis</td><td class="r">27</td><td class="r">0.721</td><td class="r">0.720</td><td class="r">0.808</td><td class="r hl">-0.087</td></tr>
+<tr><td>Baker&#39;s</td><td class="r">12</td><td class="r">0.922</td><td class="r">0.929</td><td class="r">0.903</td><td class="r">+0.019</td></tr>
+<tr><td>Contusion</td><td class="r">19</td><td class="r">0.779</td><td class="r">0.794</td><td class="r">0.787</td><td class="r">-0.008</td></tr>
+<tr><td>Fracture</td><td class="r">18</td><td class="r">0.872</td><td class="r">0.887</td><td class="r">0.809</td><td class="r hl">+0.063</td></tr>
+<tr><td class="hl">Macro</td><td class="r">240</td><td class="r hl">0.832</td><td class="r">0.863</td><td class="r hl">0.837</td><td class="r hl">-0.005</td></tr>
+</table></div>
+<ul>
+<li><strong>The rule&#39;s number:</strong> v7 minus v6 = <strong>-0.0049</strong>, 95% interval [-0.0214, +0.0132], ahead in only 28% of redraws. It needed at least +0.02 with the interval above zero. <strong>The larger model reads no better than the 8B one.</strong> Up on 5 findings, down on 7; F1 0.747 against 0.751.</li>
+<li><strong>Where it differs:</strong> better at Fracture (+0.063) and MCL (+0.034), much worse at Synovitis (-0.087). It called 9 of the 27 Synovitis positives silent, against v6&#39;s 5, so it seems to read the definition more literally (for example, not counting Hoffa&#39;s fat pad changes). That is a guess from the counts; no report was read to check it.</li>
+<li><strong>The grades do carry information:</strong> graded v7 minus v6 is <strong>+0.0257</strong>, interval [+0.0083, +0.0437]. Effusion rose from 0.652 to 0.742 when small ranked below large. <strong>This does not change the verdict.</strong> The rule judged the ungraded score, fixed before the run, because that is what training reads. Switching to the graded number after seeing it would be exactly what a pre-set rule exists to stop. There are two further reasons not to chase it:
+<ul>
+<li>Some of the gain is mechanical: any tie-breaker that is at all related to the truth raises a ranking score.</li>
+<li>Grades would only reach the model through soft targets, a separate untested change. It would sit on top of a 12.9-hour full run, for a label gain of a size that moved another team&#39;s model by +0.006.</li>
+</ul>
+It is recorded as a lead, not a result. Any test of it would be judged on these same 58, which have now suggested it.</li>
+<li><strong>Degeneration hypothesis, again:</strong> counting meniscal degeneration now slightly <em>lowers</em> AUC (Medial 0.916 to 0.914, Lateral 0.811 to 0.794). v6 had shown a small rise. Both are noise-sized; the hypothesis stays unsupported.</li>
+<li><strong>Cost of finding this out:</strong> about 30 GPU minutes, against about 16 to 22 hours if every stage had run on hope. Speed was 10.6 s per report (twice v6&#39;s), so a full run would have taken about 12.9 hours over two sessions.</li>
+</ul>
 </section>
 
 <section class="ch col" id="c13">
@@ -1757,7 +1787,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Training T3 on the v6 cache (train v7)</td><td>done, submitted</td><td>REAL AUC <strong>0.868</strong>, public leaderboard <strong>0.893</strong> (T2: 0.874 / 0.886): about the same, the best public score so far</td></tr>
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 <tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760)</td></tr>
-<tr><td>Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10)</td><td><strong>built; trial next</strong></td><td>full run only if it beats v6&#39;s 0.837 by at least 0.02 on the 58, paired interval above zero</td></tr>
+<tr><td>Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10)</td><td>trial done; <strong>failed its rule, closed</strong></td><td>target AUC <strong>0.832</strong> on the 58 against v6&#39;s 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only</td></tr>
 </table></div>
 <p>The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline works end to end and our own measurement predicts the leaderboard. Retraining on the language-model labels raised the REAL AUC to 0.874 and the public leaderboard confirmed it at 0.886. The distance to the top has shrunk from about 0.2 to about 0.07.</p>
 </section>
@@ -1766,7 +1796,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <h2 class="ch-title"><span class="n">19</span>What to try next, roughly in order of value</h2>
 <p><strong>Re-ranked after the forum reading.</strong> Each change is judged by the REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed by a submission. One change at a time; every result goes into <code>docs/EXPERIMENTS.md</code>.</p>
 <ol class="steps">
-<li><strong>Done: language-model labels.</strong> REAL AUC 0.749 to 0.874, public leaderboard 0.754 to 0.886. From here on, <code>labels_llm.csv</code> is the default label file, and 0.874 / 0.886 is the baseline to beat. <strong>Next: label reader v7</strong> (Section 12.10), gated at every stage; the expected gain is small (about +0.006 in another team&#39;s measurement).</li>
+<li><strong>Done: language-model labels.</strong> REAL AUC 0.749 to 0.874, public leaderboard 0.754 to 0.886. From here on, <code>labels_llm.csv</code> is the default label file, and 0.874 / 0.886 is the baseline to beat. <strong>Tried: label reader v7</strong> (Qwen3-14B, graded answers; Section 12.10): no better than v6 on the 58 (0.832 against 0.837), so it was closed after a 30-minute trial. Grades ranked better (0.863), which is a lead, not a result.</li>
 <li><strong>Rebuild the image input</strong> (preprocessing v4 built). <strong>T3:</strong> 224 pixels on a fixed 0.71 mm grid, cropped around the knee, instead of the whole image shrunk to 160; trial, full run, then train v5 on it with nothing else changed. <strong>T4:</strong> a second series per plane (not fat-suppressed) from a second notebook with <code>SLOT_GROUP = "secondary"</code>; trained: REAL AUC 0.863, no better than T3 alone. Slices stay 24 evenly spaced (mistake 32).</li>
 <li><strong>Tried: DINOv2-small instead of ResNet18 (T5, Chapter 14):</strong> REAL AUC 0.818 against 0.868, derived 0.783 against 0.843, worse on both. ResNet18 stays; a second try at the full learning rate costs about 5 GPU hours and waits.</li>
 <li><strong>Train properly (five folds now built into T6):</strong> five-fold cross-validation, early stopping (the two runs peaked at epochs 4 and 5 of 12), and explicit handling of report silence.</li>

@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15; next, label reader v7 (a larger model, graded answers), trial first, Section 12.10. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15; label reader v7 (a larger model, graded answers) read no better than v6 on the 58 (0.832 against 0.837) and was closed after its trial, Section 12.10. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1292,7 +1292,7 @@ memory fix changed no answers.
 Items 1 to 3 are in v7 (Section 12.10); item 4 became a plain instruction to paste
 the output back before starting anything.
 
-### 12.10 Version 7: a larger reader and graded answers (L11, trial next)
+### 12.10 Version 7: a larger reader and graded answers (L11: failed its rule)
 
 **Why labels, and why now.** After T6 the last four image experiments (DINOv2,
 adding the old models, re-centring the crop, more slices) all came in flat. The
@@ -1343,6 +1343,54 @@ T6 + T8 is what would be submitted.
 
 **Total if every gate passes:** about 16 to 22 GPU hours, within a week's
 allowance, with the deadline on 22 October.
+
+**The trial result (L11, 2026-09-29): FAIL. No full run; the label track is closed.**
+
+| Finding | Expert positives | v7 AUC | v7 graded | v6 AUC | v7 minus v6 |
+|---|---|---|---|---|---|
+| ACL | 24 | 0.888 | 0.945 | 0.926 | -0.038 |
+| MCL | 9 | 0.908 | 0.929 | 0.874 | +0.034 |
+| Medial Meniscus | 26 | 0.916 | 0.934 | 0.902 | +0.014 |
+| Lateral Meniscus | 23 | 0.811 | 0.863 | 0.781 | +0.030 |
+| Medial OA | 15 | 0.860 | 0.911 | 0.888 | -0.028 |
+| Lateral OA | 11 | 0.859 | 0.869 | 0.868 | -0.009 |
+| PF OA | 21 | 0.799 | 0.831 | 0.825 | -0.026 |
+| Effusion | 35 | 0.652 | 0.742 | 0.674 | -0.022 |
+| Synovitis | 27 | 0.721 | 0.720 | 0.808 | **-0.087** |
+| Baker's | 12 | 0.922 | 0.929 | 0.903 | +0.019 |
+| Contusion | 19 | 0.779 | 0.794 | 0.787 | -0.008 |
+| Fracture | 18 | 0.872 | 0.887 | 0.809 | **+0.063** |
+| **Macro** | 240 | **0.832** | 0.863 | **0.837** | **-0.005** |
+
+- **The rule's number:** v7 minus v6 = **-0.0049**, 95% interval [-0.0214, +0.0132],
+  ahead in only 28% of redraws. It needed at least +0.02 with the interval above
+  zero. **The larger model reads no better than the 8B one.** Up on 5 findings,
+  down on 7; F1 0.747 against 0.751.
+- **Where it differs:** better at Fracture (+0.063) and MCL (+0.034), much worse at
+  Synovitis (-0.087). It called 9 of the 27 Synovitis positives silent, against
+  v6's 5, so it seems to read the definition more literally (for example, not
+  counting Hoffa's fat pad changes). That is a guess from the counts; no report was
+  read to check it.
+- **The grades do carry information:** graded v7 minus v6 is **+0.0257**, interval
+  [+0.0083, +0.0437]. Effusion rose from 0.652 to 0.742 when small ranked below
+  large. **This does not change the verdict.** The rule judged the ungraded
+  score, fixed before the run, because that is what training reads. Switching to
+  the graded number after seeing it would be exactly what a pre-set rule exists
+  to stop. There are two further reasons not to chase it:
+  - Some of the gain is mechanical: any tie-breaker that is at all related to the
+    truth raises a ranking score.
+  - Grades would only reach the model through soft targets, a separate untested
+    change. It would sit on top of a 12.9-hour full run, for a label gain of a size
+    that moved another team's model by +0.006.
+
+  It is recorded as a lead, not a result. Any test of it would be judged on
+  these same 58, which have now suggested it.
+- **Degeneration hypothesis, again:** counting meniscal degeneration now slightly
+  *lowers* AUC (Medial 0.916 to 0.914, Lateral 0.811 to 0.794). v6 had shown a
+  small rise. Both are noise-sized; the hypothesis stays unsupported.
+- **Cost of finding this out:** about 30 GPU minutes, against about 16 to 22 hours
+  if every stage had run on hope. Speed was 10.6 s per report (twice v6's), so a
+  full run would have taken about 12.9 hours over two sessions.
 
 
 ---
@@ -3057,7 +3105,7 @@ you will meet again.
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
-| Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | **built; trial next** | full run only if it beats v6's 0.837 by at least 0.02 on the 58, paired interval above zero |
+| Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | trial done; **failed its rule, closed** | target AUC **0.832** on the 58 against v6's 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
@@ -3076,8 +3124,9 @@ by a submission. One change at a time, and every result goes into
 1. **Done: language-model labels.** REAL AUC 0.749 to 0.874, public leaderboard
    0.754 to 0.886 (Sections 14.10 and 15.4). From here on, `labels_llm.csv` is
    the default label file, and 0.874 / 0.886 is the baseline to beat.
-   **Next: label reader v7** (Section 12.10), gated at every stage; the expected
-   gain is small (about +0.006 in another team's measurement).
+   **Tried: label reader v7** (Qwen3-14B, graded answers; Section 12.10): no
+   better than v6 on the 58 (0.832 against 0.837), so it was closed after a
+   30-minute trial. Grades ranked better (0.863), which is a lead, not a result.
 2. **Rebuild the image input** (preprocessing v4 built, Section 13.9):
    - **T3: more pixels on the knee.** 224 pixels on a fixed 0.71 mm grid, cropped
      around the knee, instead of the whole image shrunk to 160. Trial, full run,
