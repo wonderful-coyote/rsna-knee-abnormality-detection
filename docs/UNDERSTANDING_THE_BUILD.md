@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies, fix v8 built. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, so a wider side-view crop is next. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2676,6 +2676,23 @@ test: the synthetic scans were uniform noise, so both centres cut the same
 window. A parity check can only catch a difference its test data can show.
 The test scans now put the tissue off-centre in half the studies and crop 8 of
 12 mm; the same sabotage now fails (0.512 against a saved 0.568).
+
+**The trial (D3): re-centring only moves the cut.** The same 50 studies,
+prepared both ways:
+
+| Crop centred on | Side-view front cut | Side-view back cut | Axial front | Axial back |
+|---|---|---|---|---|
+| the tissue (v7, T6's cache) | 42% | 14% | 6% | 2% |
+| the scanner's image centre (v8 trial) | 20% | **52%** | 2% | **26%** |
+
+The rule set before the trial (front under 15% with the back under 20%) is
+**not met**: the front improved but not enough, and the back got much worse.
+The reading: at 140 mm the knee's front-to-back extent does not fit in about
+half of side views, so wherever the window goes something is cut. The back
+matters too: a Baker's cyst sits behind the knee (T6 scores it 0.967, with
+the back cut in 14% of studies). **Decision: v8 is not adopted.** The default
+goes back to `CROP_CENTRE = "knee"` (the T6 cache); `"image"` stays as an
+option. The next candidate is a wider crop for side views only.
 
 ### 15.6 What the strong pipelines actually are (competitor review, 27 Sep)
 

@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-29 · T6, five folds averaged: REAL AUC 0.901, public leaderboard 0.916, the best so far; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies, fix v8 built. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-29 · T6, five folds averaged: REAL AUC 0.901, public leaderboard 0.916, the best so far; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring only moved the cut to the back, so a wider side-view crop is next. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1571,6 +1571,13 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <p>The eight worst side views show bone running into the front edge and no kneecap. <strong>Why:</strong> v4 to v7 centred the crop on the middle of all bright tissue, and in a side view the bulky calf and thigh muscles behind the knee pull that middle behind the joint, so the window slides backwards. Axial views are fine (5%), which is why PF OA was weakened rather than lost.</p>
 <p><strong>The fix, v8:</strong> <code>CROP_CENTRE = "image"</code> centres the crop on the scanner's image centre (radiographers centre the scan on the joint; the design other teams measured did the same), carried from the cache through the checkpoint to the submission; <code>"knee"</code> reproduces v7. Trial first: a 50-study v8 cache checked against the same 50 studies of the v7 cache.</p>
 <div class="caveat"><b>A testing lesson (mistake 39)</b>Breaking the submission on purpose (always centring on the tissue) at first did not fail the end-to-end test: the synthetic scans were uniform noise, so both centres cut the same window. The test scans now put tissue off-centre in half the studies; the same sabotage now fails (0.512 against a saved 0.568). A check only catches a difference its test data can show.</div>
+<h4>The trial: re-centring only moves the cut</h4>
+<div class="tbl"><table>
+<tr><th>Crop centred on (same 50 studies)</th><th class="r">Side front</th><th class="r">Side back</th><th class="r">Axial front</th><th class="r">Axial back</th></tr>
+<tr><td>the tissue (v7, T6&#39;s cache)</td><td class="r">42%</td><td class="r">14%</td><td class="r">6%</td><td class="r">2%</td></tr>
+<tr><td>the scanner&#39;s image centre (v8 trial)</td><td class="r">20%</td><td class="r hl">52%</td><td class="r">2%</td><td class="r hl">26%</td></tr>
+</table></div>
+<div class="why"><b>Not adopted</b>The rule set before the trial (front under 15%, back under 20%) is not met: at 140 mm the knee&#39;s front-to-back extent does not fit in about half of side views, so wherever the window goes something is cut, and the back matters too (a Baker&#39;s cyst sits there). The default goes back to <code>CROP_CENTRE = "knee"</code>; the next candidate is a wider crop for side views only.</div>
 
 <h3>What the strong pipelines actually are (competitor review, 27 Sep)</h3>
 <p>After T5, three public GitHub repos by other competitors were read, to learn and not to copy; nothing of theirs is in this repository. One measured the public 0.94 stack on the same 58 gold studies with clean hold-out predictions, and it <strong>corrects</strong> the forum summary above.</p>

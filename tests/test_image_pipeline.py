@@ -1120,7 +1120,8 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     # centring on the image and on the tissue cut different windows, so the
     # submission must use the crop centre the model was trained with.
     small = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 4 ",
-             "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 8 ", "WORKERS = 4 ": "WORKERS = 2 "}
+             "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 8 ", "WORKERS = 4 ": "WORKERS = 2 ",
+             'CROP_CENTRE = "knee"': 'CROP_CENTRE = "image"'}
     for folder, group in (("preprocess_images", "primary"), ("preprocess_images_2", "secondary")):
         (inputs / folder).mkdir()
         out = run(PREPROCESS, configure(PREPROCESS.read_text(), {
@@ -1158,7 +1159,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     assert (pd.read_csv(trained / "real_fold0.csv")[ID].nunique()) == 6
     saved = torch.load(trained / "knee_model_fold1.pt", map_location="cpu", weights_only=False)
     assert saved["model_type"] == "windows" and saved["fold"] == 1 and saved["span"] == [0.15, 0.85]
-    assert saved["crop_centre"] == "image"                   # v8's default, carried to the submission
+    assert saved["crop_centre"] == "image"                   # the cache's setting, carried to the submission
     assert saved["n_slots"] == 6 and saved["model"]["slot_embed"].shape == (6, 512)
 
     # a v6 cache is refused with a clear message, not trained on silently

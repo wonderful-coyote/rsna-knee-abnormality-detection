@@ -60,7 +60,11 @@
 # are bulkier than the kneecap region in front), and 06_check_crop found knee
 # tissue running into the FRONT edge in 37% of sagittal pictures, the kneecap
 # cut off in the worst ones. PF OA, which needs the kneecap, was T6's weakest
-# finding. v8 centres on the scanner's image centre instead.
+# finding. v8 can centre on the scanner's image centre instead, but on the
+# same 50 studies that only moved the cut to the BACK (front 42% -> 20%, back
+# 14% -> 52%): at 140 mm the knee's front-to-back extent simply does not fit
+# in about half of side views. So the default stays "knee" (the T6 cache);
+# the next candidate is a wider side-view crop.
 # =============================================================================
 #
 # PIPELINE - four notebooks, run in this order:
@@ -90,8 +94,8 @@ N_SLICES = 12     # slices kept per plane
 SIZE = 336        # pixels per side (v3: 160, v6: 224)
 CROP_MM = 140     # millimetres of patient kept around the knee; None = whole image (v3)
 SPAN = (0.15, 0.85)  # slices come from this part of each series; None = all of it (v6)
-CROP_CENTRE = "image"   # centre the crop on the scanner's image centre; "knee" = the bright
-                        # region's centre (v4-v7), which cut the front off 37% of side views
+CROP_CENTRE = "knee"    # "knee" = the bright region's centre (v4-v7, the T6 cache); "image" =
+                        # the scanner's image centre: front cuts 42% -> 20% but back 14% -> 52%
 USE_GEOMETRY = True  # read each series' own geometry: prefer standard over oblique series,
                      # and skip one that is clearly another plane than its label
 SLOT_GROUP = "primary"   # "primary": fat-suppressed series first (the usual one)
