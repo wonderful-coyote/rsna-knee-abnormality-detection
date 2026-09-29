@@ -2915,7 +2915,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T7: T6 with 18 slices per series (preprocess v9, train_windows v4) | **built, to run**: four caches, then fold 0 | goes on if fold 0 derived AUC >= 0.856 (T6 0.846) |
+| T7: T6 with 18 slices per series (preprocess v9, train_windows v4) | **four caches built** (28, 13, 29, 5 min; 0 unreadable); fold 0 next | goes on if fold 0 derived AUC >= 0.856 (T6 0.846) |
 | T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **done, submitted** | five folds averaged: REAL AUC **0.901**, public leaderboard **0.916**: **the best so far** | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907** (best until T6) |

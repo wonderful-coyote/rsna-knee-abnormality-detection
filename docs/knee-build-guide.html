@@ -1704,7 +1704,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
 <tr><td>T4: second series per plane (train v8, submit v8)</td><td>trained</td><td>REAL AUC <strong>0.863</strong> (T3 0.868), derived 0.828 (T3 0.843): no better alone</td></tr>
-<tr><td>T7: T6 with 18 slices per series (preprocess v9, train_windows v4)</td><td><strong>built, to run</strong></td><td>goes on if fold 0 derived AUC &gt;= 0.856 (T6 0.846)</td></tr>
+<tr><td>T7: T6 with 18 slices per series (preprocess v9, train_windows v4)</td><td><strong>four caches built</strong> (0 unreadable); fold 0 next</td><td>goes on if fold 0 derived AUC &gt;= 0.856 (T6 0.846)</td></tr>
 <tr><td>T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10)</td><td><strong>done, submitted</strong></td><td>five folds averaged: REAL AUC <strong>0.901</strong>, public leaderboard <strong>0.916</strong>: <strong>the best so far</strong></td></tr>
 <tr><td>T5: DINOv2-small backbone (train v9, submit v9)</td><td>trained</td><td>REAL AUC <strong>0.818</strong>, derived 0.783 (T3 0.868 / 0.843): <strong>clearly worse</strong>; ensemble check next</td></tr>
 <tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>done, submitted</td><td>REAL AUC <strong>0.891</strong>, public leaderboard <strong>0.907</strong> (best until T6)</td></tr>
