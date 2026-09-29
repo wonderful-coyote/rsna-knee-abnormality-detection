@@ -119,6 +119,93 @@ def test_labelling_loop_resumes_and_logs(llm, tmp_path):
     assert done["a"]["parsed"]["ACL"] == "present"
     assert done["c"]["parsed"] is None          # garbage is a recorded failure
     assert len(log.read_text().splitlines()) == 2
+    assert all(json.loads(line)["reader"] == llm.READER for line in log.read_text().splitlines())
+
+
+# ---------------------------------------------------------------------------
+# v7: graded answers, a reader tag on every answer, and the verdict against v6
+# ---------------------------------------------------------------------------
+def test_graded_answers_keep_the_status_and_record_the_grade(llm):
+    parsed = llm.parse_output(answer(llm, Effusion="present_minor", ACL="present_major",
+                                     MCL="Present (minor)", Fracture="present", Synovitis="uncertain"))
+    assert [parsed[f] for f in ("Effusion", "ACL", "MCL", "Fracture", "Synovitis")] == \
+        ["present", "present", "present", "present", "uncertain"]
+    assert parsed["grade"]["Effusion"] == "minor" and parsed["grade"]["MCL"] == "minor"
+    assert parsed["grade"]["ACL"] == "major"
+    assert parsed["grade"]["Fracture"] == "" and parsed["grade"]["Synovitis"] == ""
+    row = llm.to_row("1.2", parsed)
+    assert (row["Effusion"], row["Effusion__basis"], row["Effusion__grade"]) == (1, "asserted", "minor")
+    assert row["ACL__grade"] == "major" and row["Synovitis__grade"] == ""
+    assert row["llm_reader"] == llm.READER
+
+
+def test_the_prompt_offers_both_grades(llm):
+    system, _ = llm.build_messages("x")
+    assert "present_major" in system["content"] and "present_minor" in system["content"]
+    assert '"present"' not in system["content"]    # the JSON template asks for graded statuses
+
+
+def test_grades_break_ties_that_v6_could_not(llm):
+    # Two asserted effusions, one small and one large: the basis score ties them,
+    # the graded score puts the large one first. Hedged stays below both.
+    frame = pd.DataFrame({"Effusion__basis": ["asserted", "asserted", "hedged", "denied"],
+                          "Effusion__grade": ["minor", "major", "", ""]})
+    plain = frame["Effusion__basis"].map(llm.BASIS_SCORE).tolist()
+    graded = llm.graded_scores(frame, "Effusion").tolist()
+    assert plain[0] == plain[1]
+    assert graded[1] > graded[0] > graded[2] > graded[3]
+    truth = [0, 1, 0, 0]
+    assert llm.auc(truth, graded) > llm.auc(truth, plain)
+
+
+def test_graded_scores_fall_back_to_the_basis_without_a_grade_column(llm):
+    frame = pd.DataFrame({"ACL__basis": ["asserted", "hedged", "absent"]})
+    assert llm.graded_scores(frame, "ACL").tolist() == [1.0, 0.6, 0.25]
+
+
+def test_paired_gain_is_zero_for_identical_readers_and_fails_the_rule(llm):
+    rng = np.random.default_rng(1)
+    truth = rng.integers(0, 2, (58, 12)).astype(float)
+    scores = rng.random((58, 12))
+    gain, low, high, _ = llm.paired_gain(truth, scores, scores, n_boot=200)
+    assert gain == 0.0 and low == 0.0 and high == 0.0
+    assert llm.verdict(gain, low, 0.02) == "FAIL"
+
+
+def test_paired_gain_passes_a_clearly_better_reader(llm):
+    rng = np.random.default_rng(2)
+    truth = rng.integers(0, 2, (58, 12)).astype(float)
+    noisy = truth + rng.normal(0, 0.9, truth.shape)       # a weak reader
+    clean = truth + rng.normal(0, 0.2, truth.shape)       # a strong one
+    gain, low, _, wins = llm.paired_gain(truth, clean, noisy, n_boot=300)
+    assert gain > 0.1 and low > 0 and wins > 0.95
+    assert llm.verdict(gain, low, 0.02) == "PASS"
+    assert llm.verdict(0.019, 0.001, 0.02) == "FAIL"      # a gain below the margin never passes
+    assert llm.verdict(0.05, -0.001, 0.02) == "FAIL"      # nor one whose interval reaches zero
+
+
+def test_resume_takes_only_this_readers_answers(llm, tmp_path):
+    # Attaching v6's output (for the comparison) must not make v7 skip reports:
+    # v6's file has another name, and a v7 file from another model is ignored too.
+    llm.find_files.__globals__["INPUT_ROOT"] = tmp_path
+    llm.load_done.__globals__["WORKING"] = tmp_path / "working"
+    (tmp_path / "v6").mkdir()
+    (tmp_path / "v6" / "llm_raw.jsonl").write_text(json.dumps({"StudyInstanceUID": "a", "parsed": None}) + "\n")
+    (tmp_path / "v7").mkdir()
+    (tmp_path / "v7" / llm.RAW).write_text(
+        json.dumps({"StudyInstanceUID": "b", "parsed": None, "reader": llm.READER}) + "\n"
+        + json.dumps({"StudyInstanceUID": "c", "parsed": None, "reader": "Qwen/Qwen3-8B 16-bit prompt v7-graded"}) + "\n")
+    assert set(llm.load_done()) == {"b"}
+
+
+def test_a_local_copy_of_another_model_is_not_used(llm, tmp_path):
+    llm.find_files.__globals__["INPUT_ROOT"] = tmp_path
+    for folder in ("qwen3-8b/transformers/default/1", "qwen3-14b/transformers/default/1"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "config.json").write_text("{}")
+    found = llm.local_model_dirs("Qwen/Qwen3-14B")
+    assert [p.relative_to(tmp_path).parts[0] for p in found] == ["qwen3-14b"]
+    assert llm.local_model_dirs("Qwen/Qwen3-32B") == []
 
 
 def test_other_label_files_are_found_but_competition_files_are_not(llm, tmp_path, monkeypatch):
@@ -158,6 +245,16 @@ def test_whole_run_on_a_synthetic_mount(tmp_path, capsys):
                    **{f: i % 2 for f in labels},
                    **{f"{f}__basis": "asserted" if i % 2 else "denied" for f in labels}}
                   for i in range(6)]).to_csv(rule / "labels_from_reports.csv", index=False)
+    # v6's output, attached for the verdict: a reader that got every study backwards,
+    # with its raw answers beside it (which v7 must not resume from).
+    v6 = inputs / "labels-llm"
+    v6.mkdir()
+    pd.DataFrame([{"StudyInstanceUID": f"s{i}",
+                   **{f: 1 - i % 2 for f in labels},
+                   **{f"{f}__basis": "denied" if i % 2 else "asserted" for f in labels}}
+                  for i in range(6)]).to_csv(v6 / "labels_llm.csv", index=False)
+    (v6 / "llm_raw.jsonl").write_text("".join(
+        json.dumps({"StudyInstanceUID": f"s{i}", "parsed": None}) + "\n" for i in range(6)))
 
     import os
     os.environ["KNEE_INPUT_ROOT"], os.environ["KNEE_WORKING"] = str(inputs), str(working)
@@ -173,7 +270,7 @@ def test_whole_run_on_a_synthetic_mount(tmp_path, capsys):
                 for m in message_lists:
                     torn = "torn" in m[1]["content"]
                     out.append(json.dumps({"language": "english",
-                                           **{f: ("present" if torn else "absent")
+                                           **{f: ("present_major" if torn else "absent")
                                               for f in namespace["FIELDS"]}}))
                 return out
             return generate
@@ -184,11 +281,17 @@ def test_whole_run_on_a_synthetic_mount(tmp_path, capsys):
         del os.environ["KNEE_INPUT_ROOT"], os.environ["KNEE_WORKING"]
 
     printed = capsys.readouterr().out
-    saved = pd.read_csv(working / "labels_llm.csv")
+    saved = pd.read_csv(working / "labels_llm2.csv")
+    assert not (working / "labels_llm.csv").exists()     # v6's file name is never overwritten
     assert len(saved) == 4                               # GOLD_ONLY: the 4 labelled studies
-    assert (saved["llm_status"] == "ok").all()
+    assert (saved["llm_status"] == "ok").all()           # read afresh, not resumed from v6's answers
+    assert set(saved["ACL__grade"].fillna("")) == {"major", ""}
     assert "LABEL QUALITY ON THE 4 EXPERT-LABELLED STUDIES" in printed
     assert "source A: labels-from-reports/labels_from_reports.csv  (our rule reader)" in printed
+    assert "labels-llm/labels_llm.csv  (v6: the labels we train on now)" in printed
+    assert "PAIRED COMPARISON WITH v6" in printed and "VERDICT: PASS" in printed
+    assert "ahead in 100% of redraws" in printed   # one-class redraws are dropped, not losses
+    assert "speed:" in printed
     assert "HYPOTHESIS: meniscal degeneration" in printed
     assert "1.000" in printed                            # the stand-in reads these perfectly
 
@@ -319,3 +422,33 @@ def test_old_retry_inside_except_would_fail_this_check():
 
     old_split([1, 2])
     assert alive_at_retry[0] is True
+
+
+def test_after_an_overflow_later_groups_start_at_the_size_that_fitted(llm):
+    sizes, shrunk = [], []
+
+    def run(items):
+        if len(items) > 8:
+            raise MemoryError
+        sizes.append(len(items))
+        return list(items)
+
+    out = llm.split_on_oom(run, list(range(16)), lambda e: isinstance(e, MemoryError),
+                           on_split=lambda *_: None, shrink=shrunk.append)
+    assert out == list(range(16)) and sizes == [8, 8] and shrunk == [8]
+    assert [len(g) for g in llm.capped_groups(list(range(16)), 8)] == [8, 8]
+    assert [len(g) for g in llm.capped_groups(list(range(5)), None)] == [5]
+    assert llm.capped_groups([], None) == []
+
+
+def test_resume_names_the_file_it_resumed_from(llm, tmp_path):
+    llm.find_files.__globals__["INPUT_ROOT"] = tmp_path
+    llm.load_done.__globals__["WORKING"] = tmp_path / "working"
+    (tmp_path / "earlier").mkdir()
+    (tmp_path / "earlier" / llm.RAW).write_text(
+        json.dumps({"StudyInstanceUID": "a", "parsed": None, "reader": llm.READER}) + "\n"
+        + json.dumps({"StudyInstanceUID": "b", "parsed": None, "reader": "another"}) + "\n")
+    said = []
+    llm.load_done(report=said.append)
+    assert said == [f"  resuming from {tmp_path / 'earlier' / llm.RAW}: 1 answers by this reader,"
+                    " 1 by another reader ignored"]

@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15; next, label reader v7 (a larger model, graded answers), trial first, Section 12.10. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -1288,6 +1288,61 @@ memory fix changed no answers.
    wrongly attached version is visible on the first line.
 4. Print the right "Next" advice after a full run (v6 prints the trial's advice
    whatever the run was).
+
+Items 1 to 3 are in v7 (Section 12.10); item 4 became a plain instruction to paste
+the output back before starting anything.
+
+### 12.10 Version 7: a larger reader and graded answers (L11, trial next)
+
+**Why labels, and why now.** After T6 the last four image experiments (DINOv2,
+adding the old models, re-centring the crop, more slices) all came in flat. The
+labels are the other input, and our label table agrees with the 58 at target AUC
+0.837, where another team's best public table reaches 0.899 (Section 15.6).
+
+**What to expect, honestly.** The same team measured what better labels were
+worth to a strong model: moving from their 0.855 table to the 0.899 one raised its
+gold-58 AUC by only **+0.006** (Synovitis +0.067). Our own swap from the rule
+reader to the language model was worth +0.125, but that started from much worse
+labels (0.760). So the likely gain from here is small, possibly below what the
+58 can see. I recommended this step without saying so: mistake 40. It is still
+worth one cheap trial, because the trial decides whether the expensive part
+happens at all.
+
+**What v7 changes** (`labels_llm.py v7`):
+
+| Change | Why | Rejected alternative |
+|---|---|---|
+| **Qwen3-14B, stored in 4 bits** (about 10 GB) instead of Qwen3-8B in 16 bits | a larger model reads negation, hedging and many languages more reliably (to be measured) | 14B in 16 bits needs about 30 GB, more than two T4s hold. 8 bits is known to run slowly on T4s. Qwen3-32B in 4 bits fits (about 18 GB) but downloads about 65 GB and reads about twice as slowly (estimates). Thinking mode writes several times more text per report, so several times the GPU hours |
+| **Graded answers:** `present_major` (moderate, large, complete, severe, or no size given) and `present_minor` (trace, small, mild, partial, low-grade) | only ORDER matters to AUC, and v6 tied a trace effusion with a large one. Effusion is v6's worst finding (target AUC 0.674) | a separate size field for every finding: twice the answer length |
+| **New file names** `labels_llm2.csv` and `labels_llm2_raw.jsonl`, and every answer records the reader that wrote it | the trial needs v6's output attached for the comparison. With v6's file name, v7 would have **resumed from v6's answers** and skipped every report, and the "new" labels would have been v6's | overwriting v6's file |
+| **A verdict against v6**, paired bootstrap on the 58 | the rule is applied by the script, not by eye after the fact | comparing two separate macro numbers, which ignores that both readers are scored on the same 58 |
+| Three speed and safety fixes promised in 12.9 | a longer run makes them matter more: after an overflow, later groups start at the size that fitted; time left comes from the recent speed; the first lines name the file resumed from | |
+
+The grade rides in its own column (`{finding}__grade`). The basis column keeps
+v6's format, so training reads v7's file with no change, and nothing uses the
+grades until a later, separate decision. The grade scores (major 1.0, minor 0.8,
+no grade 0.9, hedged 0.6) were fixed before the first run. The graded idea came
+from a macro number on the 58 (Effusion 0.674), not from reading individual
+studies' errors.
+
+**The plan, with every rule set before its result:**
+
+| Stage | GPU | Goes ahead only if |
+|---|---|---|
+| 1. Trial: v7 reads the 58 (Internet ON) | about 30 min | always |
+| 2. Full run: all 4,407 | about 8 to 14 h (an estimate; the trial prints its own), possibly two sessions, which resume | stage 1: v7's macro target AUC beats v6's (0.837) by **at least 0.02** and the paired 95% interval stays above zero. The rule judges the ungraded score, the one training would use |
+| 3. T8 fold 0: the T6 recipe, only `LABELS_FILE = "labels_llm2.csv"` changed | about 1.5 h | stage 2 finishes with few unreadable replies |
+| 4. T8 folds 1 to 4, then submit T6 + T8 | about 5.5 h | stage 3: the average of T6 fold 0 and T8 fold 0 beats T6 fold 0 on the 58 by **at least 0.01**, paired, interval above zero |
+
+**Why stage 4 is judged on the 58, not the 870.** The 870's "truth" is itself
+report labels. Scored with v6's labels it favours T6, which learned them; scored
+with v7's it favours T8. Only the 58 are neutral. A paired comparison on them
+narrows the noise to roughly plus or minus 0.0075 (E4's interval), which is why
+the margin here is 0.01 rather than 0.02. Stage 4 judges the average because
+T6 + T8 is what would be submitted.
+
+**Total if every gate passes:** about 16 to 22 GPU hours, within a week's
+allowance, with the deadline on 22 October.
 
 
 ---
@@ -2976,6 +3031,7 @@ you will meet again.
 | 37 | Read one fold's PF OA (0.830) as the pattern and called fold 0's 0.786 noise | the submission's table showed four of five folds near 0.79 and the average at 0.807, below T3's 0.830 | Judge a pattern on every fold, not the one that happens to be printed. The training script now prints every fold's per-finding scores (train_windows v2) |
 | 38 | Set a decision rule with no margin ("submit if the ensemble beats 0.901") | the ensemble scored 0.902: the rule fired on a difference of 0.001, which is noise | A rule needs a margin at least as large as the yardstick's noise (about 0.02 on the 58), or it decides by chance. When the 58 cannot decide, say so and use the bigger yardstick |
 | 39 | Relied on an end-to-end parity test whose synthetic scans could not tell two crop centres apart | a deliberate bug (the submission ignoring the crop centre) passed the test | A check only catches a difference its test data can show. Break the code on purpose and make sure the test fails; if it does not, change the test data |
+| 40 | Recommended "better labels" as the likely source of the remaining gap without checking what the guide already recorded | Section 15.6 held another team's measurement: much better labels moved a strong model by only +0.006 | Before recommending an experiment, look up what has already been measured about it, and state the expected size of the gain beside the cost |
 
 ---
 
@@ -3001,6 +3057,7 @@ you will meet again.
 | Training T3 on the v6 cache (train v7) | done, submitted | REAL AUC **0.868**, public leaderboard **0.893** (T2: 0.874 / 0.886): about the same, the best public score so far |
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
+| Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | **built; trial next** | full run only if it beats v6's 0.837 by at least 0.02 on the 58, paired interval above zero |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
@@ -3019,6 +3076,8 @@ by a submission. One change at a time, and every result goes into
 1. **Done: language-model labels.** REAL AUC 0.749 to 0.874, public leaderboard
    0.754 to 0.886 (Sections 14.10 and 15.4). From here on, `labels_llm.csv` is
    the default label file, and 0.874 / 0.886 is the baseline to beat.
+   **Next: label reader v7** (Section 12.10), gated at every stage; the expected
+   gain is small (about +0.006 in another team's measurement).
 2. **Rebuild the image input** (preprocessing v4 built, Section 13.9):
    - **T3: more pixels on the knee.** 224 pixels on a fixed 0.71 mm grid, cropped
      around the knee, instead of the whole image shrunk to 160. Trial, full run,
