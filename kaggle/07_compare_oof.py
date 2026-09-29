@@ -28,13 +28,23 @@
 # stays above zero. Otherwise T7 is closed.
 #
 # It prints scores only; no labels or predictions are shown or saved.
+#
+# v2: a second question, "does run B beat run A?". Set BASELINE to part of the
+# baseline run's folder name, and JUDGE to the yardstick the rule names:
+#   JUDGE = "derived"  when both runs learned the same labels (then the 870 are fair)
+#   JUDGE = "real"     when the challenger learned different targets, e.g. a taught
+#                      model (T9): its derived AUC is flattered, so only the 58 judge
+# T9's rule (guide 15.7): BASELINE = "knee-model-t6-fold0", JUDGE = "real", MIN_GAIN = 0.01.
+# Attach: the competition, labels_llm, knee-model-t6-fold0, and the T9 notebook.
 # =============================================================================
-SCRIPT_VERSION = "07_compare_oof.py  v1  (2026-09-30)"
+SCRIPT_VERSION = "07_compare_oof.py  v2  (2026-09-30)"
 
 LABELS_FILE = "labels_llm.csv"
 BOOTSTRAP = 2000       # redraws of the studies
-MIN_GAIN = 0.005       # the average must beat the better single run by this much (the rule)
+MIN_GAIN = 0.01        # the gain the rule asks for (E4, the averaging question, used 0.005)
 SEED = 0
+BASELINE = "knee-model-t6-fold0"   # "" = v1's question: does averaging the runs help?
+JUDGE = "real"         # "real" (the 58) or "derived" (the fold's held-out studies)
 
 import os
 import re
@@ -95,6 +105,19 @@ def macro_auc(truth, scores, rows=None):
         values.append(auc(t[keep], s[keep]))
     values = np.array(values)
     return float(np.nanmean(values)) if np.isfinite(values).any() else np.nan, values
+
+
+def paired_gain(truth, new, old, rng):
+    """new minus old macro AUC on the same studies, with a paired bootstrap 95% interval."""
+    gain = macro_auc(truth, new)[0] - macro_auc(truth, old)[0]
+    draws = []
+    for _ in range(BOOTSTRAP):
+        rows = rng.integers(0, len(truth), len(truth))
+        draws.append(macro_auc(truth, new, rows)[0] - macro_auc(truth, old, rows)[0])
+    draws = np.array(draws)
+    draws = draws[np.isfinite(draws)]            # a redraw with nothing scoreable has no answer
+    low, high = np.percentile(draws, [2.5, 97.5])
+    return gain, float(low), float(high), float(np.mean(draws > 0))
 
 
 def compare(title, truth, runs, rng):
@@ -175,21 +198,43 @@ for fold, found in sorted(folds.items()):
     for j, label in enumerate(LABELS):
         basis = reports.reindex(studies)[f"{label}__basis"].fillna("no_text")
         derived[:, j] = basis.map(HARD).to_numpy(dtype=float)      # no_text -> NaN: not scored
+    if BASELINE and JUDGE == "real":
+        print("  (the derived section is shown for information only: a taught model's derived AUC is"
+              " flattered, so the verdict uses the 58)")
     gain, low = compare("DERIVED AUC on fold %d's held-out studies (the steadier yardstick)" % fold,
                         derived, {name: f.loc[studies, LABELS].to_numpy(float) for name, f in frames.items()},
                         rng)
 
+    yardsticks = {"derived": (derived, {name: f.loc[studies, LABELS].to_numpy(float)
+                                         for name, f in frames.items()})}
     real = {}
     for name, path in found.items():
         real_path = path.parent / f"real_fold{fold}.csv"
         if real_path.exists():
             real[name] = pd.read_csv(real_path, dtype={ID: str}).set_index(ID).reindex(truth_real.index)
     if len(real) == len(found):
-        compare("REAL AUC on the 58 expert-labelled studies (noisy: about 0.02)", truth_real.to_numpy(),
-                {name: f[LABELS].to_numpy(float) for name, f in real.items()}, rng)
+        yardsticks["real"] = (truth_real.to_numpy(), {name: f[LABELS].to_numpy(float) for name, f in real.items()})
+        compare("REAL AUC on the 58 expert-labelled studies (noisy: about 0.02)", *yardsticks["real"], rng)
 
     print("\n" + "-" * 78)
-    if gain >= MIN_GAIN and low > 0:
+    if BASELINE:
+        base = [name for name in found if BASELINE in name]
+        if len(base) != 1:
+            raise ValueError(f"BASELINE {BASELINE!r} must match exactly one attached run; matches {base}"
+                             f" among {list(found)}")
+        if JUDGE not in yardsticks:
+            raise FileNotFoundError(f"JUDGE = {JUDGE!r} needs real_fold{fold}.csv beside every run's oof file")
+        truth, scores = yardsticks[JUDGE]
+        for name in scores:
+            if name == base[0]:
+                continue
+            gain, low, high, wins = paired_gain(truth, scores[name], scores[base[0]], rng)
+            passed = gain >= MIN_GAIN and low > 0
+            print(f"VERDICT (fold {fold}, judged on {'the 58' if JUDGE == 'real' else 'the held-out fold'}):"
+                  f" {name} minus {base[0]} = {gain:+.4f}, 95% interval [{low:+.4f}, {high:+.4f}],"
+                  f" ahead in {wins:.0%} of redraws.\n  {'PASS' if passed else 'FAIL'}: the rule asks for at"
+                  f" least {MIN_GAIN} with the interval above zero.")
+    elif gain >= MIN_GAIN and low > 0:
         print(f"VERDICT (fold {fold}): the average beats the better run by {gain:+.4f}, and the bootstrap"
               " keeps the gain above zero. Worth training the other folds as ensemble members.")
     elif gain > 0:

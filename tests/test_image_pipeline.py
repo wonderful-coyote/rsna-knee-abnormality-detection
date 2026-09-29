@@ -1438,14 +1438,21 @@ def _oof_inputs(root, same):
             folder / "real_fold0.csv", index=False)
 
 
+def _run_compare(tmp_path, settings):
+    source = configure(COMPARE.read_text(), settings)
+    (tmp_path / "compare.py").write_text(source)
+    return subprocess.run([sys.executable, str(tmp_path / "compare.py")], capture_output=True, text=True,
+                          timeout=300, env={**os.environ, "KNEE_INPUT_ROOT": str(tmp_path / "input")})
+
+
 @pytest.mark.parametrize("same", [False, True])
 def test_compare_oof_says_whether_an_average_helps(tmp_path, same):
     _oof_inputs(tmp_path / "input", same)
-    result = subprocess.run([sys.executable, str(COMPARE)], capture_output=True, text=True, timeout=300,
-                            env={**os.environ, "KNEE_INPUT_ROOT": str(tmp_path / "input")})
+    result = _run_compare(tmp_path, {'BASELINE = "knee-model-t6-fold0"': 'BASELINE = ""',
+                                     "MIN_GAIN = 0.01 ": "MIN_GAIN = 0.005 "})
     assert result.returncode == 0, result.stderr[-3000:]
     out = result.stdout
-    assert out.startswith("07_compare_oof.py  v1")
+    assert out.startswith("07_compare_oof.py  v2")
     assert "FOLD 0: knee-model-t6-fold0, knee-model-t7-fold0" in out
     assert "DERIVED AUC on fold 0's held-out studies" in out and "REAL AUC on the 58" in out
     if same:                                   # identical opinions: averaging cannot help
@@ -1453,6 +1460,31 @@ def test_compare_oof_says_whether_an_average_helps(tmp_path, same):
         assert "(Spearman, mean over findings): 1.000" in out
     else:                                      # independent mistakes: the average helps, clearly
         assert "Worth training the other folds" in out
+
+
+@pytest.mark.parametrize("better", [True, False])
+def test_compare_oof_judges_a_challenger_on_the_58(tmp_path, better):
+    # T9's rule: the challenger must beat the baseline on the 58 by MIN_GAIN, paired.
+    root = tmp_path / "input"
+    _oof_inputs(root, same=False)
+    real = pd.read_csv(root / "knee-model-t7-fold0" / "real_fold0.csv")
+    truth = pd.read_csv(next(root.glob("competitions/*/train.csv"))).dropna(subset=[LABELS[0]])
+    rng = np.random.default_rng(5)
+    noise = 0.15 if better else 1.0                       # a much better ranker, or an equal one
+    real[LABELS] = truth[LABELS].to_numpy() + rng.normal(0, noise, (len(real), len(LABELS)))
+    real.to_csv(root / "knee-model-t7-fold0" / "real_fold0.csv", index=False)
+    result = _run_compare(tmp_path, {})
+    assert result.returncode == 0, result.stderr[-3000:]
+    out = result.stdout
+    assert "derived section is shown for information only" in out
+    assert "judged on the 58): knee-model-t7-fold0 minus knee-model-t6-fold0 = " in out
+    assert ("PASS" if better else "FAIL") + ": the rule asks for at least 0.01" in out
+
+
+def test_compare_oof_baseline_must_match_one_run(tmp_path):
+    _oof_inputs(tmp_path / "input", same=False)
+    result = _run_compare(tmp_path, {'BASELINE = "knee-model-t6-fold0"': 'BASELINE = "knee-model"'})
+    assert result.returncode != 0 and "must match exactly one attached run" in result.stderr
 
 
 # --- finding inputs without walking the DICOM folders ----------------------------------

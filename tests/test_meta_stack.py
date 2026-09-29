@@ -25,7 +25,7 @@ LABELS = ["ACL", "MCL", "Medial Meniscus", "Lateral Meniscus", "Medial OA", "Lat
           "Effusion", "Synovitis", "Baker's", "Contusion", "Fracture"]
 
 
-def write_header(path, age, sex):
+def write_header(path, age, sex, patient=""):
     from pydicom.dataset import FileDataset, FileMetaDataset
     from pydicom.uid import ExplicitVRLittleEndian, generate_uid
 
@@ -38,6 +38,8 @@ def write_header(path, age, sex):
     ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
     ds.Modality = "MR"
     ds.PatientAge = age
+    if patient:
+        ds.PatientID = patient
     ds.PatientSex = sex
     ds.MagneticFieldStrength = 1.5
     ds.Manufacturer = "ACME"
@@ -63,8 +65,11 @@ def make_mount(root, n=400, n_gold=58, duplicate_fold=False):
                      **{label: truth[k, j] if gold else np.nan for j, label in enumerate(LABELS)}})
         series.append({ID: study, "SeriesInstanceUID": f"{study}.1", "Fluid_Sensitive": 1,
                        "Fat_Suppression": 1, "Anatomical_Plane": "Sagittal"})
+        # One patient per study, except: s0 and s1 are one patient (folds 0 and 1),
+        # and the first expert-labelled study shares a patient with s2.
+        patient = {"s1": "P0", "g0": "P2"}.get(study, "P" + study[1:] if study.startswith("s") else "G" + study[1:])
         write_header(comp / "train_series" / study / f"{study}.1" / "1.dcm",
-                     f"{int(age[k]):03d}Y", "F" if k % 2 else "M")
+                     f"{int(age[k]):03d}Y", "F" if k % 2 else "M", patient)
     comp.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(comp / "train.csv", index=False)
     pd.DataFrame(series).to_csv(comp / "train_series.csv", index=False)
@@ -110,7 +115,17 @@ def output(tmp_path_factory):
 
 
 def test_prints_its_version_first(output):
-    assert output[0].startswith("08_meta_and_stack.py  v1")
+    assert output[0].startswith("08_meta_and_stack.py  v2")
+
+
+def test_patients_with_several_studies_are_counted_without_printing_ids(output):
+    out, working = output
+    assert "PatientID usable in 458 of 458 studies" in out
+    assert "456 distinct patients; 2 have 2+ studies (4 studies); largest group 2" in out
+    assert "of the 58 expert-labelled studies, 1 share a patient with a report-labelled study" in out
+    assert "patients whose studies sit in DIFFERENT folds: 1" in out
+    assert "P0" not in out and "P2" not in out
+    assert "patient_id" in pd.read_csv(working / "meta.csv").columns
 
 
 def test_lists_the_surviving_tags_and_reads_age_and_sex(output):

@@ -1703,6 +1703,20 @@ It is recorded as a lead, not a result. Any test of it would be judged on these 
 <li><strong>Pooling cross-fitted folds costs AUC that does not exist.</strong> Each fold is scored by its own stacker, and each stacker has its own offset and scale. Ranking all folds together mixes five scales. On synthetic data, a stacker given nothing but a finding&#39;s own prediction lost 0.004 pooled and nothing fold by fold. The real submission uses one stacker, so the comparison is now made fold by fold (mistake 41).</li>
 <li><strong>A stacker dilutes findings whose own head is already right.</strong> Each finding&#39;s model also receives eleven other inputs, and on a few hundred rows their small, noisy weights cost 0.01 to 0.02 on the findings that had nothing to borrow. Each finding&#39;s own prediction is now scaled up before fitting, so the penalty barely touches it: trust your own head, and borrow only when the data insists. Measured fold by fold on the synthetic set, the remaining cost is under 0.01 on 80 rows per fold. The real folds have about 870.</li>
 </ul>
+
+<p><strong>First results (29-30 Sep):</strong></p>
+<div class="tbl"><table>
+<tr><th>Step</th><th>Result</th><th>Verdict</th></tr>
+<tr><td>M1</td><td>4,407 headers read, 0 unreadable, 83 distinct tags. <strong>Age: 0%</strong> (stripped everywhere), height and weight 0%. Sex 90%, field strength 95% (1.5 T 2,543; 3 T 1,601), vendor and model 100%, and <strong>PatientID</strong> present</td><td>no age, so no age prior. PatientID raised a new question (below)</td></tr>
+<tr><td>S1</td><td>cross-finding: derived <strong>-0.0020</strong> [-0.0027, -0.0013], the 58 +0.0007 [-0.0050, +0.0070]. With sex and field strength: derived -0.0016, the 58 -0.0036</td><td><strong>FAIL, closed.</strong> T6&#39;s twelve heads share one backbone, so what findings share is already inside the model. A second stage has nothing left to add</td></tr>
+<tr><td>T9 fold 0</td><td>REAL AUC <strong>0.902</strong> (T6 fold 0: 0.885, <strong>+0.017</strong>), rising every epoch (0.802 to 0.903), best at epoch 7. Per finding: ACL 0.940, MCL 0.932, Medial Meniscus 0.904, Lateral Meniscus 0.889, Medial OA 0.980, Lateral OA 0.851, PF OA 0.798, Effusion 0.856, Synovitis 0.834, Baker&#39;s 0.962, Contusion 0.926, Fracture 0.953. Derived 0.867 (flattered, not used). Mean training target 0.373 with the teacher against 0.298 from reports alone. 94 min</td><td><strong>one model now matches T6&#39;s five-fold ensemble (0.901).</strong> The rule also needs the paired interval above zero: <code>07_compare_oof.py v2</code> (BASELINE T6 fold 0, JUDGE the 58) runs next</td></tr>
+</table></div>
+<p><strong>A new check from M1: one patient, several studies?</strong> The headers keep PatientID. If one patient has several studies (both knees, or a repeat scan), two things could be flattered:</p>
+<ul>
+<li><strong>every REAL AUC so far</strong>, if any of the 58 share a patient with a study we trained on;</li>
+<li><strong>every derived AUC</strong>, if a patient&#39;s studies sit in different folds.</li>
+</ul>
+<p><code>08_meta_and_stack.py v2</code> counts both, printing counts only and never an ID. If the 58 are linked to training studies, the numbers above would need re-reading. It is cheap enough to settle before any more GPU time.</p>
 </section>
 
 <!-- PART V -->
@@ -1810,7 +1824,7 @@ It is recorded as a lead, not a result. Any test of it would be judged on these 
 <tr><td>Submission (v3)</td><td>submitted</td><td><strong>public leaderboard 0.754</strong> (REAL AUC was 0.749); leaders at 0.956 to 0.959</td></tr>
 <tr><td>Language-model labels (v6)</td><td><strong>all 4,407 done</strong>, 0 unreadable</td><td>macro F1 <strong>0.751</strong>, target AUC <strong>0.837</strong> on the 58 (rule reader 0.650 / 0.760)</td></tr>
 <tr><td>Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10)</td><td>trial done; <strong>failed its rule, closed</strong></td><td>target AUC <strong>0.832</strong> on the 58 against v6&#39;s 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only</td></tr>
-<tr><td>Programme to break 0.916: M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5)</td><td><strong>built; runs next</strong></td><td>rules set before any result (see &quot;Breaking 0.916&quot; in Chapter 15)</td></tr>
+<tr><td>Programme to break 0.916: M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5)</td><td>M1 done (no age); <strong>S1 failed, closed</strong>; <strong>T9 fold 0 REAL 0.902</strong> (T6 fold 0 0.885), paired check next</td><td>T9&#39;s rule: &gt;= +0.01 on the 58, paired interval above zero</td></tr>
 </table></div>
 <p>The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline works end to end and our own measurement predicts the leaderboard. Retraining on the language-model labels raised the REAL AUC to 0.874 and the public leaderboard confirmed it at 0.886. The distance to the top has shrunk from about 0.2 to about 0.07.</p>
 </section>

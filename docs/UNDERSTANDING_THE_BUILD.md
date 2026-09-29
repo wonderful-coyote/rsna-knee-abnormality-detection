@@ -3031,6 +3031,25 @@ Dropped, with the evidence: longer training (T6's folds were flat by epochs 5 to
   insists. Measured fold by fold on the synthetic set, the remaining cost is
   under 0.01 on 80 rows per fold. The real folds have about 870.
 
+**First results (29-30 Sep):**
+
+| Step | Result | Verdict |
+|---|---|---|
+| M1 | 4,407 headers read, 0 unreadable, 83 distinct tags. **Age: 0%** (stripped everywhere), height and weight 0%. Sex 90%, field strength 95% (1.5 T 2,543; 3 T 1,601), vendor and model 100%, and **PatientID** present | no age, so no age prior. PatientID raised a new question (below) |
+| S1 | cross-finding: derived **-0.0020** [-0.0027, -0.0013], the 58 +0.0007 [-0.0050, +0.0070]. With sex and field strength: derived -0.0016, the 58 -0.0036 | **FAIL, closed.** T6's twelve heads share one backbone, so what findings share is already inside the model. A second stage has nothing left to add |
+| T9 fold 0 | REAL AUC **0.902** (T6 fold 0: 0.885, **+0.017**), rising every epoch (0.802 to 0.903), best at epoch 7. Per finding: ACL 0.940, MCL 0.932, Medial Meniscus 0.904, Lateral Meniscus 0.889, Medial OA 0.980, Lateral OA 0.851, PF OA 0.798, Effusion 0.856, Synovitis 0.834, Baker's 0.962, Contusion 0.926, Fracture 0.953. Derived 0.867 (flattered, not used). Mean training target 0.373 with the teacher against 0.298 from reports alone. 94 min | **one model now matches T6's five-fold ensemble (0.901).** The rule also needs the paired interval above zero: `07_compare_oof.py v2` (BASELINE T6 fold 0, JUDGE the 58) runs next |
+
+**A new check from M1: one patient, several studies?** The headers keep
+PatientID. If one patient has several studies (both knees, or a repeat scan),
+two things could be flattered:
+- **every REAL AUC so far**, if any of the 58 share a patient with a study we
+  trained on;
+- **every derived AUC**, if a patient's studies sit in different folds.
+
+`08_meta_and_stack.py v2` counts both, printing counts only and never an ID.
+If the 58 are linked to training studies, the numbers above would need
+re-reading. It is cheap enough to settle before any more GPU time.
+
 ---
 
 # PART V. ENGINEERING DISCIPLINE
@@ -3160,7 +3179,7 @@ you will meet again.
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 | Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | trial done; **failed its rule, closed** | target AUC **0.832** on the 58 against v6's 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only |
-| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | **built; runs next** | rules set before any result (Section 15.7) |
+| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902** (T6 fold 0 0.885), paired check next | T9's rule: >= +0.01 on the 58, paired interval above zero |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline

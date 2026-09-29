@@ -39,7 +39,11 @@
 # shown. meta.csv (per-study age, sex, field strength) is saved to the
 # notebook's output for later use; it never leaves Kaggle.
 # =============================================================================
-SCRIPT_VERSION = "08_meta_and_stack.py  v1  (2026-09-29)"
+SCRIPT_VERSION = "08_meta_and_stack.py  v2  (2026-09-30)"
+# v2: also reads PatientID and checks whether one patient has several studies,
+# and whether any of the 58 share a patient with the report-labelled studies
+# (which would flatter every REAL AUC so far) or folds share patients (which
+# would flatter every derived AUC). v1 found age stripped from every header.
 
 LABELS_FILE = "labels_llm.csv"
 BOOTSTRAP = 1000       # redraws of the studies
@@ -187,6 +191,7 @@ def read_headers(comp, studies, series, limit=None):
             tag_counts[keyword] = tag_counts.get(keyword, 0) + 1
         values = {key: getattr(ds, key, None) for key in WANTED}
         rows.append({ID: study,
+                     "patient_id": str(getattr(ds, "PatientID", "") or "").strip(),
                      "age": parse_age(values["PatientAge"]),
                      "sex": str(values["PatientSex"] or "").strip().upper()[:1],
                      "height_m": to_float(values["PatientSize"]),
@@ -196,6 +201,29 @@ def read_headers(comp, studies, series, limit=None):
         if n and n % 1000 == 0:
             print(f"  {n} headers read ({time.time() - started:.0f} s)")
     return pd.DataFrame(rows), tag_counts, failed
+
+
+def patient_links(meta, gold_ids):
+    """How studies group by PatientID. Counts only: no ID is printed.
+
+    Returns printable lines and the study -> patient map for the fold check.
+    A PatientID that equals the StudyInstanceUID, or is blank, links nothing.
+    """
+    ids = meta.set_index(ID)["patient_id"].fillna("").astype(str)
+    usable = ids[(ids != "") & (ids != ids.index.to_series())]
+    lines = [f"PatientID usable in {len(usable)} of {len(ids)} studies"]
+    if usable.empty:
+        return {"lines": lines + ["nothing to link"], "patient": usable}
+    sizes = usable.value_counts()
+    shared = sizes[sizes > 1]
+    lines.append(f"{usable.nunique()} distinct patients; {len(shared)} have 2+ studies"
+                 f" ({int(shared.sum())} studies); largest group {int(sizes.max())}")
+    gold = usable[usable.index.isin(gold_ids)]
+    others = set(usable[~usable.index.isin(gold_ids)])
+    linked = int(gold.isin(others).sum())
+    lines.append(f"of the 58 expert-labelled studies, {linked} share a patient with a report-labelled study"
+                 + ("   <- every REAL AUC so far may be flattered" if linked else ""))
+    return {"lines": lines, "patient": usable}
 
 
 def logit(p):
@@ -303,10 +331,11 @@ for start in range(0, len(common), 5):
 print("\n  the tags that could carry patient facts:")
 for key in WANTED:
     print(f"    {key:24} in {tag_counts.get(key, 0) / max(read, 1):6.1%} of studies")
-for column in ("age", "sex", "height_m", "weight_kg", "field_t", "manufacturer"):
+for column in ("patient_id", "age", "sex", "height_m", "weight_kg", "field_t", "manufacturer"):
     if column not in meta:
-        meta[column] = np.nan if column != "sex" else ""
+        meta[column] = np.nan if column not in ("sex", "patient_id") else ""
 meta["sex"] = meta["sex"].fillna("")
+meta["patient_id"] = meta["patient_id"].fillna("").astype(str)
 coverage = {"age": float(meta["age"].notna().mean()), "sex": float(meta["sex"].isin(["F", "M"]).mean()),
             "field_t": float(meta["field_t"].notna().mean())}
 print(f"\n  usable values: age {coverage['age']:.1%}, sex {coverage['sex']:.1%},"
@@ -320,6 +349,14 @@ if "field_t" in meta and meta["field_t"].notna().any():
                                         meta["field_t"].round(1).value_counts().head(5).items()})
 meta.to_csv(WORKING / "meta.csv", index=False)
 print("  saved meta.csv")
+
+# -----------------------------------------------------------------------------
+# PART 1b: does one patient appear in several studies?
+# -----------------------------------------------------------------------------
+print("\n" + "=" * 78 + "\n  PART 1b: PATIENTS WITH MORE THAN ONE STUDY\n" + "=" * 78)
+linkage = patient_links(meta, set(train.loc[train[LABELS].notna().any(axis=1), ID]))
+for line in linkage["lines"]:
+    print("  " + line)
 
 # -----------------------------------------------------------------------------
 # PART 2: does age alone predict the findings?
@@ -364,6 +401,11 @@ oof = pd.concat([pd.read_csv(paths[0], dtype={ID: str}).assign(fold=fold)
 real_paths = [paths[0].parent / f"real_fold{fold}.csv" for fold, paths in sorted(oof_paths.items())]
 real = [pd.read_csv(p, dtype={ID: str}).set_index(ID).reindex(gold.index)[LABELS].to_numpy(float)
         for p in real_paths if p.exists()]
+patient = linkage["patient"].reindex(oof.index).dropna()
+folds_of = oof.loc[patient.index, "fold"]
+crossing = [pid for pid, group in folds_of.groupby(patient.to_numpy()) if group.nunique() > 1]
+print(f"  patients whose studies sit in DIFFERENT folds: {len(crossing)}"
+      + ("   <- derived AUC is flattered for those studies" if len(crossing) else ""))
 print(f"  T6 held-out predictions: {len(oof)} studies in folds {sorted(oof_paths)};"
       f" predictions on the 58 from {len(real)} fold model(s), averaged as the submission does")
 
