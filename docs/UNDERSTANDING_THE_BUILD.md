@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15; label reader v7 (a larger model, graded answers) read no better than v6 on the 58 (0.832 against 0.837) and was closed after its trial, Section 12.10. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15; label reader v7 (a larger model, graded answers) read no better than v6 on the 58 (0.832 against 0.837) and was closed after its trial, Section 12.10; next, the programme in Section 15.7 (header facts and stacking, then self-teaching). Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2978,6 +2978,59 @@ slices) that other teams' measurements put about 0.05 below the proven family.
 Single changes of that kind moved us by less than the noise, which is why
 T3, T4 and T5 read as null or negative.
 
+### 15.7 Breaking 0.916: the programme (29 Sep)
+
+**The target, honestly.** The owner's aim is 0.965. That is above every team on
+the board (the leaders were at 0.956 to 0.959, after 64 to 206 submissions each,
+on a public split of only about 400 studies). A perfect 1.0 is not reachable
+by anyone, because the expert labels themselves contain disagreement. So the
+programme promises a method, not a number: find every real source of gain,
+measure each one with a rule set before it runs, and keep only what passes.
+
+**A claim we could not confirm.** Another competitor's public write-up says the
+expert labels were made by two musculoskeletal radiologists plus an
+adjudicator, with severity-thresholded criteria and "on the fence" cases graded
+negative, and that report labels agree with them only about 82% of the time. The
+competition's Data tab (pasted by the owner, 29 Sep) says **nothing** about who
+labelled or how. So the claim is unverified. Our own 58 lean its way (graded
+answers ranked better in L11, Effusion most of all), but that is the same panel
+that suggested the idea. **Severity-matched training targets therefore stay a
+candidate, behind the ideas below, not the lead.**
+
+**What the Data tab does add** (recorded in `docs/COMPETITION.md`):
+- about 1,300 test studies, so the public board scores about 400;
+- prevalence is not guaranteed to match across train, public and private;
+- every DICOM keeps 86 allowlisted metadata tags.
+
+**The programme, cheapest first:**
+
+| Step | What | Why it could help | Judged by (rule set now) | Cost |
+|---|---|---|---|---|
+| M1 | `08_meta_and_stack.py` Part 1-2: which header tags survive; age alone as a predictor | if age is present, it is a strong prior for osteoarthritis, and PF OA and Lateral OA are our weakest findings | information only: it decides whether patient facts join S1 | CPU minutes |
+| S1 | same script, Part 3: a second-stage logistic regression per finding over all twelve T6 predictions (plus patient facts if present), cross-fitted by fold | findings travel together (effusion and synovitis, OA across compartments) | adopted only if derived AUC on the 4,349 gains >= 0.005 with the 95% interval above zero **and** the 58 do not fall | CPU minutes |
+| T9 | T6 retrained with **self-teaching**: target = 0.5 x report label + 0.5 x T6's held-out prediction (`train_windows v5`, `TEACHER_WEIGHT = 0.5`), fold 0 first | T6 (0.90 on the 58) already beats its labels (0.84); a teacher can supply what reports leave out (Fracture: 31% of expert labels, 7% of reports) | folds 1-4 only if T9 fold 0 beats T6 fold 0 on the 58 by >= 0.01, paired, interval above zero. Its derived AUC is flattered (the teacher saw this fold's labels), so it is not used | 1.5 GPU h, then 5.5 |
+| B1 | a bigger backbone at 384 px (ConvNeXt-Small, or CoAtNet as the leaders use) | the leaders' single model scores 0.91-0.92 on the 58, ours 0.885-0.891 | fold 0 against T6 fold 0 on the 870 (same labels, so fair): >= +0.005, interval above zero | about 3.5 GPU h a fold |
+| L2 | severity-matched targets (needs a graded full label run) | only if the protocol claim is confirmed, or B1 and T9 are exhausted | set when it is scheduled | 13 + 8.5 GPU h |
+| F | final assembly: every passing idea, several seeds, test-time augmentation | reliable small gains | leaderboard, two final picks | last week |
+
+Dropped, with the evidence: longer training (T6's folds were flat by epochs 5 to
+8) and more slices (T7).
+
+**Two lessons from building S1**, before it ever ran on real data:
+- **Pooling cross-fitted folds costs AUC that does not exist.** Each fold is
+  scored by its own stacker, and each stacker has its own offset and scale.
+  Ranking all folds together mixes five scales. On synthetic data, a stacker
+  given nothing but a finding's own prediction lost 0.004 pooled and nothing
+  fold by fold. The real submission uses one stacker, so the comparison is now
+  made fold by fold (mistake 41).
+- **A stacker dilutes findings whose own head is already right.** Each finding's
+  model also receives eleven other inputs, and on a few hundred rows their
+  small, noisy weights cost 0.01 to 0.02 on the findings that had nothing to
+  borrow. Each finding's own prediction is now scaled up before fitting, so the
+  penalty barely touches it: trust your own head, and borrow only when the data
+  insists. Measured fold by fold on the synthetic set, the remaining cost is
+  under 0.01 on 80 rows per fold. The real folds have about 870.
+
 ---
 
 # PART V. ENGINEERING DISCIPLINE
@@ -3080,6 +3133,7 @@ you will meet again.
 | 38 | Set a decision rule with no margin ("submit if the ensemble beats 0.901") | the ensemble scored 0.902: the rule fired on a difference of 0.001, which is noise | A rule needs a margin at least as large as the yardstick's noise (about 0.02 on the 58), or it decides by chance. When the 58 cannot decide, say so and use the bigger yardstick |
 | 39 | Relied on an end-to-end parity test whose synthetic scans could not tell two crop centres apart | a deliberate bug (the submission ignoring the crop centre) passed the test | A check only catches a difference its test data can show. Break the code on purpose and make sure the test fails; if it does not, change the test data |
 | 40 | Recommended "better labels" as the likely source of the remaining gap without checking what the guide already recorded | Section 15.6 held another team's measurement: much better labels moved a strong model by only +0.006 | Before recommending an experiment, look up what has already been measured about it, and state the expected size of the gain beside the cost |
+| 41 | Scored cross-fitted stackers by pooling all their folds into one ranking | caught on synthetic data before any run: a stacker using only each finding's own prediction lost 0.004, which a monotone rescaling cannot do within one fold | When different folds are scored by different fitted models, compare fold by fold; pooled rankings mix the models' scales and invent a loss (or a gain) |
 
 ---
 
@@ -3106,6 +3160,7 @@ you will meet again.
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 | Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | trial done; **failed its rule, closed** | target AUC **0.832** on the 58 against v6's 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only |
+| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | **built; runs next** | rules set before any result (Section 15.7) |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
@@ -3115,6 +3170,10 @@ leaderboard confirmed it at 0.886. The distance to the top has shrunk from about
 0.2 to about 0.07.
 
 ## Chapter 19. What to try next, roughly in order of value
+
+**Current order (29 Sep): the programme in Section 15.7** (M1, S1, T9, B1, then
+L2 and the final assembly). The list below is the earlier ranking, kept as the
+record of how we got here.
 
 **Re-ranked after the forum reading (Section 15.4).** Each change is judged by the
 REAL AUC first, since it tracked the leaderboard to within 0.005, then confirmed

@@ -89,6 +89,7 @@ def test_label_lists_agree_with_the_labels_script(mdl):
 @pytest.mark.parametrize("path", [KAGGLE / "labels_from_reports.py", PREPROCESS, TRAIN, SUBMIT,
                                   KAGGLE / "04_inspect_series.py",
                                   KAGGLE / "05_check_laterality.py", KAGGLE / "06_check_crop.py", KAGGLE / "07_compare_oof.py",
+                                  KAGGLE / "08_meta_and_stack.py",
                                   WINDOWS])
 def test_every_script_prints_its_version(path):
     # The user once ran a stale copy from an old browser tab. The first line of
@@ -1186,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v4")
+    assert out.startswith("train_windows.py  v5")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1236,6 +1237,68 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     submission = pd.read_csv(sub_out / "submission.csv")
     values = submission[LABELS].to_numpy()
     assert len(submission) == 3 and np.isfinite(values).all() and not np.allclose(values, 0.5)
+
+    # v5 self-teaching: the run above held out folds 0 and 1; a stand-in fold 2
+    # completes the teacher, which then teaches a new fold-0 model.
+    labelled = pd.read_csv(comp / "train.csv", dtype={ID: str})
+    gold_ids = set(labelled.loc[labelled[LABELS].notna().any(axis=1), ID])
+    pool_ids = [i for i in pd.read_csv(inputs / "labels_from_reports" / "labels_llm.csv", dtype={ID: str})[ID]
+                if i not in gold_ids]
+    held = set(oof[0][ID].astype(str)) | set(oof[1][ID].astype(str))
+    rest = [i for i in pool_ids if i not in held]
+    pd.DataFrame({ID: rest, **{label: 0.5 for label in LABELS}, "fold": 2}).to_csv(
+        trained / "oof_fold2.csv", index=False)
+    taught = tmp_path / "taught"
+    taught.mkdir()
+    teach = {**settings, "FOLDS = (0,) ": "FOLDS = (0,) ", "EPOCHS = 8": "EPOCHS = 1",
+             "TEACHER_WEIGHT = 0.0 ": "TEACHER_WEIGHT = 0.5 "}
+    out = run(WINDOWS, configure(WINDOWS.read_text(), teach), {**env, "KNEE_WORKING": str(taught)}, tmp_path)
+    assert f"they cover 100.0% of the {len(pool_ids)} studies" in out
+    assert "Targets = 0.50 x report + 0.50 x teacher" in out and "Judge this run on REAL AUC" in out
+    with_teacher, alone = map(float, re.search(
+        r"training targets with the teacher: mean ([\d.]+) \(report labels alone: ([\d.]+)\)", out).groups())
+    assert with_teacher != alone                        # the teacher really changed what was learned
+    saved = torch.load(taught / "knee_model_fold0.pt", map_location="cpu", weights_only=False)
+    assert saved["teacher_weight"] == 0.5
+    # a second run's predictions for a fold make the teacher ambiguous: refused
+    (inputs / "another_run").mkdir()
+    (inputs / "another_run" / "oof_fold0.csv").write_text((trained / "oof_fold0.csv").read_text())
+    source = configure(WINDOWS.read_text(), teach)
+    (tmp_path / "teach.py").write_text(source)
+    result = subprocess.run([sys.executable, str(tmp_path / "teach.py")], capture_output=True, text=True,
+                            timeout=300, env={**env, "KNEE_WORKING": str(taught)})
+    assert result.returncode != 0 and "More than one run's held-out predictions" in result.stderr
+
+
+@pytest.fixture(scope="module")
+def teaching():
+    namespace = {"np": np}
+    source = WINDOWS.read_text()
+    for name in ("check_teacher", "blend_targets"):
+        exec(re.search(rf"def {name}\(.*?\n\n\n", source, re.S).group(0), namespace)
+    return namespace
+
+
+def test_teacher_targets_mix_report_and_teacher(teaching):
+    report_t = np.array([[0.95, 0.10], [0.02, 0.0]], np.float32)
+    report_w = np.array([[1, 1], [1, 0]], np.float32)            # study 2 has no report label for B
+    teacher = np.array([[0.40, 0.80], [0.60, 0.30]], np.float32)
+    t, w = teaching["blend_targets"](report_t, report_w, teacher, 0.5)
+    np.testing.assert_allclose(t, [[0.675, 0.45], [0.31, 0.30]], rtol=1e-6)   # no label: the teacher alone
+    assert (w == 1).all()
+    # a study the teacher never saw keeps its report target and weight
+    t, w = teaching["blend_targets"](report_t, report_w, np.full((2, 2), np.nan, np.float32), 0.5)
+    np.testing.assert_array_equal(t, report_t)
+    np.testing.assert_array_equal(w, report_w)
+
+
+def test_teacher_must_cover_every_fold_once(teaching):
+    check = teaching["check_teacher"]
+    assert check({0: ["a"], 1: ["b"]}, 2) == ["a", "b"]
+    with pytest.raises(FileNotFoundError, match=r"missing folds \[1\]"):
+        check({0: ["a"]}, 2)
+    with pytest.raises(ValueError, match="More than one run"):
+        check({0: ["a", "c"], 1: ["b"]}, 2)
 
 
 @pytest.mark.slow

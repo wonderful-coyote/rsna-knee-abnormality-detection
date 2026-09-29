@@ -27,6 +27,22 @@ decomposition, not the real schema. `config.resolve_labels()` reads the true
 columns off train.csv and raises if the count is not twelve. Trust that, not the
 constant.
 
+## From the Data tab (pasted by the owner, 29 Sep 2026)
+
+- **About 1,300 test studies**, of which the public leaderboard scores roughly
+  30% (about 400). The public score is therefore noisy at the 0.01 level.
+- **Prevalence is not guaranteed to be the same** across training, public and
+  private sets. AUC depends only on ranking, so this matters little to the
+  metric, but tuning to the public board is riskier than usual.
+- **Every DICOM is stripped to an allowlisted set of 86 metadata tags.** Which
+  tags survive (age? sex?) is measured by `kaggle/08_meta_and_stack.py`.
+- Transfer syntaxes are mixed: uncompressed Explicit and Implicit VR Little
+  Endian, JPEG Lossless, JPEG 2000.
+- The Data tab says **nothing** about who made the expert labels or how
+  borderline findings were graded. A competitor's write-up claims two MSK
+  radiologists plus an adjudicator with severity thresholds, "on the fence"
+  graded negative; that claim is unverified (guide Section 15.7).
+
 ## Metric
 
 Macro-averaged AUC-ROC. **All twelve labels are weighted equally.**

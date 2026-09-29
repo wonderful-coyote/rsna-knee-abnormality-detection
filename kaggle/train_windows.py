@@ -41,6 +41,20 @@
 #
 # The 58 expert-labelled studies are never trained on and never choose
 # anything: every fold picks its best epoch on its own held-out fold.
+#
+# SELF-TEACHING (v5, TEACHER_WEIGHT > 0). T6's five folds already predicted
+# every report-labelled study while it was held out (oof_fold<k>.csv), and
+# those predictions are better than the report labels they learned from (REAL
+# AUC 0.90 against the labels' 0.84 on the 58). With TEACHER_WEIGHT = w each
+# study's training target becomes (1 - w) x its report label + w x T6's
+# held-out prediction for it. The teacher can repair what reports leave out:
+# Fracture is in 31% of expert labels but 7% of reports.
+#   + Add Input -> Your Work -> T6's datasets (fold 0 and folds 1-4), and no
+#     other run's oof_fold<k>.csv: the script stops rather than guess.
+# The derived AUC printed during training is FLATTERED when a teacher is used:
+# the teacher for a training study was trained on the other folds, including
+# this fold's held-out studies and their labels. Judge a taught model on the
+# 58 (REAL AUC) and the leaderboard, never on its derived AUC.
 # =============================================================================
 #
 # PIPELINE for T6:
@@ -54,7 +68,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v4  (2026-09-30)"
+SCRIPT_VERSION = "train_windows.py  v5  (2026-09-29)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -72,6 +86,7 @@ PRETRAINED = True         # start from ImageNet-22k weights (needs Internet ON)
 CANONICALISE_LATERALITY = False   # T6 does not mirror left knees (the design it follows did not)
 TIME_BUDGET_MIN = 480     # stop before this many minutes (GPU sessions allow 540)
 SEED = 42                 # fixes the fold split and the random choices
+TEACHER_WEIGHT = 0.0      # 0: report labels only (T6). T9: 0.5 = half report label, half T6's prediction
 WORKERS = 4
 
 # ==== SHARED BLOCK: model ====================================================
@@ -498,6 +513,34 @@ HARD = {"asserted": 1.0, "hedged": 1.0, "implied_by_effusion": 1.0,
         "denied": 0.0, "suppressed": 0.0, "absent": 0.0, "mentioned_only": 0.0}
 
 
+def check_teacher(found, n_folds):
+    """{fold: [paths]} of attached oof_fold<k>.csv -> one path per fold, or a clear error."""
+    twice = {fold: [str(p) for p in paths] for fold, paths in found.items() if len(paths) > 1}
+    if twice:
+        raise ValueError(f"More than one run's held-out predictions for the same fold: {twice}."
+                         " Attach only the teacher's (T6's) datasets.")
+    missing = [fold for fold in range(n_folds) if fold not in found]
+    if missing:
+        raise FileNotFoundError(f"TEACHER_WEIGHT > 0 needs the teacher's oof_fold<k>.csv for every fold;"
+                                f" missing folds {missing}. + Add Input -> Your Work -> T6's datasets.")
+    return [found[fold][0] for fold in range(n_folds)]
+
+
+def blend_targets(report_t, report_w, teacher, weight):
+    """(1 - weight) x report target + weight x teacher, study by study.
+
+    Where the report gave no label (weight 0) the teacher alone is the target;
+    where the teacher has no prediction the report label stays as it was.
+    """
+    has = ~np.isnan(teacher).any(axis=1)
+    targets, weights = report_t.copy(), report_w.copy()
+    mixed = (1 - weight) * report_t + weight * np.nan_to_num(teacher)
+    labelled = report_w > 0
+    targets[has] = np.where(labelled[has], mixed[has], teacher[has])
+    weights[has] = 1.0
+    return targets.astype(np.float32), weights.astype(np.float32)
+
+
 def derived_targets(frame, table):
     """(targets, weights) arrays from the basis columns. no_text -> weight 0."""
     targets = np.zeros((len(frame), len(LABELS)), np.float32)
@@ -521,6 +564,22 @@ if bad:
     raise ValueError(f"FOLDS {bad} do not exist: folds are numbered 0 to {N_FOLDS - 1}.")
 print(f"{len(pool)} report-labelled studies in {N_FOLDS} folds of about {len(pool) // N_FOLDS};"
       f" this run trains fold(s) {list(FOLDS)}")
+
+TEACHER = None
+if TEACHER_WEIGHT > 0:
+    found = {}
+    for path in find_all(r"oof_fold(\d+)\.csv"):
+        found.setdefault(int(re.fullmatch(r"oof_fold(\d+)\.csv", path.name).group(1)), []).append(path)
+    paths = check_teacher(found, N_FOLDS)
+    TEACHER = pd.concat([pd.read_csv(p, dtype={ID: str}) for p in paths]).set_index(ID)[LABELS]
+    covered = pool[ID].isin(TEACHER.index).mean()
+    print(f"teacher: held-out predictions from {', '.join(str(p.parent.name) for p in paths)};"
+          f" they cover {covered:.1%} of the {len(pool)} studies. Targets = {1 - TEACHER_WEIGHT:.2f} x report"
+          f" + {TEACHER_WEIGHT:.2f} x teacher.")
+    print("  NOTE: with a teacher, the derived AUC below is flattered. Judge this run on REAL AUC.")
+    if covered < 0.9:
+        raise ValueError(f"The teacher covers only {covered:.1%} of the studies: it is probably not T6"
+                         " (a different fold split or label file).")
 
 
 class Caches:
@@ -632,6 +691,12 @@ def train_fold(fold, minutes_left):
     """Train one fold; save its best checkpoint and predictions. Returns a summary dict."""
     train_rows, valid_rows = pool[pool["fold"] != fold], pool[pool["fold"] == fold]
     train_t, train_w = derived_targets(train_rows, SOFT)
+    if TEACHER is not None:
+        teacher = TEACHER.reindex(train_rows[ID]).to_numpy(np.float32)
+        report_mean = float((train_t * train_w).sum() / max(train_w.sum(), 1))
+        train_t, train_w = blend_targets(train_t, train_w, teacher, TEACHER_WEIGHT)
+        print(f"  training targets with the teacher: mean {(train_t * train_w).sum() / max(train_w.sum(), 1):.3f}"
+              f" (report labels alone: {report_mean:.3f})")
     valid_t, valid_w = derived_targets(valid_rows, HARD)
     valid_t[valid_w == 0] = np.nan
     print(f"\n{'=' * 70}\n  FOLD {fold}: train {len(train_rows)}   validate on derived {len(valid_rows)}"
@@ -710,6 +775,7 @@ def train_fold(fold, minutes_left):
                         "n_slots": N_SLOTS, "second_series": SECOND_SERIES, "backbone": BACKBONE,
                         "canonicalise_laterality": CANONICALISE_LATERALITY,
                         "arch": f"{BACKBONE}-windows-v1", "epoch": epoch, "fold": fold,
+                        "teacher_weight": TEACHER_WEIGHT,
                         "n_folds": N_FOLDS, "derived_auc": derived_auc, "real_auc": real_auc,
                         "real_auc_per_label": real_per_label.tolist(),
                         "script_version": SCRIPT_VERSION}, path)
