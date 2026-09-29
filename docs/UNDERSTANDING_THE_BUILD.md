@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, and T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846), Section 14.15. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2494,6 +2494,32 @@ zero. Tested on synthetic runs: two with independent mistakes (the average
 helps, and the check says so) and two identical ones (it cannot, and the
 check says so); its AUC matches scikit-learn's, ties included.
 
+**The result (E4): close T7.**
+
+| On fold 0's 870 held-out studies | Derived AUC |
+|---|---|
+| T6 fold 0 | 0.8457 |
+| T7 fold 0 | 0.8486 |
+| **Average of the two** | **0.8508** |
+| Average minus T7 (paired bootstrap) | +0.0022, 95% interval [-0.0003, +0.0050]; ahead in 95% of redraws |
+| T6 minus T7 | -0.0028, 95% interval [-0.0077, +0.0024] |
+
+- **Probably real, but small.** The average is ahead in 95% of redraws, so
+  the gain is likely genuine, but at about 0.002 it is far below the 0.005
+  the rule asked for. Training T7's other four folds (about 6 GPU hours) for
+  that is poor value, so by the rule T7 is closed.
+- **The two runs think alike:** they rank the studies with a Spearman
+  correlation of 0.934, which is why averaging adds so little. Density
+  changed the pictures, not the model's opinion.
+- **The 58 had misled on Medial Meniscus.** On the 58 T7 looked 0.061 better
+  (0.879 to 0.940). On the 870 the two are identical (0.897 and 0.898). The
+  one "exciting" per-finding change was the 58's noise, exactly what the
+  about-0.02 warning is for. On the 870 T7's clearer gains are Lateral
+  Meniscus (+0.019) and Fracture (+0.017), both still small.
+- The lesson for method: saved held-out predictions plus a paired bootstrap
+  settle in two minutes of CPU what the 58 could not, for free. Every future
+  comparison should be made this way first.
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -2967,7 +2993,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T7: T6 with 18 slices per series (preprocess v9, train_windows v4) | fold 0 trained; **stopped by its rule** | fold 0 derived AUC 0.849 (T6 0.846; needed 0.856), REAL 0.890 (T6 0.885) | goes on if fold 0 derived AUC >= 0.856 (T6 0.846) |
+| T7: T6 with 18 slices per series (preprocess v9, train_windows v4) | fold 0 trained; **closed** (alone +0.003, averaged with T6 +0.002 on 870) | fold 0 derived AUC 0.849 (T6 0.846; needed 0.856), REAL 0.890 (T6 0.885) | goes on if fold 0 derived AUC >= 0.856 (T6 0.846) |
 | T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **done, submitted** | five folds averaged: REAL AUC **0.901**, public leaderboard **0.916**: **the best so far** | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907** (best until T6) |

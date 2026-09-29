@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-29 · T6, five folds averaged: REAL AUC 0.901, public leaderboard 0.916, the best so far; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring only moved the cut to the back, and T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846). Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-29 · T6, five folds averaged: REAL AUC 0.901, public leaderboard 0.916, the best so far; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar and averaging it with T6 added only +0.002 on 870 studies, so it is closed. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1507,6 +1507,15 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <div class="caveat"><b>Stopped by its rule</b>Density moved the steadier yardstick by 0.003 and the 58 by 0.005, both inside their noise, so T7&#39;s other folds are not trained and T6 stays the model. One finding moved a lot: Medial Meniscus 0.879 to 0.940, exactly where truly adjacent slices should help with thin tears, but on 58 studies that is suggestive, not proof, and Effusion and Synovitis fell by about as much as PF OA rose. 11.7 minutes an epoch, 94 in all.</div>
 <p>What T7 fold 0 may still offer is a different view for an ensemble: checkable on the 870 held-out studies from the two runs&#39; saved predictions, without training.</p>
 <div class="why"><b>The ensemble check (07_compare_oof.py)</b>Scores T6 fold 0, T7 fold 0 and their average on the same 870 held-out studies (and the 58), with a paired bootstrap: the studies are redrawn 2,000 times and every score recomputed on each redraw, both models always on the same studies, which cancels most of the noise. Rule set before running it: T7&#39;s other folds are trained only if the average beats the better single run by at least 0.005 on the 870 and the bootstrap&#39;s 95% interval stays above zero.</div>
+<div class="tbl"><table>
+<tr><th>On fold 0&#39;s 870 held-out studies</th><th class="r">Derived AUC</th></tr>
+<tr><td>T6 fold 0</td><td class="r">0.8457</td></tr>
+<tr><td>T7 fold 0</td><td class="r">0.8486</td></tr>
+<tr><td class="hl">Average of the two</td><td class="r hl">0.8508</td></tr>
+<tr><td>Average minus T7 (paired bootstrap)</td><td class="r">+0.0022 [-0.0003, +0.0050]</td></tr>
+</table></div>
+<div class="caveat"><b>Closed</b>Ahead in 95% of redraws, so probably real, but at about 0.002 far below the 0.005 the rule asked for: not worth 6 GPU hours. The runs rank studies alike (Spearman 0.934), which is why averaging adds so little. And the 58 had misled: T7&#39;s Medial Meniscus looked 0.061 better there, but on the 870 the two are identical (0.897 and 0.898). Saved held-out predictions plus a paired bootstrap settle in two minutes of CPU what the 58 cannot.</div>
+
 </section>
 
 <section class="ch col" id="c15">
@@ -1714,7 +1723,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td>Submission of that model (v3)</td><td>submitted</td><td><strong>public leaderboard 0.886</strong> (was 0.754)</td></tr>
 <tr><td>Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry)</td><td><strong>both caches built</strong> (27 and 22 min)</td><td>primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4%</td></tr>
 <tr><td>T4: second series per plane (train v8, submit v8)</td><td>trained</td><td>REAL AUC <strong>0.863</strong> (T3 0.868), derived 0.828 (T3 0.843): no better alone</td></tr>
-<tr><td>T7: T6 with 18 slices per series (preprocess v9, train_windows v4)</td><td>fold 0 trained; <strong>stopped by its rule</strong></td><td>fold 0 derived AUC 0.849 (T6 0.846; needed 0.856), REAL 0.890</td></tr>
+<tr><td>T7: T6 with 18 slices per series (preprocess v9, train_windows v4)</td><td>fold 0 trained; <strong>closed</strong> (alone +0.003, averaged +0.002 on 870)</td><td>fold 0 derived AUC 0.849 (T6 0.846; needed 0.856), REAL 0.890</td></tr>
 <tr><td>T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10)</td><td><strong>done, submitted</strong></td><td>five folds averaged: REAL AUC <strong>0.901</strong>, public leaderboard <strong>0.916</strong>: <strong>the best so far</strong></td></tr>
 <tr><td>T5: DINOv2-small backbone (train v9, submit v9)</td><td>trained</td><td>REAL AUC <strong>0.818</strong>, derived 0.783 (T3 0.868 / 0.843): <strong>clearly worse</strong>; ensemble check next</td></tr>
 <tr><td>Ensemble T2 + T3 + T4 (submit v8)</td><td>done, submitted</td><td>REAL AUC <strong>0.891</strong>, public leaderboard <strong>0.907</strong> (best until T6)</td></tr>
