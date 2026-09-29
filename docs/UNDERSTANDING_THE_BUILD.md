@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15; label reader v7 (a larger model, graded answers) read no better than v6 on the 58 (0.832 against 0.837) and was closed after its trial, Section 12.10; next, the programme in Section 15.7 (header facts and stacking, then self-teaching). Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15; label reader v7 (a larger model, graded answers) read no better than v6 on the 58 (0.832 against 0.837) and was closed after its trial, Section 12.10; the programme in Section 15.7 followed: stacking failed, but self-teaching (T9) passed on the 58 (+0.017 for one fold); its other four folds are next. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -3050,6 +3050,28 @@ two things could be flattered:
 If the 58 are linked to training studies, the numbers above would need
 re-reading. It is cheap enough to settle before any more GPU time.
 
+**The paired check (30 Sep): T9 PASSES.** `07_compare_oof v2`, judged on the 58:
+T9 fold 0 minus T6 fold 0 = **+0.0166**, 95% interval **[+0.0051, +0.0291]**,
+ahead in 100% of 2,000 redraws. The rule asked for at least 0.01 with the
+interval above zero, so **T9's folds 1 to 4 are trained next.**
+- **Gains are broad:** T9 is ahead on 9 of 12 findings on the 58. The largest
+  are Lateral Meniscus (+0.049), Synovitis (+0.049), Lateral OA (+0.039), MCL
+  (+0.032), Medial Meniscus (+0.025) and Medial OA (+0.016). It is behind on
+  Effusion (-0.017), Contusion (-0.007) and Baker's (-0.005), all small.
+- **Averaging T6 with T9 is worse than T9 alone** (the 58: -0.0066
+  [-0.0144, +0.0007]), so the student replaces its teacher rather than joining
+  it in an ensemble. The two rank studies alike (Spearman 0.946), which is
+  expected: one learned from the other.
+- **Patients (08 v2):** 4,407 distinct PatientIDs for 4,407 studies. No patient
+  has two studies, none of the 58 is linked to a training study, and no patient
+  spans two folds. Honest limit: if the IDs were re-drawn for every study
+  during anonymisation, a real repeat patient would be invisible to this check.
+  So it rules out visible linkage, not every linkage.
+
+**Rule for the next step, set now:** T9's five folds are submitted as one
+group. They become the entry if the public score beats T6's 0.916. The 58 are
+recomputed by the submission as a parity check, as always.
+
 ---
 
 # PART V. ENGINEERING DISCIPLINE
@@ -3179,7 +3201,7 @@ you will meet again.
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 | Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | trial done; **failed its rule, closed** | target AUC **0.832** on the 58 against v6's 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only |
-| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902** (T6 fold 0 0.885), paired check next | T9's rule: >= +0.01 on the 58, paired interval above zero |
+| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); folds 1-4 next | then submit T9's five folds; the entry if the public score beats 0.916 |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
