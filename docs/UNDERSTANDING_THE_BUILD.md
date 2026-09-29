@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, so a wider side-view crop is next. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, and T7 (18 slices per series instead of 12) is built, Section 14.15. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2396,6 +2396,52 @@ so far. The five-fold average adds on both yardsticks (+0.016 on the 58,
 +0.005 on the board).
 
 
+### 14.15 T7: slice density (built, not yet run)
+
+**Why density, not resolution.** Option B was "resolution and slice density".
+The other team's own measurements separate the two: their 384 px model
+scored 0.917 on the 58 and their 336 px model 0.920, with the same slices, so
+more pixels alone were not the lever, at about 30% more compute. Their best
+models took more slices per series than we do (18 fluid-sensitive sagittal
+slices against our 12). So T7 changes one thing: **18 slices per series
+instead of 12**, over the same middle 70%, everything else as T6.
+
+**What it changes for the model.** A typical knee series has about 30 slices,
+so 12 over the middle 70% keep roughly every second one: a "2.5-D window of
+three neighbouring slices" in T6 actually spans about five scanner slices,
+around 1.5 to 2 cm. With 18, neighbouring kept slices are about one scanner
+slice apart, and a window is three genuinely adjacent slices. Thin things (a
+meniscal tear, ACL fibres) change from slice to slice, so that is where
+density should help, if anywhere.
+
+**The size problem, and preprocess v9.** Three planes of 18 slices at 336 px
+are 26.9 GB, over Kaggle's 20 GB limit per notebook. `CACHE_PLANES` lets one
+notebook store only some planes: sagittal + coronal (17.9 GB, files
+`cache_SC_*`) in one, axial (9 GB, `cache_A_*`) in another, the same for the
+secondary series. So four preprocessing notebooks instead of two. Each series
+is still prepared on its own (its own crop and brightness scaling), so
+splitting planes across notebooks changes nothing in the pictures.
+
+**train_windows v4** finds every attached cache, joins them by series group
+and plane, and refuses them if they differ in how they were made (slices,
+size, crop, span, crop centre) or list the studies in a different order.
+Old single caches (v7) still work. The submission needs no change: it
+prepares each study from DICOM with the checkpoint's settings, 18 slices.
+
+**Cost:** training steps are unchanged (12 random windows per study), but
+validation and the submission read every window: 96 per study instead of 60,
+so an epoch takes roughly 13 minutes instead of 10.7 (an estimate).
+
+**Tested (279):** splitting the primary series over two notebooks, joining
+them in training, refusing mismatched or duplicate caches, and the submission
+reproducing each fold's REAL AUC. Breaking the join on purpose (reading the
+wrong plane of a split cache) fails the end-to-end test.
+
+**How it will be judged, set before the run:** fold 0 uses the same 870
+held-out studies and labels as T6's fold 0, so the derived AUC is directly
+comparable this time. T7 goes on to folds 1 to 4 if fold 0's derived AUC is
+at least **0.856** (T6: 0.846, +0.010) and its REAL AUC is not below 0.865.
+
 ---
 
 ## Chapter 15. Stage 4: the submission
@@ -2869,6 +2915,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
+| T7: T6 with 18 slices per series (preprocess v9, train_windows v4) | **built, to run**: four caches, then fold 0 | goes on if fold 0 derived AUC >= 0.856 (T6 0.846) |
 | T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **done, submitted** | five folds averaged: REAL AUC **0.901**, public leaderboard **0.916**: **the best so far** | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907** (best until T6) |

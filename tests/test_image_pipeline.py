@@ -525,7 +525,7 @@ def test_preprocess_report_counts_wrong_plane_labels(tmp_path):
         f.unlink()
     write_series(folder, "Coronal", n=5, geometry="Axial")
     out = run(PREPROCESS, configure(PREPROCESS.read_text(), {
-        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 4 ",
+        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 18 ": "N_SLICES = 4 ", 'CACHE_PLANES = ("Sagittal", "Coronal")': 'CACHE_PLANES = ("Sagittal", "Coronal", "Axial")', 
         "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 12 ", "WORKERS = 4 ": "WORKERS = 2 "}),
         {**os.environ, "KNEE_INPUT_ROOT": str(inputs), "KNEE_WORKING": str(tmp_path)}, tmp_path)
     assert "PLANE LABEL WRONG (CSV says one plane, the images another): 1 studies" in out
@@ -761,7 +761,8 @@ def test_three_notebooks_run_end_to_end(tmp_path):
     # step 2 - its output lands inside the input root, as "+ Add Input" would place it
     pre_out = inputs / "preprocess_images"
     pre_out.mkdir()
-    settings = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 4 ",
+    settings = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 18 ": "N_SLICES = 4 ", 'CACHE_PLANES = ("Sagittal", "Coronal")': 'CACHE_PLANES = ("Sagittal", "Coronal", "Axial")',
+
                 "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 12 ",
                 "SPAN = (0.15, 0.85)": "SPAN = None",       # the v6 preparation T3 and T4 used
                 "WORKERS = 4 ": "WORKERS = 2 "}
@@ -1097,16 +1098,42 @@ def test_convnext_builds_offline(mdl):
     assert out.shape == (1, len(LABELS)) and torch.isfinite(out).all()
 
 
-def test_windows_second_cache_must_share_the_span():
-    source = WINDOWS.read_text()
-    namespace = {"ID": ID}
-    exec(re.search(r"def check_second_cache\(.*?\n\n\n", source, re.S).group(0), namespace)
-    config = {"n_studies": 2, "n_slices": 4, "size": 32, "crop_mm": 12, "use_geometry": True,
-              "group": "primary", "span": [0.15, 0.85]}
-    index = pd.DataFrame({ID: ["a", "b"]})
-    namespace["check_second_cache"](config, {**config, "group": "secondary"}, index, index)
-    with pytest.raises(ValueError, match="span"):
-        namespace["check_second_cache"](config, {**config, "group": "secondary", "span": None}, index, index)
+@pytest.fixture(scope="module")
+def check_caches():
+    namespace = {"ID": ID, "PLANE_NAMES": ("Sagittal", "Coronal", "Axial"),
+                 "CACHE_KEYS": ("n_studies", "n_slices", "size", "crop_mm", "use_geometry", "span", "crop_centre")}
+    exec(re.search(r"def check_caches\(.*?\n\n\n", WINDOWS.read_text(), re.S).group(0), namespace)
+    return namespace["check_caches"]
+
+
+def _cache(name, group, planes, **changes):
+    config = {"n_studies": 2, "n_slices": 18, "size": 32, "crop_mm": 12, "use_geometry": True,
+              "span": [0.15, 0.85], "crop_centre": "knee", "group": group, "planes": list(planes), **changes}
+    return {"name": name, "config": config, "index": pd.DataFrame({ID: ["a", "b"]})}
+
+
+def test_split_caches_are_joined_and_mismatches_refused(check_caches):
+    sc = _cache("sc", "primary", ["Sagittal", "Coronal"])
+    ax = _cache("ax", "primary", ["Axial"])
+    second = _cache("two", "secondary", ["Sagittal", "Coronal", "Axial"])
+    holders = check_caches([sc, ax, second])
+    assert holders[("primary", "Axial")] == "ax" and holders[("secondary", "Coronal")] == "two"
+    with pytest.raises(ValueError, match="no primary cache holds Axial"):
+        check_caches([sc, second])
+    with pytest.raises(ValueError, match="in two attached caches"):
+        check_caches([sc, ax, _cache("again", "primary", ["Axial"])])
+    with pytest.raises(ValueError, match="differ in n_slices"):
+        check_caches([sc, _cache("ax12", "primary", ["Axial"], n_slices=12)])
+    with pytest.raises(ValueError, match="differ in span"):
+        check_caches([sc, _cache("axspan", "primary", ["Axial"], span=None)])
+    shuffled = _cache("axorder", "primary", ["Axial"])
+    shuffled["index"] = pd.DataFrame({ID: ["b", "a"]})
+    with pytest.raises(ValueError, match="different order"):
+        check_caches([sc, shuffled])
+    # an old v7 cache (no "planes" key meaning all three) still works alone
+    old = _cache("v7", "primary", ["Sagittal", "Coronal", "Axial"])
+    del old["config"]["planes"]
+    assert len(check_caches([old])) == 3
 
 
 @pytest.mark.slow
@@ -1119,24 +1146,36 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     # An 8 mm crop of a 12 mm scan whose tissue is off-centre in half the studies:
     # centring on the image and on the tissue cut different windows, so the
     # submission must use the crop centre the model was trained with.
-    small = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 4 ",
+    small = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 18 ": "N_SLICES = 4 ",
              "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 8 ", "WORKERS = 4 ": "WORKERS = 2 ",
              'CROP_CENTRE = "knee"': 'CROP_CENTRE = "image"'}
-    for folder, group in (("preprocess_images", "primary"), ("preprocess_images_2", "secondary")):
+    # v9: the primary series split over two notebooks (sagittal + coronal, then
+    # axial), the secondary series in one: train_windows must find and join them.
+    notebooks = (("preprocess_images", "primary", '("Sagittal", "Coronal")'),
+                 ("preprocess_images_ax", "primary", '("Axial",)'),
+                 ("preprocess_images_2", "secondary", '("Sagittal", "Coronal", "Axial")'))
+    for folder, group, planes in notebooks:
         (inputs / folder).mkdir()
         out = run(PREPROCESS, configure(PREPROCESS.read_text(), {
-            **small, 'SLOT_GROUP = "primary"': f'SLOT_GROUP = "{group}"'}),
+            **small, 'SLOT_GROUP = "primary"': f'SLOT_GROUP = "{group}"',
+            'CACHE_PLANES = ("Sagittal", "Coronal")': f"CACHE_PLANES = {planes}"}),
             {**env, "KNEE_WORKING": str(inputs / folder)}, tmp_path)
         assert "from 15% to 85% of each series" in out
-    assert json.loads((inputs / "preprocess_images" / "cache_config.json").read_text())["span"] == [0.15, 0.85]
+    assert (inputs / "preprocess_images" / "cache_SC_images.npy").exists()
+    assert np.load(inputs / "preprocess_images_ax" / "cache_A_images.npy").shape == (12, 1, 4, 32, 32)
+    assert (inputs / "preprocess_images_2" / "cache2_images.npy").exists()
+    config = json.loads((inputs / "preprocess_images" / "cache_SC_config.json").read_text())
+    assert config["span"] == [0.15, 0.85] and config["planes"] == ["Sagittal", "Coronal"]
+    axial = pd.read_csv(inputs / "preprocess_images_ax" / "cache_A_index.csv")
+    assert set(axial["planes"]) <= {0, 4}                       # bits keep their usual meaning
     # the fixture really is sensitive to the crop centre
     vol = load_block(PREPROCESS, "volume")
     comp = inputs / "competitions" / "rsna-knee-abnormality-detection"
     rows = pd.read_csv(comp / "train_series.csv", dtype={ID: str, "SeriesInstanceUID": str})
     by = {c: vol.prepare_study(comp, "train", "1.9.False.0", rows, 4, 32, 8, "primary", True, (0.15, 0.85), c)[0]
           for c in ("image", "knee")}
-    cache = np.load(inputs / "preprocess_images" / "cache_images.npy")
-    np.testing.assert_array_equal(cache[0], by["image"])
+    cache = np.load(inputs / "preprocess_images" / "cache_SC_images.npy")
+    np.testing.assert_array_equal(cache[0], by["image"][:2])
     assert not np.array_equal(by["image"], by["knee"])
 
     trained = inputs / "train_windows"
@@ -1147,7 +1186,9 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v3")
+    assert out.startswith("train_windows.py  v4")
+    assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
+    assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
     assert header.split() == ["fold", "0", "fold", "1", "averaged"]        # every fold shown, not the last
     assert re.search(r"^\s+Fracture\s+[\d.]+\s+[\d.]+\s+[\d.]+$", out, re.M)
@@ -1165,17 +1206,19 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     # a v6 cache is refused with a clear message, not trained on silently
     old = tmp_path / "old_input"
     old.mkdir()
-    for name in ("competitions", "labels_from_reports", "preprocess_images_2"):
+    for name in ("competitions", "labels_from_reports"):
         os.symlink(inputs / name, old / name)
-    (old / "preprocess_images").mkdir()
-    for name in ("cache_images.npy", "cache_index.csv"):
-        os.symlink(inputs / "preprocess_images" / name, old / "preprocess_images" / name)
-    config = json.loads((inputs / "preprocess_images" / "cache_config.json").read_text())
-    del config["span"]
-    (old / "preprocess_images" / "cache_config.json").write_text(json.dumps(config))
+    for folder, prefix in (("preprocess_images", "cache_SC"), ("preprocess_images_ax", "cache_A"),
+                           ("preprocess_images_2", "cache2")):
+        (old / folder).mkdir()
+        for part in ("images.npy", "index.csv"):
+            os.symlink(inputs / folder / f"{prefix}_{part}", old / folder / f"{prefix}_{part}")
+        config = json.loads((inputs / folder / f"{prefix}_config.json").read_text())
+        del config["span"]                                   # what a v6 cache looks like
+        (old / folder / f"{prefix}_config.json").write_text(json.dumps(config))
     result = subprocess.run([sys.executable, str(WINDOWS)], capture_output=True, text=True, timeout=300,
                             env={**env, "KNEE_INPUT_ROOT": str(old), "KNEE_WORKING": str(tmp_path)})
-    assert result.returncode != 0 and "needs the v7 cache" in result.stderr
+    assert result.returncode != 0 and "need v7 or later" in result.stderr
 
     # the submission averages both folds and reproduces each fold's REAL AUC
     sub_out = tmp_path / "submission"
@@ -1204,7 +1247,8 @@ def test_train_windows_does_not_start_a_fold_it_cannot_finish(tmp_path):
     env = {**os.environ, "KNEE_INPUT_ROOT": str(inputs), "CUDA_VISIBLE_DEVICES": ""}
     (inputs / "pre").mkdir()
     run(PREPROCESS, configure(PREPROCESS.read_text(), {
-        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 3 ", "SIZE = 336 ": "SIZE = 32 ",
+        "LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 18 ": "N_SLICES = 3 ", "SIZE = 336 ": "SIZE = 32 ", 'CACHE_PLANES = ("Sagittal", "Coronal")': 'CACHE_PLANES = ("Sagittal", "Coronal", "Axial")',
+
         "CROP_MM = 140 ": "CROP_MM = 12 ", "WORKERS = 4 ": "WORKERS = 2 "}),
         {**env, "KNEE_WORKING": str(inputs / "pre")}, tmp_path)
     out = run(WINDOWS, configure(WINDOWS.read_text(), {

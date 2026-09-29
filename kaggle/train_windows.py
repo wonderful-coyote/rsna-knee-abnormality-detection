@@ -6,8 +6,10 @@
 # Kaggle settings:  Accelerator GPU (T4 x2 or P100),  Internet ON
 #   + Add Input -> the competition
 #   + Add Input -> Your Work -> labels_llm              (the labels)
-#   + Add Input -> Your Work -> preprocess_images       (v7, SLOT_GROUP primary)
-#   + Add Input -> Your Work -> preprocess_images_2     (v7, SLOT_GROUP secondary)
+#   + Add Input -> Your Work -> every preprocess_images notebook: the primary and the
+#     secondary series, all planes (v9 splits them: e.g. sagittal + coronal in one
+#     notebook, axial in another). The script finds and joins them, and refuses
+#     caches that were prepared differently.
 # Internet is needed ONCE, to download the pretrained ConvNeXt weights.
 # Runtime: estimated 10 to 15 minutes per epoch on a T4 (the first epoch's
 # time is the real number). It stops by itself before TIME_BUDGET_MIN.
@@ -52,7 +54,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v3  (2026-09-29)"
+SCRIPT_VERSION = "train_windows.py  v4  (2026-09-30)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -319,6 +321,7 @@ def build_model(saved, pretrained=False):
 import json
 import os
 import random
+import re
 import time
 from pathlib import Path
 
@@ -359,29 +362,103 @@ def find_file(name, attach_hint, max_depth=6):
 
 
 COMP = find_file("train_series.csv", "the competition").parent
-IMAGES = find_file("cache_images.npy", "Your Work -> preprocess_images (v7)")
-INDEX = pd.read_csv(find_file("cache_index.csv", "preprocess_images (v7)"), dtype={ID: str})
-CONFIG = json.loads(find_file("cache_config.json", "preprocess_images (v7)").read_text())
 REPORT_LABELS = pd.read_csv(find_file(LABELS_FILE, "Your Work -> the notebook that made " + LABELS_FILE),
                             dtype={ID: str})
 print(f"training labels: {LABELS_FILE}")
 
 
-def check_second_cache(config, config2, index, index2):
-    """Refuse a second cache that does not line up with the first.
+def find_all(pattern, max_depth=6):
+    """Every file whose name matches the pattern, shallowest first, never into the DICOMs."""
+    regex = re.compile(pattern)
+    hits, level = [], [INPUT_ROOT]
+    for _ in range(max_depth):
+        deeper = []
+        for folder in sorted(level):
+            try:
+                entries = sorted(os.scandir(folder), key=lambda e: e.name)
+            except OSError:
+                continue
+            hits += [Path(e.path) for e in entries if regex.fullmatch(e.name) and e.is_file()]
+            deeper += [Path(e.path) for e in entries if e.is_dir() and e.name not in SKIP_DIRS]
+        level = deeper
+    return hits
 
-    Row i of each cache must be the same study, prepared the same way, or
-    slot 4 would silently hold another knee.
+
+PLANE_NAMES = ("Sagittal", "Coronal", "Axial")
+CACHE_KEYS = ("n_studies", "n_slices", "size", "crop_mm", "use_geometry", "span", "crop_centre")
+
+
+def check_caches(caches):
+    """Refuse caches that do not line up; return {(group, plane): cache name}.
+
+    Each cache holds one series group (primary or secondary) and some or all
+    planes (preprocess v9 CACHE_PLANES). They must all be prepared the same
+    way and list the same studies in the same order, or slot k would
+    silently hold another knee or a different kind of picture.
     """
-    if config2.get("group") != "secondary":
-        raise ValueError("cache2 was not made with SLOT_GROUP = 'secondary'.")
-    for key in ("n_studies", "n_slices", "size", "crop_mm", "use_geometry", "span", "crop_centre"):
-        if config.get(key) != config2.get(key):
-            raise ValueError(f"the two caches differ in {key}: {config.get(key)} vs {config2.get(key)}."
-                             " Build both with the same preprocess settings.")
-    if len(index) != len(index2) or not (index[ID].to_numpy() == index2[ID].to_numpy()).all():
-        raise ValueError("the two caches list different studies, or in a different order.")
+    first, seen = caches[0], {}
+    for cache in caches:
+        config = cache["config"]
+        for plane in config.get("planes", PLANE_NAMES):
+            key = (config.get("group", "primary"), plane)
+            if key in seen:
+                raise ValueError(f"{key[0]} {plane} is in two attached caches ({seen[key]} and"
+                                 f" {cache['name']}): attach only one of them.")
+            seen[key] = cache["name"]
+        for key in CACHE_KEYS:
+            if config.get(key) != first["config"].get(key):
+                raise ValueError(f"the caches differ in {key}: {first['config'].get(key)} ({first['name']})"
+                                 f" vs {config.get(key)} ({cache['name']}). Build them all with the same"
+                                 " preprocess settings.")
+        same = (len(cache["index"]) == len(first["index"])
+                and (cache["index"][ID].to_numpy() == first["index"][ID].to_numpy()).all())
+        if not same:
+            raise ValueError(f"{cache['name']} lists different studies, or in a different order,"
+                             f" from {first['name']}.")
+    missing = [plane for plane in PLANE_NAMES if ("primary", plane) not in seen]
+    if missing:
+        raise ValueError(f"no primary cache holds {', '.join(missing)}: attach every preprocess_images"
+                         " notebook (one per CACHE_PLANES setting).")
+    return seen
 
+
+CACHES = []
+for path in find_all(r"cache2?(_[SCA]+)?_config\.json"):
+    prefix = path.name[: -len("_config.json")]
+    config = json.loads(path.read_text())
+    if not SECOND_SERIES and config.get("group", "primary") != "primary":
+        continue
+    CACHES.append({"name": f"{path.parent.name}/{prefix}", "config": config,
+                   "images": path.parent / f"{prefix}_images.npy",
+                   "index": pd.read_csv(path.parent / f"{prefix}_index.csv", dtype={ID: str})})
+if not CACHES:
+    raise FileNotFoundError("No image cache found. Attach it: + Add Input -> Your Work -> preprocess_images.")
+HOLDERS = check_caches(CACHES)
+if SECOND_SERIES and not all(("secondary", plane) in HOLDERS for plane in PLANE_NAMES):
+    raise ValueError("SECOND_SERIES = True but not every plane of the secondary series is attached:"
+                     " + Add Input -> the preprocess_images notebook(s) run with SLOT_GROUP = 'secondary'.")
+# (group, plane) -> (the .npy file, which row of it holds that plane)
+SOURCES = {(c["config"].get("group", "primary"), plane): (c["images"], k)
+           for c in CACHES for k, plane in enumerate(c["config"].get("planes", PLANE_NAMES))}
+CONFIG = CACHES[0]["config"]
+for cache in CACHES:
+    print(f"cache {cache['name']}: {cache['config'].get('group', 'primary')} series,"
+          f" {', '.join(cache['config'].get('planes', PLANE_NAMES))}")
+
+
+def planes_column(group):
+    """The usual plane bits (bit k = PLANE_NAMES[k]) of one series group, joined across its caches."""
+    bits = np.zeros(CONFIG["n_studies"], np.int64)
+    for cache in CACHES:
+        if cache["config"].get("group", "primary") == group:
+            bits |= cache["index"]["planes"].to_numpy().astype(np.int64)
+    return bits
+
+
+# Study facts (side, row numbers) from the primary cache holding the sagittal plane.
+INDEX = next(c for c in CACHES if HOLDERS[("primary", "Sagittal")] == c["name"])["index"].copy()
+INDEX["planes"] = planes_column("primary")
+INDEX["planes2"] = planes_column("secondary") if SECOND_SERIES else 0
 
 print(f"inputs found in {time.time() - SCRIPT_START:.1f} s")
 print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px, "
@@ -391,25 +468,15 @@ print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CON
       + f", crop centred on the {CONFIG.get('crop_centre', 'knee')}")
 print(f"  made by: {CONFIG.get('script_version', 'unknown version')}")
 if "span" not in CONFIG:
-    raise ValueError("This cache was made by preprocess_images v6 or older (the T3/T4 cache). T6 needs"
-                     " the v7 cache: re-run preprocess_images.py v7 and attach that version.")
+    raise ValueError("This cache was made by preprocess_images v6 or older (the T3/T4 cache). Windows"
+                     " need v7 or later: re-run preprocess_images.py and attach that version.")
 window_centres(CONFIG["n_slices"])          # at least 3 slices per slot, or a clear error now
 if CONFIG["n_studies"] < 4000:
     print("  WARNING: this looks like a TRIAL cache (LIMIT was set). Fine for a test run only.")
-
-IMAGES2 = None
 if SECOND_SERIES:
-    hint = "Your Work -> preprocess_images_2 (v7, SLOT_GROUP = 'secondary')"
-    IMAGES2 = find_file("cache2_images.npy", hint)
-    INDEX2 = pd.read_csv(find_file("cache2_index.csv", hint), dtype={ID: str})
-    CONFIG2 = json.loads(find_file("cache2_config.json", hint).read_text())
-    check_second_cache(CONFIG, CONFIG2, INDEX, INDEX2)
-    INDEX["planes2"] = INDEX2["planes"].to_numpy()
-    have = [f"{plane} {((INDEX2['planes'].to_numpy() >> k) & 1).mean():.0%}"
-            for k, plane in enumerate(("sagittal", "coronal", "axial"))]
-    print(f"second series (cache2): {', '.join(have)} of studies")
-else:
-    INDEX["planes2"] = 0
+    have = [f"{plane.lower()} {((INDEX['planes2'].to_numpy() >> k) & 1).mean():.0%}"
+            for k, plane in enumerate(PLANE_NAMES)]
+    print(f"second series: {', '.join(have)} of studies")
 N_SLOTS = 6 if SECOND_SERIES else 3
 N_SLICES, SIZE = CONFIG["n_slices"], CONFIG["size"]
 CENTRES = window_centres(N_SLICES)
@@ -457,18 +524,16 @@ print(f"{len(pool)} report-labelled studies in {N_FOLDS} folds of about {len(poo
 
 
 class Caches:
-    """Both image caches, opened lazily once per loader worker (memory-mapped)."""
+    """The attached image caches, each opened lazily once per loader worker (memory-mapped)."""
 
     def __init__(self):
-        self.images = self.images2 = None
+        self.open = {}
 
     def slices(self, row_index, slot, first, last):
-        if self.images is None:
-            self.images = np.load(IMAGES, mmap_mode="r")
-            if SECOND_SERIES:
-                self.images2 = np.load(IMAGES2, mmap_mode="r")
-        source, k = (self.images, slot) if slot < 3 else (self.images2, slot - 3)
-        return np.array(source[row_index, k, first:last])
+        path, k = SOURCES[("primary" if slot < 3 else "secondary", PLANE_NAMES[slot % 3])]
+        if path not in self.open:
+            self.open[path] = np.load(path, mmap_mode="r")
+        return np.array(self.open[path][row_index, k, first:last])
 
 
 class TrainWindows(Dataset):

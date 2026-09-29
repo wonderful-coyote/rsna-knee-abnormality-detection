@@ -65,6 +65,14 @@
 # 14% -> 52%): at 140 mm the knee's front-to-back extent simply does not fit
 # in about half of side views. So the default stays "knee" (the T6 cache);
 # the next candidate is a wider side-view crop.
+#
+# v9 (the T7 cache): SLICE DENSITY. 18 slices per series instead of 12, over
+# the same middle 70%, so neighbouring kept slices are about one scanner slice
+# apart and a 2.5-D window really is three adjacent slices. 18 slices of all
+# three planes do not fit in 20 GB, so CACHE_PLANES lets one notebook store
+# some planes (sagittal + coronal, 17.9 GB) and another the rest (axial,
+# 9 GB); train_windows finds and joins them. Resolution was NOT raised: the
+# other team measured 384 px no better than 336 px (0.917 vs 0.920).
 # =============================================================================
 #
 # PIPELINE - four notebooks, run in this order:
@@ -85,12 +93,16 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "preprocess_images.py  v8  (2026-09-29)"
+SCRIPT_VERSION = "preprocess_images.py  v9  (2026-09-30)"
 
 LIMIT = 50        # TRIAL: first 50 studies only. Set to None for the real run.
-# v7 defaults are the T6 cache. The T3/T4 cache (v6) was: N_SLICES = 24,
-# SIZE = 224, CROP_MM = 160, SPAN = None.
-N_SLICES = 12     # slices kept per plane
+# v9 defaults are the T7 cache. The T6 cache (v7) was N_SLICES = 12 with all
+# three planes in one notebook; the T3/T4 cache (v6): N_SLICES = 24, SIZE = 224,
+# CROP_MM = 160, SPAN = None.
+N_SLICES = 18     # slices kept per plane (T6: 12)
+CACHE_PLANES = ("Sagittal", "Coronal")   # the planes THIS notebook stores. 18 slices of all three
+                  # would be 26.9 GB, over Kaggle's 20 GB: run a second notebook with ("Axial",).
+                  # All three = the old single cache (cache_*); a subset writes cache_SC_*, cache_A_*
 SIZE = 336        # pixels per side (v3: 160, v6: 224)
 CROP_MM = 140     # millimetres of patient kept around the knee; None = whole image (v3)
 SPAN = (0.15, 0.85)  # slices come from this part of each series; None = all of it (v6)
@@ -511,7 +523,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, spa
 
 def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
                   crop_mm=None, group="primary", use_geometry=False, span=None,
-                  crop_centre="knee"):
+                  crop_centre="knee", planes=PLANES):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
@@ -521,15 +533,21 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
     oblique one of the same kind, and (2) skip a series that is clearly
     another plane, trying the plane's next one; if none fits, the slot stays
     empty (missing is better than wrong). span: see slice_positions.
-    crop_centre: see _crop_on_knee. The defaults reproduce v3 exactly.
+    crop_centre: see _crop_on_knee. planes: which planes to prepare (a cache
+    that holds only some of them); the volume then has one row per plane in
+    that order, while meta['planes'] keeps the usual bits (bit k = PLANES[k]).
+    The defaults reproduce v3 exactly.
     """
-    volume = np.zeros((3, n_slices, size, size), np.uint8)
+    volume = np.zeros((len(planes), n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
             "centre_x": np.nan, "position_side": "U", "plane_mismatch": "", "oblique_avoided": ""}
     rows = series_table[series_table[ID] == study_id]
     votes, centres = [], []
 
     for k, plane in enumerate(PLANES):
+        if plane not in planes:
+            continue
+        row = planes.index(plane)
         candidates = candidate_series(rows, plane, group)
         if use_geometry:
             # Judge every series of the plane, not only this group's, so both
@@ -546,7 +564,7 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
             if not folder.exists():
                 continue
             try:
-                volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
+                volume[row], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
                                                       plane if use_geometry else None, span,
                                                       crop_centre)
             except PlaneMismatch as exc:
@@ -601,7 +619,13 @@ import multiprocessing as mp
 import time
 
 print(SCRIPT_VERSION)
+unknown = [p for p in CACHE_PLANES if p not in PLANES]
+if unknown or not CACHE_PLANES:
+    raise ValueError(f"CACHE_PLANES must be taken from {PLANES}, not {CACHE_PLANES}")
+CACHE_PLANES = tuple(p for p in PLANES if p in CACHE_PLANES)      # always in the usual order
 PREFIX = {"primary": "cache", "secondary": "cache2"}[SLOT_GROUP]
+if CACHE_PLANES != PLANES:
+    PREFIX += "_" + "".join(p[0] for p in CACHE_PLANES)            # e.g. cache_SC, cache_A
 search_started = time.time()
 COMP = find_competition_dir()
 print(f"inputs found in {time.time() - search_started:.1f} s")
@@ -610,7 +634,7 @@ STUDIES = pd.read_csv(COMP / "train.csv", dtype={ID: str})[ID].tolist()
 if LIMIT:
     STUDIES = STUDIES[:LIMIT]
     print(f"TRIAL RUN: first {LIMIT} studies only. Set LIMIT = None for the real run.")
-print(f"series group: {SLOT_GROUP}  ->  {PREFIX}_* files")
+print(f"series group: {SLOT_GROUP}, planes {', '.join(CACHE_PLANES)}  ->  {PREFIX}_* files")
 print(f"{N_SLICES} slices x {SIZE} px" + (f", {CROP_MM} mm around the knee = {CROP_MM / SIZE:.2f} mm"
                                           f" per pixel" if CROP_MM else ", whole image")
       + (f", from {SPAN[0]:.0%} to {SPAN[1]:.0%} of each series" if SPAN else ", from the whole series")
@@ -618,11 +642,11 @@ print(f"{N_SLICES} slices x {SIZE} px" + (f", {CROP_MM} mm around the knee = {CR
 
 # Check the output fits BEFORE spending 40 minutes making it. The full run's
 # size is what matters, even during the trial.
-full_gb = 4407 * 3 * N_SLICES * SIZE * SIZE / 1e9
+full_gb = 4407 * len(CACHE_PLANES) * N_SLICES * SIZE * SIZE / 1e9
 print(f"full-run cache size: {full_gb:.1f} GB  (Kaggle keeps at most 20 GB)")
 if full_gb > MAX_OUTPUT_GB:
     raise ValueError(f"A full run would write {full_gb:.1f} GB, over the {MAX_OUTPUT_GB} GB limit."
-                     " Lower SIZE or N_SLICES.")
+                     " Lower SIZE or N_SLICES, or store fewer planes per notebook (CACHE_PLANES).")
 
 # Grouping once up front avoids filtering 24,371 rows for every single study.
 GROUPS = {study: rows for study, rows in SERIES.groupby(ID)}
@@ -634,9 +658,9 @@ def work(study_id):
     try:
         volume, meta = prepare_study(COMP, "train", study_id, GROUPS.get(study_id, EMPTY),
                                      N_SLICES, SIZE, CROP_MM, SLOT_GROUP, USE_GEOMETRY, SPAN,
-                                     CROP_CENTRE)
+                                     CROP_CENTRE, CACHE_PLANES)
     except Exception as exc:    # one bad study must never stop the other 4,406
-        volume = np.zeros((3, N_SLICES, SIZE, SIZE), np.uint8)
+        volume = np.zeros((len(CACHE_PLANES), N_SLICES, SIZE, SIZE), np.uint8)
         meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown",
                 "error": f"study:{type(exc).__name__}", "centre_x": np.nan, "position_side": "U"}
     meta["seconds"] = round(time.time() - started, 2)
@@ -646,7 +670,7 @@ def work(study_id):
 # One big file rather than 4,407 small ones: a single memory-mapped array is
 # faster to read during training and simpler to attach as an input.
 images = np.lib.format.open_memmap(WORKING / f"{PREFIX}_images.npy", mode="w+", dtype=np.uint8,
-                                   shape=(len(STUDIES), 3, N_SLICES, SIZE, SIZE))
+                                   shape=(len(STUDIES), len(CACHE_PLANES), N_SLICES, SIZE, SIZE))
 rows = []
 started = time.time()
 with mp.get_context("fork").Pool(WORKERS) as pool:
@@ -667,7 +691,7 @@ with open(WORKING / f"{PREFIX}_config.json", "w") as handle:
     json.dump({"n_slices": N_SLICES, "size": SIZE, "crop_mm": CROP_MM, "group": SLOT_GROUP,
                "use_geometry": USE_GEOMETRY, "span": list(SPAN) if SPAN else None,
                "crop_centre": CROP_CENTRE,
-               "n_studies": len(STUDIES), "planes": list(PLANES),
+               "n_studies": len(STUDIES), "planes": list(CACHE_PLANES),
                "script_version": SCRIPT_VERSION}, handle, indent=2)
 
 # =============================================================================
@@ -680,6 +704,8 @@ print(f"  CACHE ({SLOT_GROUP}): {n} studies,"
       f"  {(time.time() - started) / 60:.0f} min")
 print("=" * 78)
 for k, plane in enumerate(PLANES):
+    if plane not in CACHE_PLANES:
+        continue
     have = int(((index["planes"].to_numpy() >> k) & 1).sum())
     print(f"  {plane:9} found in {have:>5} studies ({have / n:.1%})")
 none = int((index["planes"] == 0).sum())
@@ -695,7 +721,7 @@ if USE_GEOMETRY:
     avoided = index.get("oblique_avoided", pd.Series("", index=index.index)).fillna("")
     print(f"\n  SERIES GEOMETRY: tilt of the chosen series from its plane (degrees),"
           f" oblique = over {STANDARD_TILT_DEGREES:.0f}")
-    for plane in PLANES:
+    for plane in CACHE_PLANES:
         tilt = index.get(f"{plane}_tilt_deg", pd.Series(dtype=float)).dropna()
         if len(tilt):
             print(f"    {plane:9} median {tilt.median():4.0f}   90th {tilt.quantile(0.9):4.0f}"
@@ -719,7 +745,7 @@ if USE_GEOMETRY:
 if CROP_MM:
     print(f"\n  SCANNER FIELD OF VIEW (mm) and PIXEL SIZE (mm); crop keeps {CROP_MM} mm"
           f" at {CROP_MM / SIZE:.2f} mm per pixel")
-    for plane in PLANES:
+    for plane in CACHE_PLANES:
         fov = index.get(f"{plane}_fov_mm", pd.Series(dtype=float)).dropna()
         px = index.get(f"{plane}_pixel_mm", pd.Series(dtype=float)).dropna()
         if len(fov):
@@ -758,10 +784,11 @@ print(f"\n  median {index['seconds'].median():.2f} s per study")
 # one glance can. Middle slice of each plane for the first 4 usable studies.
 picks = index.index[index["planes"] > 0][:4]
 if len(picks):
-    tiles = [np.concatenate([images[i, k, N_SLICES // 2] for k in range(3)], axis=1) for i in picks]
+    tiles = [np.concatenate([images[i, k, N_SLICES // 2] for k in range(len(CACHE_PLANES))], axis=1)
+             for i in picks]
     preview = np.concatenate(tiles, axis=0)
     cv2.imwrite(str(WORKING / f"{PREFIX}_preview.png"), preview)
-    print(f"\n  preview: {PREFIX}_preview.png  (rows = studies; sagittal, coronal, axial)")
+    print(f"\n  preview: {PREFIX}_preview.png  (rows = studies; {', '.join(CACHE_PLANES).lower()})")
     try:
         from IPython.display import Image, display
         display(Image(filename=str(WORKING / f"{PREFIX}_preview.png")))

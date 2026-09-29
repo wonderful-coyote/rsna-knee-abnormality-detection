@@ -482,7 +482,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, spa
 
 def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
                   crop_mm=None, group="primary", use_geometry=False, span=None,
-                  crop_centre="knee"):
+                  crop_centre="knee", planes=PLANES):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
@@ -492,15 +492,21 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
     oblique one of the same kind, and (2) skip a series that is clearly
     another plane, trying the plane's next one; if none fits, the slot stays
     empty (missing is better than wrong). span: see slice_positions.
-    crop_centre: see _crop_on_knee. The defaults reproduce v3 exactly.
+    crop_centre: see _crop_on_knee. planes: which planes to prepare (a cache
+    that holds only some of them); the volume then has one row per plane in
+    that order, while meta['planes'] keeps the usual bits (bit k = PLANES[k]).
+    The defaults reproduce v3 exactly.
     """
-    volume = np.zeros((3, n_slices, size, size), np.uint8)
+    volume = np.zeros((len(planes), n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
             "centre_x": np.nan, "position_side": "U", "plane_mismatch": "", "oblique_avoided": ""}
     rows = series_table[series_table[ID] == study_id]
     votes, centres = [], []
 
     for k, plane in enumerate(PLANES):
+        if plane not in planes:
+            continue
+        row = planes.index(plane)
         candidates = candidate_series(rows, plane, group)
         if use_geometry:
             # Judge every series of the plane, not only this group's, so both
@@ -517,7 +523,7 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
             if not folder.exists():
                 continue
             try:
-                volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
+                volume[row], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
                                                       plane if use_geometry else None, span,
                                                       crop_centre)
             except PlaneMismatch as exc:
