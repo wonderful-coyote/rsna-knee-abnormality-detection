@@ -1255,12 +1255,30 @@ def test_crop_check_finds_tissue_cut_at_the_front_edge(tmp_path):
                                  "KNEE_WORKING": str(tmp_path)})
     assert result.returncode == 0, result.stderr[-3000:]
     out = result.stdout
-    assert out.startswith("06_check_crop.py  v2")
+    assert out.startswith("06_check_crop.py  v3")
     assert "SAGITTAL FRONT cut in 30.0% of studies (back 0.0%); AXIAL FRONT cut in 10.0%." in out
     assert "often cuts the front" in out
     assert "Coronal  (9 studies)" in out                     # a missing series is not counted
     assert re.search(r"Coronal.*\n.*\n.*\n.*\n\s+bottom.*tissue at the edge\s+0\.0%", out)
-    assert (tmp_path / "crop_check_worst_front.png").exists()
+    assert (tmp_path / "crop_check_0_worst_front.png").exists()
+    assert "SIDE BY SIDE" not in out                          # only one cache attached
+
+    # a second, better-centred cache attached beside it: both checked, side by side
+    trial = tmp_path / "input" / "trial"
+    trial.mkdir()
+    centred = np.zeros_like(cache)
+    centred[:, :, :, 8:24, 8:24] = 120
+    np.save(trial / "cache_images.npy", centred)
+    for name in ("cache_index.csv", "cache_config.json"):
+        (trial / name).write_text((pre / name).read_text())
+    result = subprocess.run([sys.executable, str(KAGGLE / "06_check_crop.py")], capture_output=True,
+                            text=True, timeout=120,
+                            env={**os.environ, "KNEE_INPUT_ROOT": str(tmp_path / "input"),
+                                 "KNEE_WORKING": str(tmp_path)})
+    assert result.returncode == 0, result.stderr[-3000:]
+    table = result.stdout[result.stdout.index("SIDE BY SIDE"):]
+    assert re.search(r"30\.0%\s+0\.0%\s+10\.0%\s+\[0\]", table)
+    assert re.search(r"0\.0%\s+0\.0%\s+0\.0%\s+\[1\]", table)
 
 
 # --- finding inputs without walking the DICOM folders ----------------------------------
