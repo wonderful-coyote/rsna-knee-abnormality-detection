@@ -170,7 +170,7 @@ html{scroll-behavior:smooth}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-09-29 · T6, five folds averaged: REAL AUC 0.901, public leaderboard 0.916, the best so far; PF OA is its weak spot. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-09-29 · T6, five folds averaged: REAL AUC 0.901, public leaderboard 0.916, the best so far; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies, fix v8 built. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907 · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1561,6 +1561,17 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <div class="caveat"><b>The check (E3): T6 plus T2, T3, T4</b>Each group one vote (pre-chosen): 0.902; each model one vote: 0.906; T6 alone: 0.901. Both differences are far inside the 58&#39;s noise. The old models help PF OA (0.807 to 0.821), ACL, MCL, Effusion and Baker&#39;s, and cost Lateral Meniscus (0.855 to 0.812), Contusion, Fracture and Synovitis. The rule "submit if it beats 0.901" had no margin, so it fired on 0.001 (mistake 38). Choosing the weighting that scored higher on the 58 would be choosing on the 58, so the pre-chosen group weighting is submitted once and the leaderboard decides; Version 10 (0.916) stays the reference.</div>
 <div class="why"><b>The leaderboard: 0.916, exactly T6 alone</b>The old models add nothing measurable on either yardstick and cost extra test-time preparation. Decision: T6 alone (Version 10) is the submission; T2, T3 and T4 are retired from the ensemble.</div>
 <p><strong>What next:</strong> on PF OA (0.807) and Lateral OA (0.820) the model scores <em>below its own labels</em> (0.825 and 0.868), so better labels would not lift them; the images are the limit. The first suspect for PF OA is the tight sagittal crop at the front of the knee, so <code>06_check_crop.py</code> (CPU, minutes, cache only) measures how often knee tissue runs into each edge of the picture, front edge first, and saves a picture of the most-cut sagittal slices. Front often cut: a wider or shifted sagittal crop and one fold. Not cut: resolution is the next suspect.</p>
+<h4>The crop check: the front of the knee is cut in 37% of side views</h4>
+<div class="tbl"><table>
+<tr><th>Plane</th><th class="r">Front</th><th class="r">Back</th><th class="r">Sides</th></tr>
+<tr><td>Sagittal (left edge = front)</td><td class="r hl">36.9%</td><td class="r">17.8%</td><td class="r">foot 95.1%, hip 94.6% (bone shafts: expected)</td></tr>
+<tr><td>Coronal</td><td class="r"></td><td class="r"></td><td class="r">right 13.8%, left 16.2%</td></tr>
+<tr><td>Axial (top edge = front)</td><td class="r">5.1%</td><td class="r">5.9%</td><td class="r">6.6%, 7.0%</td></tr>
+</table></div>
+<p>The eight worst side views show bone running into the front edge and no kneecap. <strong>Why:</strong> v4 to v7 centred the crop on the middle of all bright tissue, and in a side view the bulky calf and thigh muscles behind the knee pull that middle behind the joint, so the window slides backwards. Axial views are fine (5%), which is why PF OA was weakened rather than lost.</p>
+<p><strong>The fix, v8:</strong> <code>CROP_CENTRE = "image"</code> centres the crop on the scanner's image centre (radiographers centre the scan on the joint; the design other teams measured did the same), carried from the cache through the checkpoint to the submission; <code>"knee"</code> reproduces v7. Trial first: a 50-study v8 cache checked against the same 50 studies of the v7 cache.</p>
+<div class="caveat"><b>A testing lesson (mistake 39)</b>Breaking the submission on purpose (always centring on the tissue) at first did not fail the end-to-end test: the synthetic scans were uniform noise, so both centres cut the same window. The test scans now put tissue off-centre in half the studies; the same sabotage now fails (0.512 against a saved 0.568). A check only catches a difference its test data can show.</div>
+
 <h3>What the strong pipelines actually are (competitor review, 27 Sep)</h3>
 <p>After T5, three public GitHub repos by other competitors were read, to learn and not to copy; nothing of theirs is in this repository. One measured the public 0.94 stack on the same 58 gold studies with clean hold-out predictions, and it <strong>corrects</strong> the forum summary above.</p>
 <div class="tbl"><table>
@@ -1661,6 +1672,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 <tr><td class="r">36</td><td>Validated the position side rule only on studies that already had a written side</td><td>found by reading another team&#39;s header study, 27 Sep. Measured where it is used: 98.0% correct, about 40 knees wrong, no harm done this time</td><td>A check must be run where the rule is used. Agreement on the easy cases says nothing about the cases the rule exists for. A scare from another team&#39;s data is a reason to measure, not a result</td></tr>
 <tr><td class="r">37</td><td>Read one fold&#39;s PF OA (0.830) as the pattern and called fold 0&#39;s 0.786 noise</td><td>the submission&#39;s table showed four of five folds near 0.79, averaged 0.807, below T3&#39;s 0.830</td><td>Judge a pattern on every fold, not the one that happens to be printed. train_windows v2 prints every fold</td></tr>
 <tr><td class="r">38</td><td>Set a decision rule with no margin (&quot;submit if the ensemble beats 0.901&quot;)</td><td>the ensemble scored 0.902: the rule fired on a difference of 0.001, which is noise</td><td>A rule needs a margin at least as large as the yardstick&#39;s noise (about 0.02 on the 58). When the 58 cannot decide, say so and use the bigger yardstick</td></tr>
+<tr><td class="r">39</td><td>Relied on an end-to-end parity test whose synthetic scans could not tell two crop centres apart</td><td>a deliberate bug (the submission ignoring the crop centre) passed the test</td><td>A check only catches a difference its test data can show. Break the code on purpose and make sure the test fails</td></tr>
 </table></div>
 </section>
 

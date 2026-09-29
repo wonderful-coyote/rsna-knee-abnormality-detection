@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; PF OA is its weak spot. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies, fix v8 built. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2645,6 +2645,38 @@ knee tissue runs into each edge of the picture, front edge first, and saves a
 picture of the most-cut sagittal slices. If the front is often cut: a wider or
 front-shifted sagittal crop and one fold. If not: resolution is the next suspect.
 
+**The crop check (D2): the front of the knee is cut in 37% of side views.**
+
+| Plane | Front | Back | Patient's right / foot side | Patient's left / hip side |
+|---|---|---|---|---|
+| Sagittal (left edge = front) | **36.9%** | 17.8% | foot side 95.1% | hip side 94.6% |
+| Coronal | | | 13.8% / 92.4% | 16.2% / 95.0% |
+| Axial (top edge = front) | **5.1%** | 5.9% | 6.6% | 7.0% |
+
+(Top and bottom of side and front views always cut through the thigh and shin
+bones: expected.) The picture of the eight worst side views shows bone running
+into the front edge and no kneecap: the crop sat far behind the joint.
+
+**Why:** v4 to v7 centred the crop on the middle of all bright tissue. In a
+side view the calf and thigh muscles behind the knee are much bulkier than the
+thin region in front of it, so that middle lies behind the joint and the window
+slides backwards. Axial views, where the tissue surrounds the knee evenly, are
+fine (5%), which is why PF OA was weakened rather than lost.
+
+**The fix, v8:** `CROP_CENTRE = "image"` centres the crop on the scanner's own
+image centre (radiographers centre the scan on the joint; the design other
+teams measured did the same). It is carried from the cache config through the
+checkpoint to the submission, and `"knee"` reproduces v7. Trial first: a
+50-study v8 cache, checked with `06_check_crop` v2 against the same 50 studies
+of the v7 cache (its new `LIMIT` setting).
+
+**A testing lesson on the way (mistake 39).** Breaking the submission on
+purpose (always centring on the tissue) at first did NOT fail the end-to-end
+test: the synthetic scans were uniform noise, so both centres cut the same
+window. A parity check can only catch a difference its test data can show.
+The test scans now put the tissue off-centre in half the studies and crop 8 of
+12 mm; the same sabotage now fails (0.512 against a saved 0.568).
+
 ### 15.6 What the strong pipelines actually are (competitor review, 27 Sep)
 
 After T5, three public GitHub repos by other competitors were read (to learn,
@@ -2802,6 +2834,7 @@ you will meet again.
 | 36 | Validated the position side rule only on studies that already had a written side | found by reading another team's header study, 27 Sep. Measured where it is used: 98.0% correct, about 40 knees wrong, so no harm done this time | A check must be run where the rule is used. Agreement measured on the easy cases says nothing about the cases the rule exists for. And a scare from another team's data is a reason to measure, not a result |
 | 37 | Read one fold's PF OA (0.830) as the pattern and called fold 0's 0.786 noise | the submission's table showed four of five folds near 0.79 and the average at 0.807, below T3's 0.830 | Judge a pattern on every fold, not the one that happens to be printed. The training script now prints every fold's per-finding scores (train_windows v2) |
 | 38 | Set a decision rule with no margin ("submit if the ensemble beats 0.901") | the ensemble scored 0.902: the rule fired on a difference of 0.001, which is noise | A rule needs a margin at least as large as the yardstick's noise (about 0.02 on the 58), or it decides by chance. When the 58 cannot decide, say so and use the bigger yardstick |
+| 39 | Relied on an end-to-end parity test whose synthetic scans could not tell two crop centres apart | a deliberate bug (the submission ignoring the crop centre) passed the test | A check only catches a difference its test data can show. Break the code on purpose and make sure the test fails; if it does not, change the test data |
 
 ---
 

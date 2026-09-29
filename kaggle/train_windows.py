@@ -52,7 +52,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v2  (2026-09-29)"
+SCRIPT_VERSION = "train_windows.py  v3  (2026-09-29)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -375,7 +375,7 @@ def check_second_cache(config, config2, index, index2):
     """
     if config2.get("group") != "secondary":
         raise ValueError("cache2 was not made with SLOT_GROUP = 'secondary'.")
-    for key in ("n_studies", "n_slices", "size", "crop_mm", "use_geometry", "span"):
+    for key in ("n_studies", "n_slices", "size", "crop_mm", "use_geometry", "span", "crop_centre"):
         if config.get(key) != config2.get(key):
             raise ValueError(f"the two caches differ in {key}: {config.get(key)} vs {config2.get(key)}."
                              " Build both with the same preprocess settings.")
@@ -387,7 +387,8 @@ print(f"inputs found in {time.time() - SCRIPT_START:.1f} s")
 print(f"cache: {CONFIG['n_studies']} studies, {CONFIG['n_slices']} slices x {CONFIG['size']}px, "
       + (f"{CONFIG['crop_mm']} mm around the knee" if CONFIG.get("crop_mm") else "whole image")
       + (f", slices from {CONFIG['span'][0]:.0%}-{CONFIG['span'][1]:.0%} of each series"
-         if CONFIG.get("span") else ""))
+         if CONFIG.get("span") else "")
+      + f", crop centred on the {CONFIG.get('crop_centre', 'knee')}")
 print(f"  made by: {CONFIG.get('script_version', 'unknown version')}")
 if "span" not in CONFIG:
     raise ValueError("This cache was made by preprocess_images v6 or older (the T3/T4 cache). T6 needs"
@@ -640,6 +641,7 @@ def train_fold(fold, minutes_left):
             torch.save({"model": model.state_dict(), "labels": LABELS, "model_type": "windows",
                         "n_slices": N_SLICES, "size": SIZE, "crop_mm": CONFIG.get("crop_mm"),
                         "use_geometry": CONFIG.get("use_geometry", False), "span": CONFIG.get("span"),
+                        "crop_centre": CONFIG.get("crop_centre", "knee"),
                         "n_slots": N_SLOTS, "second_series": SECOND_SERIES, "backbone": BACKBONE,
                         "canonicalise_laterality": CANONICALISE_LATERALITY,
                         "arch": f"{BACKBONE}-windows-v1", "epoch": epoch, "fold": fold,

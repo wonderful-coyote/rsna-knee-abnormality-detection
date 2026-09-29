@@ -625,7 +625,7 @@ for epoch in range(EPOCHS):
         best, marker = current, "  <- best so far, saved"
         torch.save({"model": model.state_dict(), "labels": LABELS,
                     "n_slices": CONFIG["n_slices"], "size": CONFIG["size"],
-                    "crop_mm": CONFIG.get("crop_mm"),
+                    "crop_mm": CONFIG.get("crop_mm"), "crop_centre": CONFIG.get("crop_centre", "knee"),
                     "use_geometry": CONFIG.get("use_geometry", False),
                     "n_slots": N_SLOTS, "second_series": SECOND_SERIES, "backbone": BACKBONE,
                     "canonicalise_laterality": CANONICALISE_LATERALITY,

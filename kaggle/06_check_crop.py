@@ -34,8 +34,10 @@
 # front/back with top/bottom; the preview of the worst studies shows which.)
 # It prints counts only, and saves a picture of the most-cut sagittal slices.
 # =============================================================================
-SCRIPT_VERSION = "06_check_crop.py  v1  (2026-09-29)"
+SCRIPT_VERSION = "06_check_crop.py  v2  (2026-09-29)"
 
+LIMIT = None           # None = every study in the cache; 50 = the first 50, to compare with a
+                       # 50-study trial cache on exactly the same studies
 EDGE_PX = 4            # the outer band checked: 4 pixels = 1.7 mm at 0.42 mm per pixel
 TISSUE_LEVEL = 25      # brighter than this (of 255) counts as tissue, not background
 TOUCH_SHARE = 0.30     # an edge is "touched" when this share of its band is tissue
@@ -89,9 +91,12 @@ config = json.loads(find_file("cache_config.json").read_text())
 index = pd.read_csv(find_file("cache_index.csv"))
 images = np.load(find_file("cache_images.npy"), mmap_mode="r")
 n_slices, size = config["n_slices"], config["size"]
+if LIMIT:
+    index = index.iloc[:LIMIT]
 positions = sorted({n_slices // 4, n_slices // 2, (3 * n_slices) // 4})
 print(f"cache: {config['n_studies']} studies, {n_slices} slices x {size} px, "
-      f"{config.get('crop_mm')} mm crop ({config.get('script_version')})")
+      f"{config.get('crop_mm')} mm crop centred on the {config.get('crop_centre', 'knee')}"
+      f" ({config.get('script_version')})" + (f"; first {LIMIT} studies only" if LIMIT else ""))
 print(f"checking slices {positions} of each series; edge band {EDGE_PX} px"
       + (f" = {EDGE_PX * config['crop_mm'] / size:.1f} mm" if config.get("crop_mm") else ""))
 

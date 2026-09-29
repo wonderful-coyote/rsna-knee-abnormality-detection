@@ -149,7 +149,7 @@ PLANE_GEOMETRY = {
 
 def write_series(folder, plane, n=6, size=24, seed=0, laterality="", description="",
                  bright=False, reverse_files=False, flip_row=False, offset_x=0.0, geometry=None,
-                 tilt=0.0):
+                 tilt=0.0, off_centre=False):
     # geometry: write the slices as THAT plane whatever the folder is labelled,
     # the way a series with a wrong CSV label looks. tilt: degrees the plane is
     # turned, as an oblique stack (e.g. along the ACL) is.
@@ -165,6 +165,8 @@ def write_series(folder, plane, n=6, size=24, seed=0, laterality="", description
         # series written in reverse holds the same anatomy.
         pixels = np.random.default_rng((seed, k)).integers(-50, 400, (size, size))
         pixels[:, :3] = 2000 if bright else pixels[:, :3]
+        if off_centre:                  # tissue only in the right third: its centre is not the image's
+            pixels[:, : 2 * size // 3] = -50
         position = [0.0, 0.0, 0.0]
         position[axis] = 4.0 * k
         position[0] += offset_x
@@ -690,7 +692,7 @@ def configure(source, replacements):
     return source
 
 
-def make_competition(root, n_train=12, n_test=3):
+def make_competition(root, n_train=12, n_test=3, off_centre=False):
     comp = root / "competitions" / "rsna-knee-abnormality-detection"
     rng = np.random.default_rng(0)
     series_rows, train_rows = {"train": [], "test": []}, []
@@ -707,7 +709,8 @@ def make_competition(root, n_train=12, n_test=3):
                                  seed=s * 10 + p + 1000 * fluid,   # the two series differ
                                  # study 3 has no side tag: its side must come from position
                                  laterality="" if s == 3 else ("L" if s % 2 else "R"),
-                                 offset_x=-80.0 if s == 3 else 0.0)
+                                 offset_x=-80.0 if s == 3 else 0.0,
+                                 off_centre=off_centre and s % 2 == 0)
                     series_rows[split].append({ID: study, "SeriesInstanceUID": series,
                                                "Fluid_Sensitive": fluid, "Fat_Suppression": fluid,
                                                "Anatomical_Plane": plane})
@@ -990,6 +993,23 @@ def test_laterality_check_measures_the_position_rule_where_it_is_used(tmp_path):
 
 
 # --- T6: spans, 2.5-D windows, WindowNet ------------------------------------------------
+def test_crop_centre_knee_follows_the_tissue_image_uses_the_middle(vol):
+    # A picture whose tissue is all on the right: "knee" (v4-v7) slides the
+    # window towards it, "image" (v8) keeps the scanner's centre.
+    volume = np.zeros((1, 40, 40), np.float32)
+    volume[:, :, 26:] = 100.0
+    volume += np.arange(40, dtype=np.float32)[None, None, :] / 1000     # tells the columns apart
+    knee = vol._crop_on_knee(volume, 20, "knee")
+    image = vol._crop_on_knee(volume, 20, "image")
+    first_column = lambda crop: round(float(crop[0, 0, 0] % 100) * 1000)
+    assert first_column(knee) == 20        # slid right as far as the picture allows: columns 20-39
+    assert first_column(image) == 10       # the middle: columns 10-29
+    assert (knee > 100).mean() > (image > 100).mean()             # knee's window holds more tissue
+    np.testing.assert_array_equal(vol._crop_on_knee(volume, 20), knee)   # the default is still v7's
+    with pytest.raises(ValueError, match="crop centre"):
+        vol._crop_on_knee(volume, 20, "patella")
+
+
 def test_slice_positions_without_a_span_are_the_v6_choice(vol):
     for available in (5, 24, 30, 160):
         expected = np.linspace(0, available - 1, 12).round().astype(int)
@@ -1092,12 +1112,15 @@ def test_windows_second_cache_must_share_the_span():
 @pytest.mark.slow
 def test_t6_windows_pipeline_end_to_end(tmp_path):
     inputs = tmp_path / "input"
-    make_competition(inputs)
+    make_competition(inputs, off_centre=True)
     (inputs / "labels_from_reports" / "labels_from_reports.csv").rename(
         inputs / "labels_from_reports" / "labels_llm.csv")
     env = {**os.environ, "KNEE_INPUT_ROOT": str(inputs), "CUDA_VISIBLE_DEVICES": ""}
+    # An 8 mm crop of a 12 mm scan whose tissue is off-centre in half the studies:
+    # centring on the image and on the tissue cut different windows, so the
+    # submission must use the crop centre the model was trained with.
     small = {"LIMIT = 50 ": "LIMIT = None ", "N_SLICES = 12 ": "N_SLICES = 4 ",
-             "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 12 ", "WORKERS = 4 ": "WORKERS = 2 "}
+             "SIZE = 336 ": "SIZE = 32 ", "CROP_MM = 140 ": "CROP_MM = 8 ", "WORKERS = 4 ": "WORKERS = 2 "}
     for folder, group in (("preprocess_images", "primary"), ("preprocess_images_2", "secondary")):
         (inputs / folder).mkdir()
         out = run(PREPROCESS, configure(PREPROCESS.read_text(), {
@@ -1105,6 +1128,15 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
             {**env, "KNEE_WORKING": str(inputs / folder)}, tmp_path)
         assert "from 15% to 85% of each series" in out
     assert json.loads((inputs / "preprocess_images" / "cache_config.json").read_text())["span"] == [0.15, 0.85]
+    # the fixture really is sensitive to the crop centre
+    vol = load_block(PREPROCESS, "volume")
+    comp = inputs / "competitions" / "rsna-knee-abnormality-detection"
+    rows = pd.read_csv(comp / "train_series.csv", dtype={ID: str, "SeriesInstanceUID": str})
+    by = {c: vol.prepare_study(comp, "train", "1.9.False.0", rows, 4, 32, 8, "primary", True, (0.15, 0.85), c)[0]
+          for c in ("image", "knee")}
+    cache = np.load(inputs / "preprocess_images" / "cache_images.npy")
+    np.testing.assert_array_equal(cache[0], by["image"])
+    assert not np.array_equal(by["image"], by["knee"])
 
     trained = inputs / "train_windows"
     trained.mkdir()
@@ -1114,7 +1146,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v2")
+    assert out.startswith("train_windows.py  v3")
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
     assert header.split() == ["fold", "0", "fold", "1", "averaged"]        # every fold shown, not the last
     assert re.search(r"^\s+Fracture\s+[\d.]+\s+[\d.]+\s+[\d.]+$", out, re.M)
@@ -1126,6 +1158,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     assert (pd.read_csv(trained / "real_fold0.csv")[ID].nunique()) == 6
     saved = torch.load(trained / "knee_model_fold1.pt", map_location="cpu", weights_only=False)
     assert saved["model_type"] == "windows" and saved["fold"] == 1 and saved["span"] == [0.15, 0.85]
+    assert saved["crop_centre"] == "image"                   # v8's default, carried to the submission
     assert saved["n_slots"] == 6 and saved["model"]["slot_embed"].shape == (6, 512)
 
     # a v6 cache is refused with a clear message, not trained on silently
@@ -1152,6 +1185,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     assert "in 1 group(s): [0 1]   weighting: each group one vote" in out
     assert "(each group one vote)" in out and "the other weighting:" in out
     assert "resnet18 windows  fold 0" in out and "slices from 15%-85% of each series" in out
+    assert "crop centred on the image" in out
     assert "preparation mismatch" not in out
     for m in (0, 1):
         assert re.search(rf"model \[{m}\]\s+([\d.]+)\s+\(saved in its checkpoint: \1\)", out), out
@@ -1221,7 +1255,7 @@ def test_crop_check_finds_tissue_cut_at_the_front_edge(tmp_path):
                                  "KNEE_WORKING": str(tmp_path)})
     assert result.returncode == 0, result.stderr[-3000:]
     out = result.stdout
-    assert out.startswith("06_check_crop.py  v1")
+    assert out.startswith("06_check_crop.py  v2")
     assert "SAGITTAL FRONT cut in 30.0% of studies (back 0.0%); AXIAL FRONT cut in 10.0%." in out
     assert "often cuts the front" in out
     assert "Coronal  (9 studies)" in out                     # a missing series is not counted

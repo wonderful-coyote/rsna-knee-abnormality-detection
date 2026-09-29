@@ -38,6 +38,8 @@
 # vote" would give the folds 5/8 of the average only because T6 was cut into
 # five pieces. "group" averages the folds first, then treats T6 as one member
 # like any other model. The check on the 58 prints the ensemble both ways.
+# v12: each model's crop centre (preprocess v8: the image centre; older
+# models: the bright region, "knee") is prepared exactly as it was trained.
 #
 # When you run it, you will see only 3 test studies. That is the public
 # sample. When you SUBMIT, Kaggle re-runs this notebook on the hidden test
@@ -64,7 +66,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v11  (2026-09-29)"
+SCRIPT_VERSION = "make_submission.py  v12  (2026-09-29)"
 
 BATCH = 8
 WORKERS = 4
@@ -356,20 +358,32 @@ def _window(length, centre, size):
     return start, start + size, 0
 
 
-def _crop_on_knee(volume, size):
-    """Cut the same size x size window from every slice, centred on the knee.
+CROP_CENTRES = ("knee", "image")
 
-    The knee is found as the bright part of the average of all slices: MRI
-    background is dark, tissue is not. If that finds almost nothing (a blank
-    or odd series), the window falls back to the image centre.
+
+def _crop_on_knee(volume, size, centre_on="knee"):
+    """Cut the same size x size window from every slice.
+
+    centre_on="knee" (v4 to v7): centred on the bright part of the average of
+    all slices (MRI background is dark, tissue is not); if that finds almost
+    nothing, the image centre. In SIDE views this centre sits BEHIND the
+    joint, because the calf and thigh muscles behind the knee are far bulkier
+    than the thin kneecap region in front: 06_check_crop found the front of
+    the knee cut off in 37% of sagittal pictures at 140 mm.
+    centre_on="image" (v8): the scanner's own image centre. Radiographers
+    centre the scan on the knee joint, and it is what the strongest measured
+    design used.
     """
-    projection = volume.mean(axis=0)
-    low, high = np.percentile(projection, [1, 99])
-    ys, xs = np.nonzero(projection > low + 0.2 * (high - low))
-    if high > low and len(ys) >= 0.01 * projection.size:
-        centre = (ys.mean(), xs.mean())
-    else:
-        centre = ((projection.shape[0] - 1) / 2, (projection.shape[1] - 1) / 2)
+    if centre_on not in CROP_CENTRES:
+        raise ValueError(f"crop centre must be one of {CROP_CENTRES}, not {centre_on!r}")
+    image_centre = ((volume.shape[1] - 1) / 2, (volume.shape[2] - 1) / 2)
+    centre = image_centre
+    if centre_on == "knee":
+        projection = volume.mean(axis=0)
+        low, high = np.percentile(projection, [1, 99])
+        ys, xs = np.nonzero(projection > low + 0.2 * (high - low))
+        if high > low and len(ys) >= 0.01 * projection.size:
+            centre = (ys.mean(), xs.mean())
     y0, y1, dy = _window(volume.shape[1], centre[0], size)
     x0, x1, dx = _window(volume.shape[2], centre[1], size)
     out = np.zeros((volume.shape[0], size, size), volume.dtype)
@@ -391,7 +405,8 @@ def slice_positions(n_available, n_slices, span=None):
                        n_slices).round().astype(int)
 
 
-def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, span=None):
+def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, span=None,
+                crop_centre="knee"):
     """One series -> (uint8 array (n_slices, size, size), first header, centre x in mm).
 
     crop_mm=None: each whole slice is shrunk to size x size (every model up to
@@ -402,6 +417,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, spa
     expect_plane: raise PlaneMismatch, before any pixels are read, if the
     series' geometry clearly says it is another plane.
     span: which part of the series the slices come from (slice_positions).
+    crop_centre: where the crop window is centred (_crop_on_knee).
     """
     paths = _dicom_files(series_dir)
     if not paths:
@@ -454,7 +470,7 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, spa
 
     # Crop after flipping, so the window is found on the image as the model sees it.
     if spacing:
-        volume = _crop_on_knee(volume, size)
+        volume = _crop_on_knee(volume, size, crop_centre)
 
     # MRI has no absolute intensity scale, and this data spans 16 sites.
     low, high = np.percentile(volume, [0.5, 99.5])
@@ -465,7 +481,8 @@ def load_series(series_dir, n_slices, size, crop_mm=None, expect_plane=None, spa
 
 
 def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
-                  crop_mm=None, group="primary", use_geometry=False, span=None):
+                  crop_mm=None, group="primary", use_geometry=False, span=None,
+                  crop_centre="knee"):
     """A study -> (uint8 array (3, n_slices, size, size), metadata dict).
 
     Order is always Sagittal, Coronal, Axial. A missing plane stays all-zero
@@ -474,8 +491,8 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
     read each series' own geometry to (1) prefer a standard series over an
     oblique one of the same kind, and (2) skip a series that is clearly
     another plane, trying the plane's next one; if none fits, the slot stays
-    empty (missing is better than wrong). span: see slice_positions. The
-    defaults reproduce v3 exactly.
+    empty (missing is better than wrong). span: see slice_positions.
+    crop_centre: see _crop_on_knee. The defaults reproduce v3 exactly.
     """
     volume = np.zeros((3, n_slices, size, size), np.uint8)
     meta = {"planes": 0, "laterality": "U", "laterality_source": "unknown", "error": "",
@@ -501,7 +518,8 @@ def prepare_study(comp_dir, split, study_id, series_table, n_slices, size,
                 continue
             try:
                 volume[k], ds, centre_x = load_series(folder, n_slices, size, crop_mm,
-                                                      plane if use_geometry else None, span)
+                                                      plane if use_geometry else None, span,
+                                                      crop_centre)
             except PlaneMismatch as exc:
                 meta["plane_mismatch"] += f"{plane}>{exc};"
                 continue
@@ -849,7 +867,7 @@ for path in find_all(r"knee_model_(best|fold\d+)\.pt"):
     span = tuple(saved["span"]) if saved.get("span") else None     # older models: the whole series
     prep = (saved["n_slices"], saved["size"], saved.get("crop_mm"),
             saved.get("use_geometry", False), saved["canonicalise_laterality"],
-            saved.get("n_slots", 3), span)
+            saved.get("n_slots", 3), span, saved.get("crop_centre", "knee"))
     MODELS.append({"path": path, "saved": saved, "prep": prep})
 if not MODELS:
     raise FileNotFoundError("No knee_model_best.pt or knee_model_fold<k>.pt found. + Add Input ->"
@@ -875,7 +893,7 @@ if len(VOTES) < len(MODELS):
     print(f"  in {len(VOTES)} group(s): " + ", ".join("[" + " ".join(map(str, v)) + "]" for v in VOTES)
           + f"   weighting: {'each group one vote' if WEIGHTING == 'group' else 'each model one vote'}")
 for m, model_info in enumerate(MODELS):
-    saved, (n, s, crop, geometry, _, slots, span) = model_info["saved"], model_info["prep"]
+    saved, (n, s, crop, geometry, _, slots, span, centre) = model_info["saved"], model_info["prep"]
     fold = f"  fold {saved['fold']}" if saved.get("fold") is not None else ""
     print(f"  [{m}] {saved.get('backbone', 'resnet18')} {saved.get('model_type', 'slices')}{fold}"
           f"  epoch {saved['epoch']}  derived AUC {saved['derived_auc']:.3f}"
@@ -883,7 +901,8 @@ for m, model_info in enumerate(MODELS):
     print(f"      images: {n} slices x {s} px, " + (f"{crop} mm around the knee" if crop else "whole image")
           + (", series chosen by geometry" if geometry else "")
           + (", second series per plane (6 slots)" if slots == 6 else "")
-          + (f", slices from {span[0]:.0%}-{span[1]:.0%} of each series" if span else ""))
+          + (f", slices from {span[0]:.0%}-{span[1]:.0%} of each series" if span else "")
+          + (", crop centred on the image" if crop and centre == "image" else ""))
 
 SERIES = pd.read_csv(COMP / "test_series.csv", dtype={ID: str, "SeriesInstanceUID": str})
 TEST = pd.read_csv(COMP / "test.csv", dtype={ID: str})
@@ -934,15 +953,16 @@ def work(job):
     job = (study id, "train" or "test", preparation): passed with each study,
     because the workers cannot see anything set after they started.
     """
-    study_id, split, (n, s, crop, geometry, mirror, slots, span) = job
+    study_id, split, (n, s, crop, geometry, mirror, slots, span, centre) = job
     rows = SERIES_BY_STUDY[split].get(study_id, EMPTY)
     try:
-        volume, meta = prepare_study(COMP, split, study_id, rows, n, s, crop, "primary", geometry, span)
+        volume, meta = prepare_study(COMP, split, study_id, rows, n, s, crop, "primary", geometry, span,
+                                     centre)
         if slots == 6:
             # The second series per plane, exactly as preprocess_images_2 made it.
             # The side comes from the primary series, as in training.
             second, meta2 = prepare_study(COMP, split, study_id, rows, n, s, crop, "secondary", geometry,
-                                          span)
+                                          span, centre)
             volume = np.concatenate([volume, second])
             meta["planes"] |= meta2["planes"] << 3
     except Exception as exc:
