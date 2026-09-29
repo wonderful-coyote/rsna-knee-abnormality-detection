@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, and T7 (18 slices per series instead of 12) is built, Section 14.15. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, and T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846), Section 14.15. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -2396,7 +2396,7 @@ so far. The five-fold average adds on both yardsticks (+0.016 on the 58,
 +0.005 on the board).
 
 
-### 14.15 T7: slice density (built, not yet run)
+### 14.15 T7: slice density
 
 **Why density, not resolution.** Option B was "resolution and slice density".
 The other team's own measurements separate the two: their 384 px model
@@ -2441,6 +2441,44 @@ wrong plane of a split cache) fails the end-to-end test.
 held-out studies and labels as T6's fold 0, so the derived AUC is directly
 comparable this time. T7 goes on to folds 1 to 4 if fold 0's derived AUC is
 at least **0.856** (T6: 0.846, +0.010) and its REAL AUC is not below 0.865.
+
+#### Fold 0: the rule is not met
+
+| Fold 0 (same 870 held-out studies) | T6, 12 slices | T7, 18 slices | Change |
+|---|---|---|---|
+| Derived AUC (870) | 0.846 | 0.849 | +0.003 (rule: at least 0.856) |
+| REAL AUC (58) | 0.885 | 0.890 | +0.005 |
+
+| Finding | T6 fold 0 | T7 fold 0 | Change |
+|---|---|---|---|
+| ACL | 0.931 | 0.934 | +0.003 |
+| MCL | 0.900 | 0.916 | +0.016 |
+| Medial Meniscus | 0.879 | 0.940 | +0.061 |
+| Lateral Meniscus | 0.840 | 0.827 | -0.013 |
+| Medial OA | 0.964 | 0.961 | -0.003 |
+| Lateral OA | 0.812 | 0.816 | +0.004 |
+| PF OA | 0.786 | 0.804 | +0.018 |
+| Effusion | 0.873 | 0.856 | -0.017 |
+| Synovitis | 0.785 | 0.769 | -0.016 |
+| Baker's | 0.967 | 0.966 | -0.001 |
+| Contusion | 0.933 | 0.930 | -0.003 |
+| Fracture | 0.954 | 0.958 | +0.004 |
+
+- **By the rule set before the run, T7 stops here.** On the steadier yardstick
+  (870 studies) density moved the score by 0.003; on the 58 by 0.005. Both are
+  inside their noise.
+- **One finding moved a lot: Medial Meniscus, 0.879 to 0.940** (26 positives),
+  exactly where three truly adjacent slices should help with thin tears. On 58
+  studies a single finding's change of 0.06 is suggestive, not proof, and
+  Effusion and Synovitis fell by about as much as PF OA rose.
+- 11.7 minutes an epoch (estimated about 13), 94 minutes in all; like T6,
+  still creeping up at the last epoch.
+
+**Decision:** T6 stays the model; T7's other folds are not trained. Slice
+density joins the list of image-side changes that did not move a strong model
+measurably (T3, T4). What T7 fold 0 may still offer is a *different* view
+for an ensemble; that can be checked cheaply on the 870 held-out studies from
+the two runs' saved predictions, without any training.
 
 ---
 
@@ -2915,7 +2953,7 @@ you will meet again.
 | Submission of that model (v3) | submitted | **public leaderboard 0.886** (was 0.754) |
 | Preprocessing v6 (224 px, fixed grid, crop, series chosen by geometry) | **both caches built** (27 and 22 min) | primary: all planes, 136 oblique choices avoided; secondary: sagittal 96.7%, coronal 73.7%, axial 19.4% |
 | T4: second series per plane (train v8, submit v8) | trained | REAL AUC **0.863** (T3 0.868), derived 0.828 (T3 0.843): no better alone |
-| T7: T6 with 18 slices per series (preprocess v9, train_windows v4) | **four caches built** (28, 13, 29, 5 min; 0 unreadable); fold 0 next | goes on if fold 0 derived AUC >= 0.856 (T6 0.846) |
+| T7: T6 with 18 slices per series (preprocess v9, train_windows v4) | fold 0 trained; **stopped by its rule** | fold 0 derived AUC 0.849 (T6 0.846; needed 0.856), REAL 0.890 (T6 0.885) | goes on if fold 0 derived AUC >= 0.856 (T6 0.846) |
 | T6: 2.5-D windows, ConvNeXt-Tiny, five folds (preprocess v7, train_windows v1, submit v10) | **done, submitted** | five folds averaged: REAL AUC **0.901**, public leaderboard **0.916**: **the best so far** | compare fold 0 with T3's REAL AUC 0.868 |
 | T5: DINOv2-small backbone (train v9, submit v9) | trained | REAL AUC **0.818**, derived 0.783 (T3 0.868 / 0.843): **clearly worse**; ensemble check next |
 | Ensemble T2 + T3 + T4 (submit v8) | done, submitted | REAL AUC **0.891**, public leaderboard **0.907** (best until T6) |
