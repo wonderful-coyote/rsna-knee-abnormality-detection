@@ -147,7 +147,10 @@ def compare(title, truth, runs, rng):
 runs = {}
 for path in find_all(r"oof_fold(\d+)\.csv"):
     fold = int(re.fullmatch(r"oof_fold(\d+)\.csv", path.name).group(1))
-    runs.setdefault(fold, {})[path.parent.name] = path
+    # Named by the folder's path under the inputs, so two datasets whose files sit
+    # in same-named sub-folders (a re-uploaded zip) still count as two runs.
+    name = str(path.parent.relative_to(INPUT_ROOT))
+    runs.setdefault(fold, {})[name] = path
 comp = find_all(r"train_series\.csv")
 labels_path = find_all(re.escape(LABELS_FILE))
 if not comp or not labels_path:
