@@ -1506,6 +1506,7 @@ src/, notebooks/, resources/  an earlier modular library</pre>
 </table></div>
 <div class="caveat"><b>Stopped by its rule</b>Density moved the steadier yardstick by 0.003 and the 58 by 0.005, both inside their noise, so T7&#39;s other folds are not trained and T6 stays the model. One finding moved a lot: Medial Meniscus 0.879 to 0.940, exactly where truly adjacent slices should help with thin tears, but on 58 studies that is suggestive, not proof, and Effusion and Synovitis fell by about as much as PF OA rose. 11.7 minutes an epoch, 94 in all.</div>
 <p>What T7 fold 0 may still offer is a different view for an ensemble: checkable on the 870 held-out studies from the two runs&#39; saved predictions, without training.</p>
+<div class="why"><b>The ensemble check (07_compare_oof.py)</b>Scores T6 fold 0, T7 fold 0 and their average on the same 870 held-out studies (and the 58), with a paired bootstrap: the studies are redrawn 2,000 times and every score recomputed on each redraw, both models always on the same studies, which cancels most of the noise. Rule set before running it: T7&#39;s other folds are trained only if the average beats the better single run by at least 0.005 on the 870 and the bootstrap&#39;s 95% interval stays above zero.</div>
 </section>
 
 <section class="ch col" id="c15">

@@ -2480,6 +2480,20 @@ measurably (T3, T4). What T7 fold 0 may still offer is a *different* view
 for an ensemble; that can be checked cheaply on the 870 held-out studies from
 the two runs' saved predictions, without any training.
 
+**The ensemble check (`07_compare_oof.py`, CPU, CSVs only).** It scores T6
+fold 0, T7 fold 0 and their average on exactly the same 870 held-out studies
+(and on the 58), and runs a **paired bootstrap**: redraw the 870 studies
+with replacement 2,000 times and recompute every score on each redraw. Paired,
+because both models are always scored on the same redrawn studies, which
+cancels most of the noise a single score carries. It also reports how alike
+the two runs rank the studies: an average can only help where they disagree.
+**The rule, set before running it:** T7's other four folds are trained as
+ensemble members only if the average beats the better single run on the 870
+by at least 0.005 and the bootstrap's 95% interval for that gain stays above
+zero. Tested on synthetic runs: two with independent mistakes (the average
+helps, and the check says so) and two identical ones (it cannot, and the
+check says so); its AUC matches scikit-learn's, ties included.
+
 ---
 
 ## Chapter 15. Stage 4: the submission

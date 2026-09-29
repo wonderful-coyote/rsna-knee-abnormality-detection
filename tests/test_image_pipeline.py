@@ -88,7 +88,7 @@ def test_label_lists_agree_with_the_labels_script(mdl):
 
 @pytest.mark.parametrize("path", [KAGGLE / "labels_from_reports.py", PREPROCESS, TRAIN, SUBMIT,
                                   KAGGLE / "04_inspect_series.py",
-                                  KAGGLE / "05_check_laterality.py", KAGGLE / "06_check_crop.py",
+                                  KAGGLE / "05_check_laterality.py", KAGGLE / "06_check_crop.py", KAGGLE / "07_compare_oof.py",
                                   WINDOWS])
 def test_every_script_prints_its_version(path):
     # The user once ran a stale copy from an old browser tab. The first line of
@@ -1324,6 +1324,72 @@ def test_crop_check_finds_tissue_cut_at_the_front_edge(tmp_path):
     table = result.stdout[result.stdout.index("SIDE BY SIDE"):]
     assert re.search(r"30\.0%\s+0\.0%\s+10\.0%\s+\[0\]", table)
     assert re.search(r"0\.0%\s+0\.0%\s+0\.0%\s+\[1\]", table)
+
+
+# --- 07_compare_oof.py diagnostic ---------------------------------------------------------
+COMPARE = KAGGLE / "07_compare_oof.py"
+
+
+def test_compare_oof_auc_matches_sklearn_with_ties():
+    from sklearn.metrics import roc_auc_score
+    namespace = {"np": np}
+    exec(re.search(r"def auc\(.*?\n\n\n", COMPARE.read_text(), re.S).group(0), namespace)
+    rng = np.random.default_rng(3)
+    for _ in range(20):
+        truth = rng.integers(0, 2, 60)
+        score = rng.integers(0, 6, 60).astype(float)          # many ties
+        assert namespace["auc"](truth, score) == pytest.approx(roc_auc_score(truth, score))
+
+
+def _oof_inputs(root, same):
+    rng = np.random.default_rng(0)
+    comp = root / "competitions" / "knee"
+    comp.mkdir(parents=True)
+    (comp / "train_series.csv").write_text(f"{ID}\n")
+    n, real_n = 600, 58
+    ids = [f"s{i}" for i in range(n)]
+    real_ids = [f"r{i}" for i in range(real_n)]
+    truth = rng.integers(0, 2, (n, len(LABELS)))
+    real_truth = rng.integers(0, 2, (real_n, len(LABELS)))
+    pd.DataFrame({ID: ids + real_ids, **{label: [np.nan] * n + list(real_truth[:, j])
+                                         for j, label in enumerate(LABELS)}}).to_csv(comp / "train.csv",
+                                                                                     index=False)
+    labels = root / "labels_llm"
+    labels.mkdir()
+    frame = pd.DataFrame({ID: ids})
+    for j, label in enumerate(LABELS):
+        frame[f"{label}__basis"] = np.where(truth[:, j] == 1, "asserted", "absent")
+    frame.loc[:9, f"{LABELS[0]}__basis"] = "no_text"              # unscored, as in training
+    frame.to_csv(labels / "labels_llm.csv", index=False)
+    noise_a = rng.normal(0, 1.0, truth.shape)
+    noise_b = noise_a if same else rng.normal(0, 1.0, truth.shape)
+    real_a, real_b = rng.normal(0, 1.0, real_truth.shape), rng.normal(0, 1.0, real_truth.shape)
+    for name, noise, real_noise in (("knee-model-t6-fold0", noise_a, real_a),
+                                    ("knee-model-t7-fold0", noise_b, real_a if same else real_b)):
+        folder = root / name
+        folder.mkdir()
+        pd.DataFrame({ID: ids, **{label: truth[:, j] + noise[:, j] for j, label in enumerate(LABELS)},
+                      "fold": 0}).to_csv(folder / "oof_fold0.csv", index=False)
+        pd.DataFrame({ID: real_ids, **{label: real_truth[:, j] + real_noise[:, j]
+                                       for j, label in enumerate(LABELS)}, "fold": 0}).to_csv(
+            folder / "real_fold0.csv", index=False)
+
+
+@pytest.mark.parametrize("same", [False, True])
+def test_compare_oof_says_whether_an_average_helps(tmp_path, same):
+    _oof_inputs(tmp_path / "input", same)
+    result = subprocess.run([sys.executable, str(COMPARE)], capture_output=True, text=True, timeout=300,
+                            env={**os.environ, "KNEE_INPUT_ROOT": str(tmp_path / "input")})
+    assert result.returncode == 0, result.stderr[-3000:]
+    out = result.stdout
+    assert out.startswith("07_compare_oof.py  v1")
+    assert "FOLD 0: knee-model-t6-fold0, knee-model-t7-fold0" in out
+    assert "DERIVED AUC on fold 0's held-out studies" in out and "REAL AUC on the 58" in out
+    if same:                                   # identical opinions: averaging cannot help
+        assert "average minus" in out and "does not beat the better run (+0.0000)" in out
+        assert "(Spearman, mean over findings): 1.000" in out
+    else:                                      # independent mistakes: the average helps, clearly
+        assert "Worth training the other folds" in out
 
 
 # --- finding inputs without walking the DICOM folders ----------------------------------
