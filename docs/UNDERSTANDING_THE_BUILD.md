@@ -3072,6 +3072,23 @@ interval above zero, so **T9's folds 1 to 4 are trained next.**
 group. They become the entry if the public score beats T6's 0.916. The 58 are
 recomputed by the submission as a parity check, as always.
 
+**T9 folds 1-4 (30 Sep):** REAL AUC **0.898, 0.902, 0.900, 0.900**, all best at
+the last epoch, 80 min per fold (10 min per epoch). **The four averaged:
+0.903.** Per finding (four averaged): ACL 0.924, MCL 0.932, Medial Meniscus
+0.910, Lateral Meniscus 0.868, Medial OA 0.986, Lateral OA 0.818, PF OA 0.819,
+Effusion 0.889, Synovitis 0.829, Baker's 0.960, Contusion 0.941, Fracture 0.957.
+
+**What this changes: averaging now adds much less.** T6's single folds scored
+0.885 to 0.891 and their average 0.901 (+0.012 from averaging). T9's single
+folds score 0.898 to 0.902, but four averaged give only 0.903 (+0.003). The
+students all learned from the same teacher, T6's five-fold ensemble, so they
+share its mistakes, and averaging has less to cancel. So a large part of T9's
+single-model gain is **the ensemble's knowledge compressed into one model**.
+That is valuable (one model does the work of five), but at the five-fold level
+the expected gain over T6 is a few thousandths, inside the 58's noise. **The
+leaderboard decides**, under the rule already set: T9 becomes the entry if its
+public score beats T6's 0.916.
+
 ---
 
 # PART V. ENGINEERING DISCIPLINE
@@ -3201,7 +3218,7 @@ you will meet again.
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 | Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | trial done; **failed its rule, closed** | target AUC **0.832** on the 58 against v6's 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only |
-| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); folds 1-4 next | then submit T9's five folds; the entry if the public score beats 0.916 |
+| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); **folds 1-4 done** (0.898-0.902; four averaged 0.903); submission next | then submit T9's five folds; the entry if the public score beats 0.916 |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
