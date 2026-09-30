@@ -1187,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v5")
+    assert out.startswith("train_windows.py  v6")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1452,7 +1452,7 @@ def test_compare_oof_says_whether_an_average_helps(tmp_path, same):
                                      "MIN_GAIN = 0.01 ": "MIN_GAIN = 0.005 "})
     assert result.returncode == 0, result.stderr[-3000:]
     out = result.stdout
-    assert out.startswith("07_compare_oof.py  v2")
+    assert out.startswith("07_compare_oof.py  v3")
     assert "FOLD 0: knee-model-t6-fold0, knee-model-t7-fold0" in out
     assert "DERIVED AUC on fold 0's held-out studies" in out and "REAL AUC on the 58" in out
     if same:                                   # identical opinions: averaging cannot help
@@ -1479,6 +1479,21 @@ def test_compare_oof_judges_a_challenger_on_the_58(tmp_path, better):
     assert "derived section is shown for information only" in out
     assert "judged on the 58): knee-model-t7-fold0 minus knee-model-t6-fold0 = " in out
     assert ("PASS" if better else "FAIL") + ": the rule asks for at least 0.01" in out
+
+
+def test_compare_oof_can_judge_the_average_against_the_baseline(tmp_path):
+    # B1's rule: does AVERAGING the new run with the baseline beat the baseline?
+    # A run whose mistakes differ from the baseline's helps the average.
+    root = tmp_path / "input"
+    _oof_inputs(root, same=False)
+    result = _run_compare(tmp_path, {'CHALLENGER = "run" ': 'CHALLENGER = "average" '})
+    assert result.returncode == 0, result.stderr[-3000:]
+    out = result.stdout
+    assert ("judged on the 58): the average of knee-model-t7-fold0 and knee-model-t6-fold0 minus"
+            " knee-model-t6-fold0 = ") in out
+    gain = float(re.search(r"minus knee-model-t6-fold0 = ([+-][\d.]+)", out).group(1))
+    assert gain > 0.01                               # two independent noisy readers: averaging helps
+    assert "PASS: the rule asks for at least 0.01" in out
 
 
 def test_compare_oof_baseline_must_match_one_run(tmp_path):
@@ -1519,3 +1534,33 @@ def test_training_search_never_enters_the_dicom_folders(tmp_path):
     (tmp_path / "prep").mkdir()
     (tmp_path / "prep" / "cache_images.npy").touch()
     assert namespace["find_file"]("cache_images.npy", "x") == tmp_path / "prep" / "cache_images.npy"
+
+
+def test_train_step_is_the_window_pass_and_stays_single_without_two_gpus(mdl):
+    # v6 trains through TrainStep so DataParallel can split it across GPUs. It
+    # must give exactly what forward_windows gives, and without two GPUs the
+    # step must be the plain module (the CPU tests and a one-GPU session).
+    source = WINDOWS.read_text()
+    namespace = {"nn": torch.nn, "torch": torch, "MULTI_GPU": True}
+    for name in ("class TrainStep", "def spread"):
+        exec(re.search(rf"{name}\(.*?\n\n\n", source, re.S).group(0), namespace)
+    net = mdl.WindowNet(len(LABELS), n_slots=3, backbone="resnet18", image_size=32).eval()
+    windows = torch.randint(0, 255, (2, 4, 3, 32, 32), dtype=torch.uint8)
+    slots = torch.tensor([[0, 1, 2, 0], [1, 1, 2, 2]])
+    valid = torch.tensor([[True, True, False, True], [True, True, True, True]])
+    step = namespace["TrainStep"](net)
+    with torch.no_grad():
+        torch.testing.assert_close(step(windows, slots, valid), net.forward_windows(windows, slots, valid))
+    if torch.cuda.device_count() < 2:
+        assert namespace["spread"](step) is step
+    assert "logits = step(windows[piece], slots[piece], valid[piece])" in source
+    assert "predict(infer, valid_loader)" in source and "predict(infer, real_loader)" in source
+
+
+def test_convnext_small_builds_offline_with_768_features(mdl):
+    encoder, dim = mdl.build_encoder("convnext_small", pretrained=False, image_size=32)
+    assert dim == 768 and sum(p.numel() for p in encoder.parameters()) > 45e6
+    net = mdl.WindowNet(len(LABELS), n_slots=6, backbone="convnext_small", image_size=32).eval()
+    with torch.no_grad():
+        out = net(torch.randint(0, 255, (1, 6, 4, 32, 32), dtype=torch.uint8), torch.ones(1, 6, dtype=torch.bool))
+    assert out.shape == (1, len(LABELS)) and torch.isfinite(out).all()

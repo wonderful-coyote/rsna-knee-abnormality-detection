@@ -118,7 +118,7 @@ def plane_mask(planes_bits, n_slots=3):
     return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
 
 
-BACKBONES = ("resnet18", "dinov2_small", "convnext_tiny")
+BACKBONES = ("resnet18", "dinov2_small", "convnext_tiny", "convnext_small")
 
 
 def build_encoder(backbone, pretrained, image_size):
@@ -136,6 +136,9 @@ def build_encoder(backbone, pretrained, image_size):
                   pretrained on ImageNet-22k (14 million photos, 21,841
                   classes) then ImageNet-1k, via timm. 27.8 million weights,
                   768 numbers per image. The T6 backbone.
+    convnext_small: the same family and pretraining, deeper (27 blocks in its third
+                  stage against 9). 49.5 million weights, 768 numbers per image.
+                  The B1 backbone.
     """
     if backbone == "resnet18":
         weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
@@ -150,6 +153,10 @@ def build_encoder(backbone, pretrained, image_size):
     if backbone == "convnext_tiny":
         import timm
         net = timm.create_model("convnext_tiny.fb_in22k_ft_in1k", pretrained=pretrained, num_classes=0)
+        return net, net.num_features
+    if backbone == "convnext_small":
+        import timm
+        net = timm.create_model("convnext_small.fb_in22k_ft_in1k", pretrained=pretrained, num_classes=0)
         return net, net.num_features
     raise ValueError(f"unknown backbone {backbone!r}; this script knows {BACKBONES}."
                      " A newer script may be needed.")

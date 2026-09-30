@@ -68,7 +68,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v5  (2026-09-29)"
+SCRIPT_VERSION = "train_windows.py  v6  (2026-09-30)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -87,6 +87,9 @@ CANONICALISE_LATERALITY = False   # T6 does not mirror left knees (the design it
 TIME_BUDGET_MIN = 480     # stop before this many minutes (GPU sessions allow 540)
 SEED = 42                 # fixes the fold split and the random choices
 TEACHER_WEIGHT = 0.0      # 0: report labels only (T6). T9: 0.5 = half report label, half T6's prediction
+MULTI_GPU = True          # v6: split each step across every GPU (Kaggle's T4 x2 gives two; v1-v5 used one)
+# B1 (guide 15.7): BACKBONE = "convnext_small", the 384 px caches (four b1-cache-* notebooks),
+# TEACHER_WEIGHT = 0.5 with T9's datasets attached as the teacher.
 WORKERS = 4
 
 # ==== SHARED BLOCK: model ====================================================
@@ -138,7 +141,7 @@ def plane_mask(planes_bits, n_slots=3):
     return np.array([bool(planes_bits & (1 << k)) for k in range(n_slots)])
 
 
-BACKBONES = ("resnet18", "dinov2_small", "convnext_tiny")
+BACKBONES = ("resnet18", "dinov2_small", "convnext_tiny", "convnext_small")
 
 
 def build_encoder(backbone, pretrained, image_size):
@@ -156,6 +159,9 @@ def build_encoder(backbone, pretrained, image_size):
                   pretrained on ImageNet-22k (14 million photos, 21,841
                   classes) then ImageNet-1k, via timm. 27.8 million weights,
                   768 numbers per image. The T6 backbone.
+    convnext_small: the same family and pretraining, deeper (27 blocks in its third
+                  stage against 9). 49.5 million weights, 768 numbers per image.
+                  The B1 backbone.
     """
     if backbone == "resnet18":
         weights = torchvision.models.ResNet18_Weights.DEFAULT if pretrained else None
@@ -170,6 +176,10 @@ def build_encoder(backbone, pretrained, image_size):
     if backbone == "convnext_tiny":
         import timm
         net = timm.create_model("convnext_tiny.fb_in22k_ft_in1k", pretrained=pretrained, num_classes=0)
+        return net, net.num_features
+    if backbone == "convnext_small":
+        import timm
+        net = timm.create_model("convnext_small.fb_in22k_ft_in1k", pretrained=pretrained, num_classes=0)
         return net, net.num_features
     raise ValueError(f"unknown backbone {backbone!r}; this script knows {BACKBONES}."
                      " A newer script may be needed.")
@@ -687,6 +697,30 @@ def save_predictions(path, ids, scores, fold):
     frame.to_csv(path, index=False)
 
 
+class TrainStep(nn.Module):
+    """The training pass as forward(), so DataParallel can split it across GPUs.
+
+    DataParallel divides only forward()'s arguments between the GPUs, and
+    WindowNet trains through forward_windows(). Autocast is switched on inside,
+    in each GPU's own thread, so every copy runs in half precision.
+    """
+
+    def __init__(self, net):
+        super().__init__()
+        self.net = net
+
+    def forward(self, windows, slots, valid):
+        with torch.autocast(windows.device.type, enabled=windows.is_cuda):
+            return self.net.forward_windows(windows, slots, valid)
+
+
+def spread(module):
+    """module on every GPU (DataParallel) when MULTI_GPU and there are two or more; else as is."""
+    if MULTI_GPU and torch.cuda.device_count() > 1:
+        return nn.DataParallel(module)
+    return module
+
+
 def train_fold(fold, minutes_left):
     """Train one fold; save its best checkpoint and predictions. Returns a summary dict."""
     train_rows, valid_rows = pool[pool["fold"] != fold], pool[pool["fold"] == fold]
@@ -712,6 +746,10 @@ def train_fold(fold, minutes_left):
     except Exception as exc:
         raise RuntimeError(f"Could not build {BACKBONE} with its pretrained weights ({exc}). In Kaggle:"
                            " Settings -> Internet -> On. (Only the TRAINING notebook needs it.)") from exc
+    step, infer = spread(TrainStep(model)), spread(model)
+    if isinstance(step, nn.DataParallel):
+        print(f"  training on {torch.cuda.device_count()} GPUs; each takes a share of every"
+              f" {MICRO_BATCH}-study piece")
     # Rare findings would be easy to ignore; pos_weight pushes back, capped
     # because the labels are noisy.
     positives = (train_t * train_w).sum(0)
@@ -741,8 +779,7 @@ def train_fold(fold, minutes_left):
             loss_value = 0.0
             for part in range(0, len(windows), MICRO_BATCH):
                 piece = slice(part, part + MICRO_BATCH)
-                with torch.autocast(device.type, enabled=use_amp):
-                    logits = model.forward_windows(windows[piece], slots[piece], valid[piece])
+                logits = step(windows[piece], slots[piece], valid[piece])
                 loss = F.binary_cross_entropy_with_logits(logits.float(), target[piece],
                                                           pos_weight=pos_weight, reduction="none")
                 loss = (loss * weight[piece]).sum() / denominator
@@ -757,8 +794,8 @@ def train_fold(fold, minutes_left):
             schedule.step()
             total += loss_value
 
-        valid_scores = predict(model, valid_loader)
-        real_scores = predict(model, real_loader)
+        valid_scores = predict(infer, valid_loader)
+        real_scores = predict(infer, real_loader)
         derived_auc = mean_auc(aucs(valid_t, valid_scores))
         real_per_label = aucs(real_t, real_scores)
         real_auc = mean_auc(real_per_label)

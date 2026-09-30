@@ -3089,6 +3089,33 @@ the expected gain over T6 is a few thousandths, inside the 58's noise. **The
 leaderboard decides**, under the rule already set: T9 becomes the entry if its
 public score beats T6's 0.916.
 
+**T9's five folds on the leaderboard (30 Sep): public 0.919** (make_submission
+Version 12; T6 five folds 0.916). The rule said T9 becomes the entry if it
+beats 0.916, so **T9 is now the entry**. +0.003 is inside the public board's
+noise, as the averaging pattern above predicted; the stronger evidence for T9
+is the paired check on the 58.
+
+**B1: a bigger model that sees more (built 30 Sep; rule set now).**
+
+| Change from T9 | Why | Rejected alternative |
+|---|---|---|
+| **ConvNeXt-Small** (49.5 million weights) instead of Tiny (27.8 million): same family and pretraining, 27 blocks in its third stage against 9 | capacity: the leaders' larger models score about 0.02 more on the 58 | CoAtNet, as the leaders use: slower still on a T4, and a new family to debug with three weeks left |
+| **384 px on the same 140 mm** (0.36 mm per pixel, from 0.42) | finer detail for small tears and thin cartilage | 448 px: about 1.4 times the cost again, and the caches would pass Kaggle's 20 GB even split by plane |
+| **Taught by T9's five folds** (TEACHER_WEIGHT 0.5) | T9 is a better teacher than T6 was | untaught: T9 showed teaching is worth +0.017 on the 58 |
+| **Both T4 GPUs** (`train_windows v6`, `MULTI_GPU = True`) | B1 costs about 2.5 times T9 per step; every run so far used one of the two GPUs Kaggle provides | none: a free speed-up. It cannot be tested here (no GPU), so the first epoch's time on Kaggle is its test |
+
+B1 needs **four new caches** (`preprocess_images v9`, `SIZE = 384`,
+`N_SLICES = 12`), split by plane because all three planes at 384 px would be
+about 23 GB. They are primary sagittal + coronal (about 15.6 GB), primary axial
+(about 7.8 GB), and the same two for the secondary series.
+
+**B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
+would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
+the 58 by at least 0.01**, paired bootstrap, interval above zero
+(`07_compare_oof v3`, `CHALLENGER = "average"`). Only then are its folds 1-4
+trained. If B1 alone beats T9 by that margin, the average almost certainly does
+too; if B1 merely copies T9, the average cannot pass.
+
 ---
 
 # PART V. ENGINEERING DISCIPLINE
@@ -3218,7 +3245,7 @@ you will meet again.
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 | Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | trial done; **failed its rule, closed** | target AUC **0.832** on the 58 against v6's 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only |
-| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); **folds 1-4 done** (0.898-0.902; four averaged 0.903); submission next | then submit T9's five folds; the entry if the public score beats 0.916 |
+| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); **folds 1-4 done** (0.898-0.902); **five folds: public 0.919, now the entry**; B1 built | then submit T9's five folds; the entry if the public score beats 0.916 |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline

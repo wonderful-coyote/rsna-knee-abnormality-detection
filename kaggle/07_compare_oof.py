@@ -37,7 +37,12 @@
 # T9's rule (guide 15.7): BASELINE = "knee-model-t6-fold0", JUDGE = "real", MIN_GAIN = 0.01.
 # Attach: the competition, labels_llm, knee-model-t6-fold0, and the T9 notebook.
 # =============================================================================
-SCRIPT_VERSION = "07_compare_oof.py  v2  (2026-09-30)"
+# v3: CHALLENGER = "average" judges the AVERAGE of the baseline and the other run
+# against the baseline alone: the question for a model meant to JOIN the entry,
+# as B1 would join T9 (guide 15.7). B1's rule: BASELINE = "knee-model-t9-fold0",
+# JUDGE = "real", CHALLENGER = "average", MIN_GAIN = 0.01.
+# =============================================================================
+SCRIPT_VERSION = "07_compare_oof.py  v3  (2026-09-30)"
 
 LABELS_FILE = "labels_llm.csv"
 BOOTSTRAP = 2000       # redraws of the studies
@@ -45,6 +50,7 @@ MIN_GAIN = 0.01        # the gain the rule asks for (E4, the averaging question,
 SEED = 0
 BASELINE = "knee-model-t6-fold0"   # "" = v1's question: does averaging the runs help?
 JUDGE = "real"         # "real" (the 58) or "derived" (the fold's held-out studies)
+CHALLENGER = "run"     # "run": the other run alone. "average": the other run averaged with the baseline
 
 import os
 import re
@@ -225,13 +231,17 @@ for fold, found in sorted(folds.items()):
         if JUDGE not in yardsticks:
             raise FileNotFoundError(f"JUDGE = {JUDGE!r} needs real_fold{fold}.csv beside every run's oof file")
         truth, scores = yardsticks[JUDGE]
+        if CHALLENGER not in ("run", "average"):
+            raise ValueError(f"CHALLENGER must be 'run' or 'average', not {CHALLENGER!r}")
         for name in scores:
             if name == base[0]:
                 continue
-            gain, low, high, wins = paired_gain(truth, scores[name], scores[base[0]], rng)
+            challenger = scores[name] if CHALLENGER == "run" else (scores[name] + scores[base[0]]) / 2
+            label = name if CHALLENGER == "run" else f"the average of {name} and {base[0]}"
+            gain, low, high, wins = paired_gain(truth, challenger, scores[base[0]], rng)
             passed = gain >= MIN_GAIN and low > 0
             print(f"VERDICT (fold {fold}, judged on {'the 58' if JUDGE == 'real' else 'the held-out fold'}):"
-                  f" {name} minus {base[0]} = {gain:+.4f}, 95% interval [{low:+.4f}, {high:+.4f}],"
+                  f" {label} minus {base[0]} = {gain:+.4f}, 95% interval [{low:+.4f}, {high:+.4f}],"
                   f" ahead in {wins:.0%} of redraws.\n  {'PASS' if passed else 'FAIL'}: the rule asks for at"
                   f" least {MIN_GAIN} with the interval above zero.")
     elif gain >= MIN_GAIN and low > 0:
