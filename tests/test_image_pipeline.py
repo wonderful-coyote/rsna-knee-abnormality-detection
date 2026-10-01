@@ -1187,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v6")
+    assert out.startswith("train_windows.py  v7")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1251,13 +1251,18 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     taught = tmp_path / "taught"
     taught.mkdir()
     teach = {**settings, "FOLDS = (0,) ": "FOLDS = (0,) ", "EPOCHS = 8": "EPOCHS = 1",
-             "TEACHER_WEIGHT = 0.0 ": "TEACHER_WEIGHT = 0.5 "}
+             "TEACHER_WEIGHT = 0.0 ": "TEACHER_WEIGHT = 0.5 ",
+             "PROGRESS_EVERY = 25 ": "PROGRESS_EVERY = 1 ", "TRIAL_STEPS = None ": "TRIAL_STEPS = 1 "}
     out = run(WINDOWS, configure(WINDOWS.read_text(), teach), {**env, "KNEE_WORKING": str(taught)}, tmp_path)
     assert f"they cover 100.0% of the {len(pool_ids)} studies" in out
     assert "Targets = 0.50 x report + 0.50 x teacher" in out and "Judge this run on REAL AUC" in out
     with_teacher, alone = map(float, re.search(
         r"training targets with the teacher: mean ([\d.]+) \(report labels alone: ([\d.]+)\)", out).groups())
     assert with_teacher != alone                        # the teacher really changed what was learned
+    # v7: a trial stops after TRIAL_STEPS and every step reports its speed
+    assert "TRIAL: one epoch of at most 1 steps, validated on" in out
+    assert re.search(r"step 1/1  [\d.]+ s/step", out) and "validation: " in out
+    assert len(re.findall(r"^fold 0  epoch", out, re.M)) == 1
     saved = torch.load(taught / "knee_model_fold0.pt", map_location="cpu", weights_only=False)
     assert saved["teacher_weight"] == 0.5
     # a second run's predictions for a fold make the teacher ambiguous: refused
@@ -1564,3 +1569,20 @@ def test_convnext_small_builds_offline_with_768_features(mdl):
     with torch.no_grad():
         out = net(torch.randint(0, 255, (1, 6, 4, 32, 32), dtype=torch.uint8), torch.ones(1, 6, dtype=torch.bool))
     assert out.shape == (1, len(LABELS)) and torch.isfinite(out).all()
+
+
+def test_gradient_checkpointing_changes_memory_not_gradients(mdl):
+    # v7's GRAD_CHECKPOINT recomputes activations instead of storing them. The
+    # gradients must be exactly those of a normal backward pass.
+    torch.manual_seed(0)
+    encoder, _ = mdl.build_encoder("convnext_small", pretrained=False, image_size=64)
+    x = torch.randn(2, 3, 64, 64)
+    encoder(x).sum().backward()
+    plain = [p.grad.clone() for p in encoder.parameters()]
+    encoder.zero_grad()
+    encoder.set_grad_checkpointing(True)
+    encoder(x).sum().backward()
+    for a, b in zip(plain, (p.grad for p in encoder.parameters())):
+        torch.testing.assert_close(a, b)
+    source = WINDOWS.read_text()
+    assert "model.encoder.set_grad_checkpointing(True)" in source

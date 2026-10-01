@@ -68,7 +68,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v6  (2026-09-30)"
+SCRIPT_VERSION = "train_windows.py  v7  (2026-10-01)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -88,6 +88,10 @@ TIME_BUDGET_MIN = 480     # stop before this many minutes (GPU sessions allow 54
 SEED = 42                 # fixes the fold split and the random choices
 TEACHER_WEIGHT = 0.0      # 0: report labels only (T6). T9: 0.5 = half report label, half T6's prediction
 MULTI_GPU = True          # v6: split each step across every GPU (Kaggle's T4 x2 gives two; v1-v5 used one)
+PROGRESS_EVERY = 25       # v7: print speed and memory every this many steps. B1's first run (v6) died
+                          # after 65 minutes without one epoch line, so nothing said slow or out of memory
+TRIAL_STEPS = None        # TRIAL: e.g. 40 = one epoch of 40 steps, validated on 40 studies, then stop
+GRAD_CHECKPOINT = False   # recompute activations in the backward pass: far less GPU memory, ~30% slower
 # B1 (guide 15.7): BACKBONE = "convnext_small", the 384 px caches (four b1-cache-* notebooks),
 # TEACHER_WEIGHT = 0.5 with T9's datasets attached as the teacher.
 WORKERS = 4
@@ -721,6 +725,22 @@ def spread(module):
     return module
 
 
+def resources():
+    """Peak GPU memory per card since the last reset, and the machine's RAM in use."""
+    parts = []
+    if torch.cuda.is_available():
+        peaks = [torch.cuda.max_memory_allocated(i) / 2 ** 30 for i in range(torch.cuda.device_count())]
+        total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
+        parts.append("GPU peak " + " / ".join(f"{p:.1f}" for p in peaks) + f" of {total:.0f} GB")
+    try:
+        import psutil
+        memory = psutil.virtual_memory()
+        parts.append(f"RAM {memory.used / 2 ** 30:.1f} of {memory.total / 2 ** 30:.0f} GB")
+    except ImportError:
+        pass
+    return ", ".join(parts)
+
+
 def train_fold(fold, minutes_left):
     """Train one fold; save its best checkpoint and predictions. Returns a summary dict."""
     train_rows, valid_rows = pool[pool["fold"] != fold], pool[pool["fold"] == fold]
@@ -731,6 +751,9 @@ def train_fold(fold, minutes_left):
         train_t, train_w = blend_targets(train_t, train_w, teacher, TEACHER_WEIGHT)
         print(f"  training targets with the teacher: mean {(train_t * train_w).sum() / max(train_w.sum(), 1):.3f}"
               f" (report labels alone: {report_mean:.3f})")
+    if TRIAL_STEPS:
+        valid_rows = valid_rows.iloc[:40]
+        print(f"  TRIAL: one epoch of at most {TRIAL_STEPS} steps, validated on {len(valid_rows)} studies")
     valid_t, valid_w = derived_targets(valid_rows, HARD)
     valid_t[valid_w == 0] = np.nan
     print(f"\n{'=' * 70}\n  FOLD {fold}: train {len(train_rows)}   validate on derived {len(valid_rows)}"
@@ -746,6 +769,11 @@ def train_fold(fold, minutes_left):
     except Exception as exc:
         raise RuntimeError(f"Could not build {BACKBONE} with its pretrained weights ({exc}). In Kaggle:"
                            " Settings -> Internet -> On. (Only the TRAINING notebook needs it.)") from exc
+    if GRAD_CHECKPOINT:
+        if not hasattr(model.encoder, "set_grad_checkpointing"):
+            raise ValueError(f"GRAD_CHECKPOINT is not available for {BACKBONE}")
+        model.encoder.set_grad_checkpointing(True)
+        print("  gradient checkpointing on: less GPU memory, about 30% slower")
     step, infer = spread(TrainStep(model)), spread(model)
     if isinstance(step, nn.DataParallel):
         print(f"  training on {torch.cuda.device_count()} GPUs; each takes a share of every"
@@ -765,10 +793,16 @@ def train_fold(fold, minutes_left):
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     path = WORKING / f"knee_model_fold{fold}.pt"
     best, started = None, time.time()
-    for epoch in range(EPOCHS):
+    for epoch in range(1 if TRIAL_STEPS else EPOCHS):
         model.train()
         epoch_start, total, skipped = time.time(), 0.0, 0
-        for windows, slots, valid, target, weight in train_loader:
+        n_steps = min(len(train_loader), TRIAL_STEPS or len(train_loader))
+        if torch.cuda.is_available():
+            for i in range(torch.cuda.device_count()):
+                torch.cuda.reset_peak_memory_stats(i)
+        for n, (windows, slots, valid, target, weight) in enumerate(train_loader, start=1):
+            if n > n_steps:
+                break
             windows, slots, valid = windows.to(device), slots.to(device), valid.to(device)
             target, weight = target.to(device), weight.to(device)
             # Brightness jitter per study: 16 sites, 16 ideas of "normal" contrast.
@@ -793,9 +827,16 @@ def train_fold(fold, minutes_left):
             skipped += int(scaler.get_scale() < scale)     # an overflow: this step was skipped
             schedule.step()
             total += loss_value
+            if n == 1 or n % PROGRESS_EVERY == 0 or n == n_steps:
+                seconds = (time.time() - epoch_start) / n
+                print(f"    step {n}/{n_steps}  {seconds:.1f} s/step  about {seconds * (n_steps - n) / 60:.0f} min"
+                      f" left in this epoch   {resources()}", flush=True)
 
+        validation_start = time.time()
         valid_scores = predict(infer, valid_loader)
         real_scores = predict(infer, real_loader)
+        print(f"    validation: {len(valid_rows) + len(real_rows)} studies in"
+              f" {(time.time() - validation_start) / 60:.1f} min   {resources()}", flush=True)
         derived_auc = mean_auc(aucs(valid_t, valid_scores))
         real_per_label = aucs(real_t, real_scores)
         real_auc = mean_auc(real_per_label)
@@ -819,7 +860,7 @@ def train_fold(fold, minutes_left):
             save_predictions(WORKING / f"oof_fold{fold}.csv", valid_rows[ID], valid_scores, fold)
             save_predictions(WORKING / f"real_fold{fold}.csv", real_rows[ID], real_scores, fold)
         minutes = (time.time() - epoch_start) / 60
-        print(f"fold {fold}  epoch {epoch:2d}  loss {total / max(1, len(train_loader)):.4f}"
+        print(f"fold {fold}  epoch {epoch:2d}  loss {total / max(1, n_steps):.4f}"
               f"  derived AUC {derived_auc:.3f}  REAL AUC {real_auc:.3f}  ({minutes:.1f} min"
               + (f", {skipped} steps skipped on overflow" if skipped else "") + f"){marker}")
         if (time.time() - started) / 60 + minutes * 1.2 > minutes_left:

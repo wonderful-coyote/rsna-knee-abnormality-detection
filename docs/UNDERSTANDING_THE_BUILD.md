@@ -3111,6 +3111,25 @@ about 23 GB. They are primary sagittal + coronal (about 15.6 GB), primary axial
 (ledger P19): 15.6 / 7.8 / 15.6 / 7.8 GB in 21 / 16 / 20 / 4 minutes, nothing
 unreadable, no wrong plane labels, every primary plane in 100% of studies.
 
+**B1's first run died silently (1 Oct).** `train_windows v6` on two GPUs found
+every input, printed "training on 2 GPUs", and then printed nothing for 65
+minutes until Kaggle reported "Kernel died". T6's epochs took 10 to 12 minutes,
+so epoch 0 never finished. A dead kernel with no Python error usually means
+the machine killed the process, most often for running out of RAM. A GPU
+out-of-memory normally raises an error. But the log cannot tell slow from
+starved: the script printed only once per epoch (mistake 42).
+
+`train_windows v7` makes the next run diagnose itself:
+- a progress line every 25 steps (speed, minutes left in the epoch, peak GPU
+  memory per card, RAM in use), flushed at once;
+- `TRIAL_STEPS`: one short epoch validated on 40 studies, minutes instead of hours;
+- `GRAD_CHECKPOINT`: recompute activations in the backward pass for far less
+  GPU memory at about 30% more time. A test shows the gradients are identical.
+
+The plan: a 40-step trial on two GPUs. If it dies, the last progress line shows
+which memory was filling, and the next trial isolates the cause (one GPU, or
+checkpointing on). B1's rule is unchanged.
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero
@@ -3221,6 +3240,7 @@ you will meet again.
 | 39 | Relied on an end-to-end parity test whose synthetic scans could not tell two crop centres apart | a deliberate bug (the submission ignoring the crop centre) passed the test | A check only catches a difference its test data can show. Break the code on purpose and make sure the test fails; if it does not, change the test data |
 | 40 | Recommended "better labels" as the likely source of the remaining gap without checking what the guide already recorded | Section 15.6 held another team's measurement: much better labels moved a strong model by only +0.006 | Before recommending an experiment, look up what has already been measured about it, and state the expected size of the gain beside the cost |
 | 41 | Scored cross-fitted stackers by pooling all their folds into one ranking | caught on synthetic data before any run: a stacker using only each finding's own prediction lost 0.004, which a monotone rescaling cannot do within one fold | When different folds are scored by different fitted models, compare fold by fold; pooled rankings mix the models' scales and invent a loss (or a gain) |
+| 42 | Sent a run about 2.5 times heavier than any before onto two GPUs, with a script that printed only once per epoch | it died after 65 minutes with no line at all, so slow and out of memory could not be told apart | A long run must report from its first minutes: speed and memory every few steps, and a short trial switch before the full run of any new setup |
 
 ---
 
