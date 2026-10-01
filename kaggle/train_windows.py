@@ -68,7 +68,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v8  (2026-10-01)"
+SCRIPT_VERSION = "train_windows.py  v9  (2026-10-01)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -94,6 +94,8 @@ TRIAL_STEPS = None        # TRIAL: e.g. 40 = one epoch of 40 steps, validated on
 GRAD_CHECKPOINT = False   # recompute activations in the backward pass: far less GPU memory, ~30% slower
 SPEED_CHECK = False       # v8: time data loading and the network SEPARATELY (a few minutes), then stop
 SPEED_STEPS = 10          # steps timed for each part of the speed check
+SPEED_NETWORK = "gpu"     # v9: "gpu" = time the network only when a GPU is present, so the DATA half runs
+                          # in a CPU notebook (Accelerator None) at no GPU quota; "always" = on CPU too
 # B1 (guide 15.7): BACKBONE = "convnext_small", the 384 px caches (four b1-cache-* notebooks),
 # TEACHER_WEIGHT = 0.5 with T9's datasets attached as the teacher.
 WORKERS = 4
@@ -664,7 +666,8 @@ class WholeStudies(Dataset):
 
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-print("device:", torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU - enable a GPU")
+print("device:", torch.cuda.get_device_name(0) if device.type == "cuda"
+      else "CPU" + (" (speed check: the data half only)" if SPEED_CHECK else " - enable a GPU"))
 use_amp = device.type == "cuda"
 real_loader = DataLoader(WholeStudies(real_rows), batch_size=4, num_workers=WORKERS)
 
@@ -775,6 +778,11 @@ def speed_check():
     print(f"  DATA     {data:6.1f} s/step  ({WORKERS} workers reading the caches; RAM"
           f" {before:.1f} -> {ram_used():.1f} GB)", flush=True)
 
+    if device.type != "cuda" and SPEED_NETWORK != "always":
+        print(f"  NETWORK  skipped: no GPU (SPEED_NETWORK = {SPEED_NETWORK!r}). One epoch is"
+              f" {len(rows) // BATCH} steps, so reading alone takes about {data * (len(rows) // BATCH) / 60:.0f} min"
+              " per epoch. Paste this whole block back.")
+        return
     gpus = [1, 2] if torch.cuda.device_count() > 1 else [1]
     results = {}
     for backbone in dict.fromkeys([BACKBONE, "convnext_tiny"]):

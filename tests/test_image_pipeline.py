@@ -1187,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v8")
+    assert out.startswith("train_windows.py  v9")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1269,6 +1269,11 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     speed = tmp_path / "speed"
     speed.mkdir()
     check = {**settings, "SPEED_CHECK = False ": "SPEED_CHECK = True ", "SPEED_STEPS = 10 ": "SPEED_STEPS = 1 "}
+    # v9: in a CPU notebook only the data half runs (no GPU quota needed)
+    out = run(WINDOWS, configure(WINDOWS.read_text(), check), {**env, "KNEE_WORKING": str(speed)}, tmp_path)
+    assert re.search(r"DATA +[\d.]+ s/step", out) and "NETWORK  skipped: no GPU" in out
+    assert "speed check: the data half only" in out and "FOLD 0" not in out
+    check = {**check, 'SPEED_NETWORK = "gpu" ': 'SPEED_NETWORK = "always" '}
     out = run(WINDOWS, configure(WINDOWS.read_text(), check), {**env, "KNEE_WORKING": str(speed)}, tmp_path)
     assert re.search(r"DATA +[\d.]+ s/step", out)
     assert re.search(r"NETWORK +[\d.]+ s/step  resnet18 at 32 px on 1 GPU", out)

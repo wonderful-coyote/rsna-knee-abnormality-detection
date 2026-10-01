@@ -3150,6 +3150,20 @@ on the GPU (network speed), for ConvNeXt-Small and -Tiny on one and two GPUs. It
 prints which half is the limit and the minutes per epoch for each choice, in a
 few minutes instead of a 3-hour epoch.
 
+**GPU quota at zero (1 Oct).** The week's 30 GPU hours are spent, mostly by T9's
+five folds, B1's dead run and the trial; it resets in about 29 hours. Until then
+no training or GPU submission can run. Three consequences:
+- **Finals selected now**, needing no GPU: make_submission Version 12 (T9,
+  0.919) and Version 10 (T6, 0.916), so the entry is safe whatever follows.
+- **The data half of the speed check runs on CPU** (`train_windows v9`,
+  `SPEED_NETWORK = "gpu"`: in a notebook without a GPU it times reading the
+  caches and the RAM growth, then stops). That half is the suspect for the RAM
+  leak, so it is answered before the reset.
+- **The budget to the deadline is about three resets of 30 hours** (the next
+  three weeks, the last one cut short on 22 October). B1 must fit inside it: if
+  ConvNeXt-Small cannot run near T6's speed, B1 becomes ConvNeXt-Tiny at
+  384 px (about 2 hours per fold), which still tests the finer images.
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero
