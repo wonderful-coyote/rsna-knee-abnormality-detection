@@ -3107,7 +3107,9 @@ is the paired check on the 58.
 B1 needs **four new caches** (`preprocess_images v9`, `SIZE = 384`,
 `N_SLICES = 12`), split by plane because all three planes at 384 px would be
 about 23 GB. They are primary sagittal + coronal (about 15.6 GB), primary axial
-(about 7.8 GB), and the same two for the secondary series.
+(about 7.8 GB), and the same two for the secondary series. **Built 1 Oct**
+(ledger P19): 15.6 / 7.8 / 15.6 / 7.8 GB in 21 / 16 / 20 / 4 minutes, nothing
+unreadable, no wrong plane labels, every primary plane in 100% of studies.
 
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
