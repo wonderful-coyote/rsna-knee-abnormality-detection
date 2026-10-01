@@ -1187,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v7")
+    assert out.startswith("train_windows.py  v8")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1265,6 +1265,16 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     assert len(re.findall(r"^fold 0  epoch", out, re.M)) == 1
     saved = torch.load(taught / "knee_model_fold0.pt", map_location="cpu", weights_only=False)
     assert saved["teacher_weight"] == 0.5
+    # v8 speed check: data and network timed apart, then it stops without training
+    speed = tmp_path / "speed"
+    speed.mkdir()
+    check = {**settings, "SPEED_CHECK = False ": "SPEED_CHECK = True ", "SPEED_STEPS = 10 ": "SPEED_STEPS = 1 "}
+    out = run(WINDOWS, configure(WINDOWS.read_text(), check), {**env, "KNEE_WORKING": str(speed)}, tmp_path)
+    assert re.search(r"DATA +[\d.]+ s/step", out)
+    assert re.search(r"NETWORK +[\d.]+ s/step  resnet18 at 32 px on 1 GPU", out)
+    assert re.search(r"NETWORK +[\d.]+ s/step  convnext_tiny at 32 px on 1 GPU", out)
+    assert "the limit for resnet18:" in out and "FOLD 0" not in out
+    assert not list(speed.glob("*.pt"))
     # a second run's predictions for a fold make the teacher ambiguous: refused
     (inputs / "another_run").mkdir()
     (inputs / "another_run" / "oof_fold0.csv").write_text((trained / "oof_fold0.csv").read_text())

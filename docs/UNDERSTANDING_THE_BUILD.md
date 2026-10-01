@@ -3130,6 +3130,26 @@ The plan: a 40-step trial on two GPUs. If it dies, the last progress line shows
 which memory was filling, and the next trial isolates the cause (one GPU, or
 checkpointing on). B1's rule is unchanged.
 
+**The 40-step trial (v7, 1 Oct) explains the crash, and shows a second problem.**
+- **RAM climbs about 0.2 GB per step** (3.5 to 8.7 to 11.3 GB over 40 steps,
+  then 14.4 after validation). At that rate the 31 GB machine is full after
+  about 150 steps, which is where the first run died (65 minutes at this
+  speed). Cause found.
+- **25.8 s per step**: 434 steps make about 3 hours per epoch, 25 hours per
+  fold. T7 (four fresh split caches, ConvNeXt-Tiny, one GPU) ran 11.7
+  minutes per epoch, so the slowdown comes from what B1 changed (network,
+  384 px, two GPUs), not from split caches as such. Validation was slow too
+  (98 studies in 4.9 minutes).
+- **The GPUs were nearly empty** (peak 4.3 and 3.6 of 15 GB), so GPU memory is not
+  the limit. The trial's AUC (0.56) is meaningless: 40 steps is 9% of an
+  epoch, still in the learning-rate warm-up.
+
+`train_windows v8` adds `SPEED_CHECK`. It reads 10 real batches with no GPU
+work (data speed and RAM growth), then trains on one fixed random batch already
+on the GPU (network speed), for ConvNeXt-Small and -Tiny on one and two GPUs. It
+prints which half is the limit and the minutes per epoch for each choice, in a
+few minutes instead of a 3-hour epoch.
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero

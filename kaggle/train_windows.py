@@ -68,7 +68,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v7  (2026-10-01)"
+SCRIPT_VERSION = "train_windows.py  v8  (2026-10-01)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -92,6 +92,8 @@ PROGRESS_EVERY = 25       # v7: print speed and memory every this many steps. B1
                           # after 65 minutes without one epoch line, so nothing said slow or out of memory
 TRIAL_STEPS = None        # TRIAL: e.g. 40 = one epoch of 40 steps, validated on 40 studies, then stop
 GRAD_CHECKPOINT = False   # recompute activations in the backward pass: far less GPU memory, ~30% slower
+SPEED_CHECK = False       # v8: time data loading and the network SEPARATELY (a few minutes), then stop
+SPEED_STEPS = 10          # steps timed for each part of the speed check
 # B1 (guide 15.7): BACKBONE = "convnext_small", the 384 px caches (four b1-cache-* notebooks),
 # TEACHER_WEIGHT = 0.5 with T9's datasets attached as the teacher.
 WORKERS = 4
@@ -741,6 +743,90 @@ def resources():
     return ", ".join(parts)
 
 
+def ram_used():
+    try:
+        import psutil
+        return psutil.virtual_memory().used / 2 ** 30
+    except ImportError:
+        return float("nan")
+
+
+def speed_check():
+    """Time the two halves of a training step apart, so the slow one is known.
+
+    B1's 40-step trial ran 25.8 s/step (T7: about 1.5) with RAM rising about
+    0.2 GB a step, and the log could not say whether the DATA (reading the
+    caches) or the NETWORK (ConvNeXt-Small at 384 px, one or two GPUs) was slow.
+    The data part reads real batches with no GPU work; the network part trains
+    on one fixed random batch already on the GPU, so no reading is involved.
+    """
+    print(f"\n{'=' * 70}\n  SPEED CHECK: {SPEED_STEPS} steps per part, {BATCH} studies a step\n{'=' * 70}")
+    rows = pool[pool["fold"] != 0]
+    targets, weights = derived_targets(rows, SOFT)
+    loader = DataLoader(TrainWindows(rows, targets, weights), batch_size=BATCH, shuffle=True,
+                        num_workers=WORKERS, pin_memory=use_amp, drop_last=True)
+    before, started = ram_used(), None
+    for n, _ in enumerate(loader):
+        if n == 0:
+            started = time.time()                       # the first batch includes starting the workers
+        if n == SPEED_STEPS:
+            break
+    data = (time.time() - started) / SPEED_STEPS
+    print(f"  DATA     {data:6.1f} s/step  ({WORKERS} workers reading the caches; RAM"
+          f" {before:.1f} -> {ram_used():.1f} GB)", flush=True)
+
+    gpus = [1, 2] if torch.cuda.device_count() > 1 else [1]
+    results = {}
+    for backbone in dict.fromkeys([BACKBONE, "convnext_tiny"]):
+        for n_gpus in gpus:
+            torch.manual_seed(0)
+            net = WindowNet(len(LABELS), pretrained=False, n_slots=N_SLOTS, backbone=backbone,
+                            image_size=SIZE).to(device)
+            if GRAD_CHECKPOINT:
+                net.encoder.set_grad_checkpointing(True)
+            step = TrainStep(net)
+            if n_gpus > 1:
+                step = nn.DataParallel(step)
+            optimiser = torch.optim.AdamW(net.parameters(), lr=1e-5)
+            windows = torch.randint(0, 256, (BATCH, WINDOWS_PER_STUDY, 3, SIZE, SIZE), dtype=torch.uint8,
+                                    device=device)
+            slots = torch.zeros(BATCH, WINDOWS_PER_STUDY, dtype=torch.long, device=device)
+            valid = torch.ones(BATCH, WINDOWS_PER_STUDY, dtype=torch.bool, device=device)
+            target = torch.rand(BATCH, len(LABELS), device=device)
+            if device.type == "cuda":
+                for i in range(torch.cuda.device_count()):
+                    torch.cuda.reset_peak_memory_stats(i)
+            for n in range(1 + SPEED_STEPS):
+                if n == 1:                               # the first step includes start-up work
+                    if device.type == "cuda":
+                        torch.cuda.synchronize()
+                    started = time.time()
+                optimiser.zero_grad(set_to_none=True)
+                for part in range(0, BATCH, MICRO_BATCH):
+                    piece = slice(part, part + MICRO_BATCH)
+                    logits = step(windows[piece], slots[piece], valid[piece])
+                    F.binary_cross_entropy_with_logits(logits.float(), target[piece]).backward()
+                optimiser.step()
+            if device.type == "cuda":
+                torch.cuda.synchronize()
+            seconds = (time.time() - started) / SPEED_STEPS
+            results[(backbone, n_gpus)] = seconds
+            print(f"  NETWORK  {seconds:6.1f} s/step  {backbone} at {SIZE} px on {n_gpus} GPU(s)   {resources()}",
+                  flush=True)
+            del net, step, optimiser, windows
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+
+    steps = len(rows) // BATCH
+    best = min((s, k) for k, s in results.items() if k[0] == BACKBONE)
+    print(f"\n  one epoch is {steps} steps. A step waits for the slower of DATA and NETWORK:")
+    for (backbone, n_gpus), seconds in results.items():
+        print(f"    {backbone} on {n_gpus} GPU(s): about {max(data, seconds) * steps / 60:.0f} min per epoch"
+              f" (training only)")
+    limit = "DATA (reading the caches)" if data > best[0] else "the NETWORK"
+    print(f"  the limit for {BACKBONE}: {limit}. Paste this whole block back.")
+
+
 def train_fold(fold, minutes_left):
     """Train one fold; save its best checkpoint and predictions. Returns a summary dict."""
     train_rows, valid_rows = pool[pool["fold"] != fold], pool[pool["fold"] == fold]
@@ -873,7 +959,9 @@ def train_fold(fold, minutes_left):
 # TRAIN every fold asked for, as long as the time budget allows
 # =============================================================================
 summaries = []
-for fold in FOLDS:
+if SPEED_CHECK:
+    speed_check()
+for fold in (() if SPEED_CHECK else FOLDS):
     minutes_left = TIME_BUDGET_MIN - (time.time() - SCRIPT_START) / 60
     if summaries and summaries[-1]["minutes"] * 1.1 > minutes_left:
         print(f"\nnot starting fold {fold}: about {summaries[-1]['minutes']:.0f} min needed,"
@@ -884,28 +972,29 @@ for fold in FOLDS:
 # =============================================================================
 # REPORT
 # =============================================================================
-print("\n" + "=" * 70)
-print("  fold   best epoch   derived AUC   REAL AUC (58)   minutes")
-for s in summaries:
-    print(f"  {s['fold']:>4}   {s['epoch']:>10}   {s['derived_auc']:>11.3f}   {s['real_auc']:>13.3f}"
-          f"   {s['minutes']:>7.0f}")
-print("=" * 70)
-# Per finding for EVERY fold, not just the last: v1 printed only the last fold,
-# and one fold's PF OA (0.830) was read as the pattern when the other four
-# folds all sat near 0.79 (mistake 37).
-columns = {f"fold {s['fold']}": s["real_per_label"] for s in summaries}
-if len(summaries) > 1:
-    # The folds' average, as the submission will make it: usually better than any one fold.
-    mean = np.mean([pd.read_csv(WORKING / f"real_fold{s['fold']}.csv")[LABELS].to_numpy()
-                    for s in summaries], axis=0)
-    columns["averaged"] = aucs(real_t, mean)
-    print(f"  the {len(summaries)} folds averaged: REAL AUC {mean_auc(columns['averaged']):.3f}")
-print("  Per finding, on the 58 real labels:")
-print("    " + " " * 18 + "".join(f"{name:>10}" for name in columns))
-for j, label in enumerate(LABELS):
-    print(f"    {label:18}" + "".join("       n/a" if values[j] != values[j] else f"{values[j]:10.3f}"
-                                       for values in columns.values()))
-print("""
+if summaries:
+    print("\n" + "=" * 70)
+    print("  fold   best epoch   derived AUC   REAL AUC (58)   minutes")
+    for s in summaries:
+        print(f"  {s['fold']:>4}   {s['epoch']:>10}   {s['derived_auc']:>11.3f}   {s['real_auc']:>13.3f}"
+              f"   {s['minutes']:>7.0f}")
+    print("=" * 70)
+    # Per finding for EVERY fold, not just the last: v1 printed only the last fold,
+    # and one fold's PF OA (0.830) was read as the pattern when the other four
+    # folds all sat near 0.79 (mistake 37).
+    columns = {f"fold {s['fold']}": s["real_per_label"] for s in summaries}
+    if len(summaries) > 1:
+        # The folds' average, as the submission will make it: usually better than any one fold.
+        mean = np.mean([pd.read_csv(WORKING / f"real_fold{s['fold']}.csv")[LABELS].to_numpy()
+                        for s in summaries], axis=0)
+        columns["averaged"] = aucs(real_t, mean)
+        print(f"  the {len(summaries)} folds averaged: REAL AUC {mean_auc(columns['averaged']):.3f}")
+    print("  Per finding, on the 58 real labels:")
+    print("    " + " " * 18 + "".join(f"{name:>10}" for name in columns))
+    for j, label in enumerate(LABELS):
+        print(f"    {label:18}" + "".join("       n/a" if values[j] != values[j] else f"{values[j]:10.3f}"
+                                           for values in columns.values()))
+    print("""
   0.5 is a coin flip, 1.0 is perfect ranking. With only 58 studies each number
   moves about 0.02 between runs: look at the pattern, not the third decimal.
   Compare with T3 (REAL AUC 0.868, one model) and the E2 ensemble (0.891).
