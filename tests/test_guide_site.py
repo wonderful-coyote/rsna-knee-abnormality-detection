@@ -76,3 +76,19 @@ def test_password_gate(tmp_path):
                          capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == ["503 ", "401 prompt", "401 prompt", "401 prompt",
                                "401 prompt", "401 prompt", "PASS"]
+
+
+def test_one_chapter_per_page_with_a_menu_and_previous_next():
+    """The page reads one chapter at a time (owner's request, 2 Oct): a menu
+    button opens the contents, and every page ends in Previous / Next. The
+    paging is done in the page's own script, so it is checked here by its
+    parts; the old "Contents" dropdown must not come back."""
+    page = (DOCS / "knee-build-guide.html").read_text()
+    assert 'id="tocd"' not in page and "<details" not in page.split("<main")[0]
+    assert 'id="menu-btn"' in page and 'aria-controls="toc"' in page and 'aria-expanded="false"' in page
+    assert '<nav class="toc" id="toc"' in page and 'id="menu-close"' in page
+    assert '<nav class="pager" id="pager"' in page
+    assert '"Previous"' in page and '"Next"' in page and 'addEventListener("hashchange", route)' in page
+    assert "[hidden]{display:none!important}" in page      # the Vercel copy has no reset of its own
+    # without JavaScript the whole guide stays readable
+    assert "<noscript><style>.toc{position:static" in page

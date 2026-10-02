@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-09-29** (T6, five folds averaged: REAL AUC **0.901**, **public leaderboard 0.916**, the best so far, Section 14.14; its weak spot PF OA traced to the side-view crop cutting off the front of the knee in 37% of studies; re-centring the crop only moved the cut to the back, T7 (18 slices per series instead of 12) did not clear its bar (derived AUC 0.849 against 0.846) and averaging it with T6 added only +0.002 on 870 studies, so it is closed, Section 14.15; label reader v7 (a larger model, graded answers) read no better than v6 on the 58 (0.832 against 0.837) and was closed after its trial, Section 12.10; the programme in Section 15.7 followed: stacking failed, but self-teaching (T9) passed on the 58 (+0.017 for one fold); its other four folds are next. Before T6, the best was the three-model ensemble, REAL AUC 0.891, public leaderboard 0.907). Every number
+**Last updated: 2026-10-02** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, ConvNeXt-Small at 384 px, is being diagnosed after a silent crash, and the GPU quota resets on 3 October. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
