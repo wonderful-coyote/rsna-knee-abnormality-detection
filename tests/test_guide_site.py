@@ -26,12 +26,24 @@ CONFIG = json.loads((DOCS / "vercel.json").read_text())
 
 
 def test_build_publishes_only_the_guide(tmp_path):
-    for name in ("knee-build-guide.html", "UNDERSTANDING_THE_BUILD.md", "EXPERIMENTS.md"):
+    for name in ("knee-build-guide.html", "vercel-head.html", "UNDERSTANDING_THE_BUILD.md", "EXPERIMENTS.md"):
         shutil.copy(DOCS / name, tmp_path / name)
     subprocess.run(CONFIG["buildCommand"], shell=True, check=True, cwd=tmp_path)
     out = tmp_path / CONFIG["outputDirectory"]
     assert sorted(p.name for p in out.iterdir()) == ["index.html"]
-    assert (out / "index.html").read_bytes() == (DOCS / "knee-build-guide.html").read_bytes()
+    assert (out / "index.html").read_bytes() == ((DOCS / "vercel-head.html").read_bytes()
+                                                 + (DOCS / "knee-build-guide.html").read_bytes())
+
+
+def test_the_vercel_page_tells_phones_their_real_width():
+    """claude.ai wraps the page in a head with a viewport tag; Vercel serves the
+    file as it is. Without the tag a phone lays the page out 980 px wide and
+    shrinks it, leaving a blank band down the right (seen on the owner's phone,
+    2 Oct). The build prepends the same head."""
+    head = (DOCS / "vercel-head.html").read_text()
+    assert head.startswith("<!doctype html>")
+    assert '<meta name="viewport" content="width=device-width, initial-scale=1' in head
+    assert '<meta charset="utf-8">' in head
 
 
 def test_every_response_asks_search_engines_to_stay_away():
