@@ -1187,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v9")
+    assert out.startswith("train_windows.py  v10")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1601,3 +1601,8 @@ def test_gradient_checkpointing_changes_memory_not_gradients(mdl):
         torch.testing.assert_close(a, b)
     source = WINDOWS.read_text()
     assert "model.encoder.set_grad_checkpointing(True)" in source
+
+
+def test_two_gpus_stay_off_by_default():
+    # Measured on Kaggle (4 Oct): DataParallel made a step 14x slower (1.7 -> 23.3 s).
+    assert re.search(r"^MULTI_GPU = False ", WINDOWS.read_text(), re.M)

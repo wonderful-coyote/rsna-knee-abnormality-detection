@@ -202,7 +202,7 @@ figcaption b{font-family:var(--display);font-weight:600;color:var(--ink)}
 <div class="eyebrow">RSNA Knee Abnormality Detection · private working guide</div>
 <h1>Knee MRI Build Guide</h1>
 <p class="sub">Everything built so far, explained from first principles: the anatomy, the MRI physics, the machine learning, and every decision in the pipeline, with the alternative it beat.</p>
-<div class="meta">Last updated 2026-10-02 · the entry is T9 (self-taught, five folds): public leaderboard 0.919, REAL AUC 0.902 for one fold; before it T6, five folds, 0.916. B1 (ConvNeXt-Small at 384 px) is being diagnosed after a silent crash, and the GPU quota resets on 3 October. The guide now reads one chapter per page: the menu button lists every chapter, and Previous and Next sit at the foot of each · numbers are measured on the real data unless marked as an estimate or design choice</div>
+<div class="meta">Last updated 2026-10-04 · the entry is T9 (self-taught, five folds): public leaderboard 0.919, REAL AUC 0.902 for one fold; before it T6, five folds, 0.916. B1 (ConvNeXt-Small at 384 px) is being diagnosed after a silent crash, and the GPU quota resets on 3 October. The guide now reads one chapter per page: the menu button lists every chapter, and Previous and Next sit at the foot of each · numbers are measured on the real data unless marked as an estimate or design choice</div>
 <p class="meta" style="font-family:var(--body);font-size:14px;max-width:62ch">A living document. It mirrors <code>docs/UNDERSTANDING_THE_BUILD.md</code>, which is the source of truth and is updated first whenever the build changes.</p>
 </header>
 
@@ -1790,6 +1790,22 @@ It is recorded as a lead, not a result. Any test of it would be judged on these 
 <p><code>train_windows v8</code> adds <code>SPEED_CHECK</code>. It reads 10 real batches with no GPU work (data speed and RAM growth), then trains on one fixed random batch already on the GPU (network speed), for ConvNeXt-Small and -Tiny on one and two GPUs. It prints which half is the limit and the minutes per epoch for each choice, in a few minutes instead of a 3-hour epoch.</p>
 
 <div class="caveat"><b>GPU quota at zero (1 Oct)</b>The week&#39;s 30 GPU hours are spent, mostly by T9&#39;s five folds, B1&#39;s dead run and the trial; it resets in about 29 hours. Until then no training or GPU submission can run. <strong>Finals selected now</strong>, needing no GPU: make_submission Version 12 (T9, 0.919) and Version 10 (T6, 0.916). <strong>The data half of the speed check runs on CPU</strong> (<code>train_windows v9</code>: in a notebook without a GPU it times reading the caches and the RAM growth, then stops), and that half is the suspect for the RAM leak. <strong>The budget to the deadline is about three resets of 30 hours.</strong> If ConvNeXt-Small cannot run near T6&#39;s speed, B1 becomes ConvNeXt-Tiny at 384 px (about 2 hours per fold), which still tests the finer images.</div>
+
+<p><strong>The speed check (v9, 4 Oct) found the cause: the second GPU.</strong></p>
+<div class="tbl"><table>
+<tr><th>Part, ConvNeXt at 384 px</th><th class="r">s/step</th><th>Minutes per epoch (training)</th></tr>
+<tr><td>Reading the caches (4 workers, no GPU work)</td><td class="r">0.1</td><td>not the limit (RAM 1.2 to 1.9 GB)</td></tr>
+<tr><td>ConvNeXt-Small, one GPU</td><td class="r hl">1.7</td><td>about 13 (GPU peak 7.4 of 15 GB)</td></tr>
+<tr><td>ConvNeXt-Small, two GPUs</td><td class="r">23.3</td><td>about 168</td></tr>
+<tr><td>ConvNeXt-Tiny, one GPU</td><td class="r">1.2</td><td>about 9</td></tr>
+<tr><td>ConvNeXt-Tiny, two GPUs</td><td class="r">23.0</td><td>about 167</td></tr>
+</table></div>
+<ul>
+<li><strong>Splitting each step across both T4s made it 14 times slower</strong>, for either backbone. Each piece is two studies, so DataParallel copies the whole model to the second card and gathers the results every quarter-step. On these machines that copying costs far more than the second card saves. RAM rose only in the two-GPU runs, so the leak that killed B1a most likely came from the same place. That is an inference from these numbers, not yet confirmed.</li>
+<li><strong>Reading the data is not the problem</strong> (0.1 s/step, RAM nearly flat), so the 384 px caches are fine as built.</li>
+<li><strong>On one GPU ConvNeXt-Small is affordable:</strong> about 13 minutes of training per epoch, about 2.5 hours per fold with validation (an estimate). T6 took 1.5 hours.</li>
+<li><code>train_windows v10</code> turns <code>MULTI_GPU</code> off by default. It had been on since v6 as a &quot;free speed-up&quot; that was never measured (mistake 43). B1 fold 0 runs next on one GPU. Its rule is unchanged.</li>
+</ul>
 <p><strong>B1&#39;s rule, set before it runs.</strong> B1 is meant to join T9, so it is judged the way it would be used: the <strong>average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on the 58 by at least 0.01</strong>, paired bootstrap, interval above zero (<code>07_compare_oof v3</code>, <code>CHALLENGER = &quot;average&quot;</code>). Only then are its folds 1-4 trained. If B1 alone beats T9 by that margin, the average almost certainly does too; if B1 merely copies T9, the average cannot pass.</p>
 </section>
 
@@ -1872,6 +1888,7 @@ It is recorded as a lead, not a result. Any test of it would be judged on these 
 <tr><td class="r">40</td><td>Recommended &quot;better labels&quot; as the likely source of the remaining gap without checking what the guide already recorded</td><td>Section 15.6 held another team&#39;s measurement: much better labels moved a strong model by only +0.006</td><td>Before recommending an experiment, look up what has already been measured about it, and state the expected size of the gain beside the cost</td></tr>
 <tr><td class="r">41</td><td>Scored cross-fitted stackers by pooling all their folds into one ranking</td><td>caught on synthetic data before any run: a stacker using only each finding&#39;s own prediction lost 0.004, which a monotone rescaling cannot do within one fold</td><td>When different folds are scored by different fitted models, compare fold by fold; pooled rankings mix the models&#39; scales and invent a loss (or a gain)</td></tr>
 <tr><td class="r">42</td><td>Sent a run about 2.5 times heavier than any before onto two GPUs, with a script that printed only once per epoch</td><td>it died after 65 minutes with no line at all, so slow and out of memory could not be told apart</td><td>A long run must report from its first minutes: speed and memory every few steps, and a short trial switch before the full run of any new setup</td></tr>
+<tr><td class="r">43</td><td>Made splitting across two GPUs the default (v6) as a &quot;free speed-up&quot; without timing it</td><td>the speed check measured each step 14 times slower on two GPUs (23.3 s against 1.7); together with mistake 42 it cost a dead run, a slow trial and a week&#39;s last GPU hours</td><td>A speed-up is a hypothesis until it is timed. Measure it against the plain setup before it becomes a default</td></tr>
 </table></div>
 </section>
 

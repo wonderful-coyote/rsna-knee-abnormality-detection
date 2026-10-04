@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-10-02** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, ConvNeXt-Small at 384 px, is being diagnosed after a silent crash, and the GPU quota resets on 3 October. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
+**Last updated: 2026-10-04** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, ConvNeXt-Small at 384 px, is being diagnosed after a silent crash, and the GPU quota resets on 3 October. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -3164,6 +3164,30 @@ no training or GPU submission can run. Three consequences:
   ConvNeXt-Small cannot run near T6's speed, B1 becomes ConvNeXt-Tiny at
   384 px (about 2 hours per fold), which still tests the finer images.
 
+**The speed check (v9, 4 Oct) found the cause: the second GPU.**
+
+| Part, ConvNeXt at 384 px | s/step | Minutes per epoch (training) |
+|---|---|---|
+| Reading the caches (4 workers, no GPU work) | **0.1** (RAM 1.2 to 1.9 GB) | not the limit |
+| ConvNeXt-Small, one GPU | **1.7** (GPU peak 7.4 of 15 GB) | about 13 |
+| ConvNeXt-Small, two GPUs | **23.3** | about 168 |
+| ConvNeXt-Tiny, one GPU | 1.2 | about 9 |
+| ConvNeXt-Tiny, two GPUs | 23.0 | about 167 |
+
+- **Splitting each step across both T4s made it 14 times slower**, for either
+  backbone. Each piece is two studies, so DataParallel copies the whole model
+  to the second card and gathers the results every quarter-step. On these
+  machines that copying costs far more than the second card saves. RAM rose
+  only in the two-GPU runs, so the leak that killed B1a most likely came from
+  the same place. That is an inference from these numbers, not yet confirmed.
+- **Reading the data is not the problem** (0.1 s/step, RAM nearly flat), so the
+  384 px caches are fine as built.
+- **On one GPU ConvNeXt-Small is affordable:** about 13 minutes of training per epoch,
+  about 2.5 hours per fold with validation (an estimate). T6 took 1.5 hours.
+- `train_windows v10` turns `MULTI_GPU` off by default. It had been on since v6
+  as a "free speed-up" that was never measured (mistake 43). B1 fold 0 runs
+  next on one GPU. Its rule is unchanged.
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero
@@ -3275,6 +3299,7 @@ you will meet again.
 | 40 | Recommended "better labels" as the likely source of the remaining gap without checking what the guide already recorded | Section 15.6 held another team's measurement: much better labels moved a strong model by only +0.006 | Before recommending an experiment, look up what has already been measured about it, and state the expected size of the gain beside the cost |
 | 41 | Scored cross-fitted stackers by pooling all their folds into one ranking | caught on synthetic data before any run: a stacker using only each finding's own prediction lost 0.004, which a monotone rescaling cannot do within one fold | When different folds are scored by different fitted models, compare fold by fold; pooled rankings mix the models' scales and invent a loss (or a gain) |
 | 42 | Sent a run about 2.5 times heavier than any before onto two GPUs, with a script that printed only once per epoch | it died after 65 minutes with no line at all, so slow and out of memory could not be told apart | A long run must report from its first minutes: speed and memory every few steps, and a short trial switch before the full run of any new setup |
+| 43 | Made splitting across two GPUs the default (v6) as a "free speed-up" without timing it | the speed check measured each step 14 times slower on two GPUs (23.3 s against 1.7); together with mistake 42 it cost a dead run, a slow trial and a week's last GPU hours | A speed-up is a hypothesis until it is timed. Measure it against the plain setup before it becomes a default |
 
 ---
 

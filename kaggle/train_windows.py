@@ -68,7 +68,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v9  (2026-10-01)"
+SCRIPT_VERSION = "train_windows.py  v10  (2026-10-04)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -87,7 +87,10 @@ CANONICALISE_LATERALITY = False   # T6 does not mirror left knees (the design it
 TIME_BUDGET_MIN = 480     # stop before this many minutes (GPU sessions allow 540)
 SEED = 42                 # fixes the fold split and the random choices
 TEACHER_WEIGHT = 0.0      # 0: report labels only (T6). T9: 0.5 = half report label, half T6's prediction
-MULTI_GPU = True          # v6: split each step across every GPU (Kaggle's T4 x2 gives two; v1-v5 used one)
+MULTI_GPU = False         # v10: OFF. Splitting each step across Kaggle's two T4s (v6-v9 default) MEASURED
+                          # 14x slower: convnext_small 1.7 s/step on one GPU, 23.3 on two (speed check,
+                          # 4 Oct). Each piece is two studies, so copying the model between cards costs
+                          # far more than the second card saves. Keep it off unless a speed check says so.
 PROGRESS_EVERY = 25       # v7: print speed and memory every this many steps. B1's first run (v6) died
                           # after 65 minutes without one epoch line, so nothing said slow or out of memory
 TRIAL_STEPS = None        # TRIAL: e.g. 40 = one epoch of 40 steps, validated on 40 studies, then stop
