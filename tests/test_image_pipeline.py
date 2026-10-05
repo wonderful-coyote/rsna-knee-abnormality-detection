@@ -1187,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v11")
+    assert out.startswith("train_windows.py  v12")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1256,6 +1256,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     out = run(WINDOWS, configure(WINDOWS.read_text(), {**settings, "EVALUATE = False ": "EVALUATE = True "}),
               {**env, "KNEE_WORKING": str(evaluated)}, tmp_path)
     assert "EVALUATE: fold models [0, 1], plain and mirrored" in out and "FOLD 0" not in out
+    assert "fold 0: model loaded (resnet18); scoring" in out and "fold 1: plain done in" in out
     for line in [l for l in out.splitlines() if "plain derived AUC" in l]:
         again, stored = re.search(r"plain derived AUC ([\d.]+|nan) \(saved at training: ([\d.]+|nan)\)",
                                   line).groups()

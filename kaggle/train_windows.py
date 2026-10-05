@@ -68,7 +68,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v11  (2026-10-05)"
+SCRIPT_VERSION = "train_windows.py  v12  (2026-10-06)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -370,6 +370,11 @@ import torch.nn.functional as F
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
 
+# v12: every line shown at once. A background run (Save & Run All) may hold printed
+# lines back; the first EVALUATE run showed nothing for 8 hours.
+import builtins
+import functools
+print = functools.partial(builtins.print, flush=True)
 print(SCRIPT_VERSION)
 SCRIPT_START = time.time()
 INPUT_ROOT = Path(os.environ.get("KNEE_INPUT_ROOT", "/kaggle/input"))
@@ -903,7 +908,10 @@ def evaluate_saved():
         held = pool[pool["fold"] == fold]
         loader = lambda frame, m: DataLoader(WholeStudies(frame, mirror=m), batch_size=4, num_workers=WORKERS)
         started = time.time()
-        p, q = predict(net, loader(held, False)), predict(net, loader(held, True))
+        print(f"  fold {fold}: model loaded ({saved.get('backbone')}); scoring {len(held)} held-out studies plain ...")
+        p = predict(net, loader(held, False))
+        print(f"  fold {fold}: plain done in {(time.time() - started) / 60:.1f} min; now mirrored ...")
+        q = predict(net, loader(held, True))
         rp, rq = predict(net, loader(real_rows, False)), predict(net, loader(real_rows, True))
         truth, weight = derived_targets(held, HARD)
         truth[weight == 0] = np.nan
