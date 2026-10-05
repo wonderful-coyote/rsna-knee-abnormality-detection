@@ -3210,6 +3210,21 @@ meant to help, gained the most. Equal totals with different strengths are
 what averaging can use, and B1's rule judges exactly that (the average of B1
 and T9 against T9, on the 58, at least +0.01). The verdict is pending.
 
+**B1's verdict (5 Oct): FAIL. Its other folds are not trained.** `07_compare_oof v3`,
+`CHALLENGER = "average"`, judged on the 58: the average of B1 fold 0 and T9 fold 0
+minus T9 fold 0 = **+0.0039**, 95% interval [-0.0024, +0.0103], ahead in 90% of
+redraws. The rule asked for at least +0.01 with the interval above zero.
+- On the 870 the average is ahead by +0.0015 [+0.0000, +0.0030], in 98% of
+  redraws. That is probably real, but far too small to pay for about 12 GPU hours.
+- **Why so little:** the two models rank the studies almost alike (Spearman 0.953 on
+  the 58, 0.961 on the 870). B1 learned half its targets from T9, so it
+  inherited T9's opinions, just as T9 inherited T6's (0.946). Teaching makes each
+  student stronger but less different from its teacher, and an average gains only
+  from differences. The bigger network and finer images did not change that.
+- **Lateral Meniscus -0.063 on the 58 was noise:** on the 870, B1 is ahead on it
+  (0.862 against 0.854). This is the 58's noise warning again (the Medial Meniscus
+  case in E4 was the same).
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero
