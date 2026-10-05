@@ -3188,6 +3188,28 @@ no training or GPU submission can run. Three consequences:
   as a "free speed-up" that was never measured (mistake 43). B1 fold 0 runs
   next on one GPU. Its rule is unchanged.
 
+**B1 fold 0 (5 Oct): REAL AUC 0.902, the same as T9 fold 0, with different strengths.**
+On one GPU (`train_windows v10`): 2.3 s/step, 22.5 minutes per epoch, 181
+minutes in all. RAM stayed flat at about 3 GB throughout, which confirms
+that the earlier leak came from the two-GPU split. REAL by epoch: 0.808,
+0.875, 0.890, 0.902, 0.897, 0.901, **0.902** (epoch 6, kept), 0.901.
+Derived 0.865 (flattered by the teacher, not used).
+
+| Finding (the 58) | T9 fold 0 | B1 fold 0 | Change |
+|---|---|---|---|
+| PF OA | 0.798 | 0.828 | **+0.030** |
+| Effusion | 0.856 | 0.877 | +0.021 |
+| Synovitis | 0.834 | 0.847 | +0.013 |
+| MCL | 0.932 | 0.943 | +0.011 |
+| Lateral Meniscus | 0.889 | 0.826 | **-0.063** |
+| Contusion | 0.926 | 0.908 | -0.018 |
+| ACL, Medial Meniscus, Medial OA, Lateral OA, Baker's, Fracture | | | within 0.006 |
+
+Same total, different mistakes: PF OA, the weakness the finer images were
+meant to help, gained the most. Equal totals with different strengths are
+what averaging can use, and B1's rule judges exactly that (the average of B1
+and T9 against T9, on the 58, at least +0.01). The verdict is pending.
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero

@@ -1806,6 +1806,19 @@ It is recorded as a lead, not a result. Any test of it would be judged on these 
 <li><strong>On one GPU ConvNeXt-Small is affordable:</strong> about 13 minutes of training per epoch, about 2.5 hours per fold with validation (an estimate). T6 took 1.5 hours.</li>
 <li><code>train_windows v10</code> turns <code>MULTI_GPU</code> off by default. It had been on since v6 as a &quot;free speed-up&quot; that was never measured (mistake 43). B1 fold 0 runs next on one GPU. Its rule is unchanged.</li>
 </ul>
+
+<p><strong>B1 fold 0 (5 Oct): REAL AUC 0.902, the same as T9 fold 0, with different strengths.</strong> On one GPU (<code>train_windows v10</code>): 2.3 s/step, 22.5 minutes per epoch, 181 minutes in all. RAM stayed flat at about 3 GB throughout, which confirms that the earlier leak came from the two-GPU split. REAL by epoch: 0.808, 0.875, 0.890, 0.902, 0.897, 0.901, <strong>0.902</strong> (epoch 6, kept), 0.901. Derived 0.865 (flattered by the teacher, not used).</p>
+<div class="tbl"><table>
+<tr><th>Finding (the 58)</th><th class="r">T9 fold 0</th><th class="r">B1 fold 0</th><th class="r">Change</th></tr>
+<tr><td>PF OA</td><td class="r">0.798</td><td class="r">0.828</td><td class="r hl">+0.030</td></tr>
+<tr><td>Effusion</td><td class="r">0.856</td><td class="r">0.877</td><td class="r">+0.021</td></tr>
+<tr><td>Synovitis</td><td class="r">0.834</td><td class="r">0.847</td><td class="r">+0.013</td></tr>
+<tr><td>MCL</td><td class="r">0.932</td><td class="r">0.943</td><td class="r">+0.011</td></tr>
+<tr><td>Lateral Meniscus</td><td class="r">0.889</td><td class="r">0.826</td><td class="r hl">-0.063</td></tr>
+<tr><td>Contusion</td><td class="r">0.926</td><td class="r">0.908</td><td class="r">-0.018</td></tr>
+<tr><td>ACL, Medial Meniscus, Medial OA, Lateral OA, Baker&#39;s, Fracture</td><td class="r"></td><td class="r"></td><td class="r">within 0.006</td></tr>
+</table></div>
+<p>Same total, different mistakes: PF OA, the weakness the finer images were meant to help, gained the most. Equal totals with different strengths are what averaging can use, and B1&#39;s rule judges exactly that (the average of B1 and T9 against T9, on the 58, at least +0.01). The verdict is pending.</p>
 <p><strong>B1&#39;s rule, set before it runs.</strong> B1 is meant to join T9, so it is judged the way it would be used: the <strong>average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on the 58 by at least 0.01</strong>, paired bootstrap, interval above zero (<code>07_compare_oof v3</code>, <code>CHALLENGER = &quot;average&quot;</code>). Only then are its folds 1-4 trained. If B1 alone beats T9 by that margin, the average almost certainly does too; if B1 merely copies T9, the average cannot pass.</p>
 </section>
 
