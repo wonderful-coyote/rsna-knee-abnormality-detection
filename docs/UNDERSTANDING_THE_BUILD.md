@@ -3225,6 +3225,42 @@ redraws. The rule asked for at least +0.01 with the interval above zero.
   (0.862 against 0.854). This is the 58's noise warning again (the Medial Meniscus
   case in E4 was the same).
 
+**The public 0.943 stack, and a decision (5 Oct).** The owner pointed to two
+public notebooks scoring 0.943. Kaggle is blocked from the build environment,
+but another competitor's public audit of the same stack describes it: an
+ensemble that re-runs **other teams' trained models**, mostly one author's
+CoAtNet checkpoints ("Raptor" MaxSpan, WideDense, Native384) plus forks of the
+"DINOsaur" notebooks. The "fast 2xT4" notebook is a faster runner for the same
+models. **Decision (owner): learn ideas only. The entry stays our own models.**
+The rejected alternatives were a public-stack run as one of the two final picks,
+or building on the stack. Either would raise the leaderboard number, but would
+not be our work to explain or publish.
+
+**One idea from it is worth testing ourselves:** their models read **64 slices
+from 2-98% of each series**; ours read **12 slices from 15-85%**. In a sagittal
+series the outer slices hold the far medial and lateral sides of the knee
+(meniscal bodies, compartment edges), and we cut 15% off each end. T7 changed
+the density inside the same span, so the edges have never been tested. It is
+queued as **S2** (new caches with `SPAN = (0.02, 0.98)`), with its rule set
+when it is scheduled.
+
+**Test-time mirroring (TTA), built now, with its rule set before it runs.**
+Mirroring a whole study (sagittal slice order reversed; coronal and axial
+images flipped left-right, which is the existing `canonicalise` function)
+turns a right knee into what a left knee looks like. The model trained on
+both sides unmirrored, so a mirrored study is a view it knows. `make_submission`
+averages each model's plain and mirrored predictions (`TTA_MIRROR`, v13).
+- **The test:** `train_windows v11`, `EVALUATE = True`, scores T9's five
+  fold models on their own held-out studies (all 4,349) and on the 58, plain
+  and mirrored. The plain scores must reproduce the derived AUC each
+  checkpoint saved at training, which checks that the split, caches and
+  models are the same.
+- **The rule:** TTA goes into the submission only if the derived gain, fold by fold, is
+  **at least +0.002 with the paired 95% interval above zero**, and the 58 do not
+  fall. On 4,349 studies the interval is about plus or minus 0.0012, so +0.002
+  is a real, measurable gain. It costs about 30 GPU minutes, and TTA costs no
+  training.
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero

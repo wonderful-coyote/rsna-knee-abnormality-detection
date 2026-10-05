@@ -1187,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v10")
+    assert out.startswith("train_windows.py  v11")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1237,6 +1237,35 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
     submission = pd.read_csv(sub_out / "submission.csv")
     values = submission[LABELS].to_numpy()
     assert len(submission) == 3 and np.isfinite(values).all() and not np.allclose(values, 0.5)
+
+    # v13 TTA_MIRROR: every study also scored mirrored; the parity check still uses the plain pass
+    tta_out = tmp_path / "submission_tta"
+    tta_out.mkdir()
+    out = run(SUBMIT, configure(SUBMIT.read_text(), {"WORKERS = 4": "WORKERS = 2", "TTA_MIRROR = False ": "TTA_MIRROR = True "}),
+              {**env, "KNEE_WORKING": str(tta_out)}, tmp_path)
+    assert "WITH MIRRORING (TTA)" in out and "mirrored pass (test-time augmentation):" in out
+    for m in (0, 1):
+        assert re.search(rf"model \[{m}\]\s+([\d.]+)\s+\(saved in its checkpoint: \1\)", out), out
+    mirrored = pd.read_csv(tta_out / "submission.csv")[LABELS].to_numpy()
+    assert np.isfinite(mirrored).all() and not np.allclose(mirrored, values)
+
+    # v11 EVALUATE: the saved fold models re-score their held-out studies plain
+    # (reproducing the AUC saved at training) and mirrored, then judge TTA.
+    evaluated = tmp_path / "evaluated"
+    evaluated.mkdir()
+    out = run(WINDOWS, configure(WINDOWS.read_text(), {**settings, "EVALUATE = False ": "EVALUATE = True "}),
+              {**env, "KNEE_WORKING": str(evaluated)}, tmp_path)
+    assert "EVALUATE: fold models [0, 1], plain and mirrored" in out and "FOLD 0" not in out
+    for line in [l for l in out.splitlines() if "plain derived AUC" in l]:
+        again, stored = re.search(r"plain derived AUC ([\d.]+|nan) \(saved at training: ([\d.]+|nan)\)",
+                                  line).groups()
+        assert again == stored and "DIFFERS" not in line, line      # tiny data: both may be nan
+    # the mirrored pass really scores a different picture: its predictions differ from the plain ones
+    plain_rows = pd.read_csv(trained / "oof_fold0.csv")[LABELS].to_numpy()
+    tta_rows = pd.read_csv(evaluated / "tta_fold0.csv")[LABELS].to_numpy()
+    assert not np.allclose(plain_rows, tta_rows)
+    assert "TTA minus plain:" in out and "VERDICT: " in out
+    assert (evaluated / "tta_fold0.csv").exists() and not list(evaluated.glob("*.pt"))
 
     # v5 self-teaching: the run above held out folds 0 and 1; a stand-in fold 2
     # completes the teacher, which then teaches a new fold-0 model.

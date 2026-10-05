@@ -68,7 +68,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v10  (2026-10-04)"
+SCRIPT_VERSION = "train_windows.py  v11  (2026-10-05)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -97,6 +97,10 @@ TRIAL_STEPS = None        # TRIAL: e.g. 40 = one epoch of 40 steps, validated on
 GRAD_CHECKPOINT = False   # recompute activations in the backward pass: far less GPU memory, ~30% slower
 SPEED_CHECK = False       # v8: time data loading and the network SEPARATELY (a few minutes), then stop
 SPEED_STEPS = 10          # steps timed for each part of the speed check
+EVALUATE = False          # v11: no training. Score the attached run's saved fold models (knee_model_fold<k>.pt)
+                          # on their own held-out studies and the 58, plain and MIRRORED, and judge
+                          # test-time mirroring (TTA). Attach the run's datasets and the caches it used.
+TTA_MIN_GAIN = 0.002      # the TTA rule, set before the first run (guide 15.7)
 SPEED_NETWORK = "gpu"     # v9: "gpu" = time the network only when a GPU is present, so the DATA half runs
                           # in a CPU notebook (Accelerator None) at no GPU quota; "always" = on CPU too
 # B1 (guide 15.7): BACKBONE = "convnext_small", the 384 px caches (four b1-cache-* notebooks),
@@ -651,9 +655,10 @@ class TrainWindows(Dataset):
 class WholeStudies(Dataset):
     """Every slice of every slot, for validation: the model then uses every window."""
 
-    def __init__(self, frame):
+    def __init__(self, frame, mirror=False):
         self.frame = frame.reset_index(drop=True)
         self.caches = Caches()
+        self.mirror = mirror        # v11: the whole study mirrored, as if it were the other knee
 
     def __len__(self):
         return len(self.frame)
@@ -665,6 +670,8 @@ class WholeStudies(Dataset):
         bits = int(row["planes"]) | (int(row["planes2"]) << 3)
         if CANONICALISE_LATERALITY:
             volume = canonicalise(volume, row["laterality"])
+        if self.mirror:
+            volume = canonicalise(volume, "L")
         return torch.from_numpy(volume), torch.from_numpy(plane_mask(bits, N_SLOTS))
 
 
@@ -838,6 +845,101 @@ def speed_check():
     print(f"  the limit for {BACKBONE}: {limit}. Paste this whole block back.")
 
 
+def by_fold(truth, scores, folds, rows=None):
+    """Mean over folds of each fold's macro AUC: each fold is a different model (mistake 41)."""
+    rows = np.arange(len(truth)) if rows is None else rows
+    values = []
+    for f in np.unique(folds):
+        pick = rows[folds[rows] == f]
+        values.append(mean_auc(aucs(truth[pick], scores[pick])))
+    return float(np.nanmean(values))
+
+
+def paired_gain(truth, new, old, folds, n_boot=1000, seed=0):
+    """new minus old, fold by fold, with a paired bootstrap 95% interval (studies redrawn within folds)."""
+    rng = np.random.default_rng(seed)
+    members = [np.where(folds == f)[0] for f in np.unique(folds)]
+    gain = by_fold(truth, new, folds) - by_fold(truth, old, folds)
+    draws = []
+    for _ in range(n_boot):
+        rows = np.concatenate([rng.choice(m, len(m)) for m in members])
+        draws.append(by_fold(truth, new, folds, rows) - by_fold(truth, old, folds, rows))
+    draws = np.array(draws)
+    draws = draws[np.isfinite(draws)]
+    low, high = np.percentile(draws, [2.5, 97.5])
+    return gain, float(low), float(high), float(np.mean(draws > 0))
+
+
+def evaluate_saved():
+    """Score the attached fold models plain and mirrored (test-time augmentation), and judge it.
+
+    Each fold model scores its own held-out studies, so the 4,349 are scored by
+    a model that never trained on them. Plain and mirrored use the same model
+    and studies, so their difference is the mirroring alone. The plain scores
+    must reproduce the derived AUC each checkpoint saved at training: the check
+    that this is the same split, the same caches and the same model.
+    """
+    found = {}
+    for path in find_all(r"knee_model_fold(\d+)\.pt"):
+        found.setdefault(int(re.fullmatch(r"knee_model_fold(\d+)\.pt", path.name).group(1)), []).append(path)
+    twice = {f: [str(p) for p in ps] for f, ps in found.items() if len(ps) > 1}
+    if twice:
+        raise ValueError(f"More than one model for the same fold: {twice}. Attach one run's datasets only.")
+    if not found:
+        raise FileNotFoundError("EVALUATE needs a run's knee_model_fold<k>.pt: + Add Input -> its datasets.")
+    print(f"\n{'=' * 70}\n  EVALUATE: fold models {sorted(found)}, plain and mirrored\n{'=' * 70}")
+    rows_by_fold, plain, flip, folds_col, real_plain, real_flip = [], [], [], [], [], []
+    for fold, (path,) in sorted(found.items()):
+        saved = torch.load(path, map_location="cpu", weights_only=False)
+        for key, here in (("n_slices", N_SLICES), ("size", SIZE), ("n_slots", N_SLOTS)):
+            if saved.get(key) != here:
+                raise ValueError(f"fold {fold}'s model was trained with {key} = {saved.get(key)}, but the"
+                                 f" attached caches give {here}: attach the caches that run used.")
+        if saved.get("fold") != fold or saved.get("n_folds", N_FOLDS) != N_FOLDS:
+            raise ValueError(f"{path.name} says fold {saved.get('fold')} of {saved.get('n_folds')}; this split"
+                             f" is fold {fold} of {N_FOLDS}.")
+        net = build_model(saved).to(device)
+        net.load_state_dict(saved["model"])
+        held = pool[pool["fold"] == fold]
+        loader = lambda frame, m: DataLoader(WholeStudies(frame, mirror=m), batch_size=4, num_workers=WORKERS)
+        started = time.time()
+        p, q = predict(net, loader(held, False)), predict(net, loader(held, True))
+        rp, rq = predict(net, loader(real_rows, False)), predict(net, loader(real_rows, True))
+        truth, weight = derived_targets(held, HARD)
+        truth[weight == 0] = np.nan
+        again = mean_auc(aucs(truth, p))
+        stored = saved.get("derived_auc", float("nan"))
+        print(f"  fold {fold}: {len(held)} held-out studies, {(time.time() - started) / 60:.1f} min;"
+              f" plain derived AUC {again:.4f} (saved at training: {stored:.4f})"
+              + ("" if abs(again - stored) < 0.002 or (again != again and stored != stored)
+                 else "   <- DIFFERS: wrong caches, split or labels?"))
+        rows_by_fold.append(truth); plain.append(p); flip.append(q)
+        folds_col.append(np.full(len(held), fold)); real_plain.append(rp); real_flip.append(rq)
+        save_predictions(WORKING / f"tta_fold{fold}.csv", held[ID], (p + q) / 2, fold)
+        del net
+    truth, folds = np.concatenate(rows_by_fold), np.concatenate(folds_col)
+    plain, flip = np.concatenate(plain), np.concatenate(flip)
+    both = (plain + flip) / 2
+    gain, low, high, wins = paired_gain(truth, both, plain, folds)
+    print(f"\n  DERIVED, {len(truth)} held-out studies, fold by fold:")
+    print(f"    plain {by_fold(truth, plain, folds):.4f}   mirrored alone {by_fold(truth, flip, folds):.4f}"
+          f"   plain + mirrored {by_fold(truth, both, folds):.4f}")
+    print(f"    TTA minus plain: {gain:+.4f}   95% interval [{low:+.4f}, {high:+.4f}]   ahead in {wins:.0%}")
+    per_plain = np.nanmean([aucs(truth[folds == f], plain[folds == f]) for f in np.unique(folds)], axis=0)
+    per_both = np.nanmean([aucs(truth[folds == f], both[folds == f]) for f in np.unique(folds)], axis=0)
+    print("    per finding: " + "  ".join(f"{label[:8]} {b - a:+.3f}" for label, a, b in
+                                         zip(LABELS, per_plain, per_both)))
+    rp, rq = np.mean(real_plain, axis=0), np.mean(real_flip, axis=0)
+    r_plain, r_both = mean_auc(aucs(real_t, rp)), mean_auc(aucs(real_t, (rp + rq) / 2))
+    r_gain, r_low, r_high, _ = paired_gain(real_t, (rp + rq) / 2, rp, np.zeros(len(real_t), int))
+    print(f"\n  REAL, the 58, the {len(found)} folds averaged: plain {r_plain:.4f}   plain + mirrored {r_both:.4f}"
+          f"   gain {r_gain:+.4f}  [{r_low:+.4f}, {r_high:+.4f}]")
+    passed = gain >= TTA_MIN_GAIN and low > 0 and r_gain >= 0
+    print(f"\n  VERDICT: {'PASS' if passed else 'FAIL'}. The rule, set before the first run: the derived gain"
+          f" >= {TTA_MIN_GAIN} with its interval above zero, and no loss on the 58."
+          + ("  Turn TTA_MIRROR on in make_submission." if passed else "  Submissions stay plain."))
+
+
 def train_fold(fold, minutes_left):
     """Train one fold; save its best checkpoint and predictions. Returns a summary dict."""
     train_rows, valid_rows = pool[pool["fold"] != fold], pool[pool["fold"] == fold]
@@ -972,7 +1074,9 @@ def train_fold(fold, minutes_left):
 summaries = []
 if SPEED_CHECK:
     speed_check()
-for fold in (() if SPEED_CHECK else FOLDS):
+if EVALUATE:
+    evaluate_saved()
+for fold in (() if SPEED_CHECK or EVALUATE else FOLDS):
     minutes_left = TIME_BUDGET_MIN - (time.time() - SCRIPT_START) / 60
     if summaries and summaries[-1]["minutes"] * 1.1 > minutes_left:
         print(f"\nnot starting fold {fold}: about {summaries[-1]['minutes']:.0f} min needed,"

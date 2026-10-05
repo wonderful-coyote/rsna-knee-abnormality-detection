@@ -66,13 +66,16 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "make_submission.py  v12  (2026-09-29)"
+SCRIPT_VERSION = "make_submission.py  v13  (2026-10-05)"
 
 BATCH = 8
 WORKERS = 4
 CHECK_ON_REAL = True    # score each model and the ensemble on the 58 before predicting
 WEIGHTING = "group"     # "group": the folds of one training run share ONE vote, every other
                         # model has its own; "model": every model one vote (v7 to v10)
+TTA_MIRROR = False      # v13: also score every study MIRRORED (as if it were the other knee) and
+                        # average the two. Only for models trained without mirroring. Turn on only
+                        # once train_windows' EVALUATE verdict has passed (guide 15.7).
 
 # ==== SHARED BLOCK: volume ===================================================
 # This block is IDENTICAL in preprocess_images.py and make_submission.py, and a
@@ -966,7 +969,7 @@ def work(job):
     job = (study id, "train" or "test", preparation): passed with each study,
     because the workers cannot see anything set after they started.
     """
-    study_id, split, (n, s, crop, geometry, mirror, slots, span, centre) = job
+    study_id, split, (n, s, crop, geometry, mirror, slots, span, centre), flip = job
     rows = SERIES_BY_STUDY[split].get(study_id, EMPTY)
     try:
         volume, meta = prepare_study(COMP, split, study_id, rows, n, s, crop, "primary", geometry, span,
@@ -983,6 +986,8 @@ def work(job):
         meta = {"planes": 0, "laterality": "U", "error": f"study:{type(exc).__name__}"}
     if mirror:
         volume = canonicalise(volume, meta["laterality"])
+    if flip:
+        volume = canonicalise(volume, "L")          # test-time mirroring: the whole study, whatever its side
     return study_id, volume, meta
 
 
@@ -1014,19 +1019,22 @@ def predict(nets, batch, n_slots):
     return out
 
 
-def run_models(split, studies, show_progress=False):
+def run_models(split, studies, show_progress=False, flip=False):
     """{model index: {study id: 12 probabilities}}, plus unreadable studies and sides.
 
     One pass over the DICOMs per distinct preparation; within a pass every
-    model that uses that preparation predicts the same batch.
+    model that uses that preparation predicts the same batch. flip=True is the
+    mirrored pass, for the models trained without mirroring only.
     """
     per_model = {m: {} for m in range(len(MODELS))}
     problems, sides = {}, Counter()
     for prep in dict.fromkeys(model_info["prep"] for model_info in MODELS):
+        if flip and prep[4]:
+            continue                                  # trained on mirrored knees: a flip is not a view it knows
         members = [m for m, model_info in enumerate(MODELS) if model_info["prep"] == prep]
         nets = [MODELS[m]["net"] for m in members]
         batch = []
-        jobs = [(study_id, split, prep) for study_id in studies]
+        jobs = [(study_id, split, prep, flip) for study_id in studies]
         for done, item in enumerate(pool.imap(work, jobs, chunksize=1), start=1):
             study_id, volume, meta = item
             if prep == MODELS[0]["prep"]:
@@ -1043,6 +1051,12 @@ def run_models(split, studies, show_progress=False):
             if show_progress and done % 200 == 0:
                 print(f"  {done}/{len(studies)}  {(time.time() - started) / 60:.1f} min")
     return per_model, problems, sides
+
+
+def with_mirrored(plain, flipped):
+    """Each model's plain and mirrored probabilities averaged, where both exist."""
+    return {m: {sid: (row + flipped[m][sid]) / 2 if sid in flipped.get(m, {}) else row
+                for sid, row in rows.items()} for m, rows in plain.items()}
 
 
 def average(per_model, studies, votes=None):
@@ -1101,6 +1115,12 @@ if CHECK_ON_REAL:
             print(f"  the other weighting: {score:.3f}"
                   + ("   (each model one vote)" if chosen else "   (each group one vote)")
                   + "   <- not used; set WEIGHTING to switch")
+    if TTA_MIRROR:
+        mirrored, _, _ = run_models("train", list(REAL.index), flip=True)
+        chosen = VOTES if WEIGHTING == "group" else None
+        plain_score, _ = real_auc(average(real_models, REAL.index, chosen), REAL)
+        score, table["mirror"] = real_auc(average(with_mirrored(real_models, mirrored), REAL.index, chosen), REAL)
+        print(f"  WITH MIRRORING (TTA)   {score:.3f}   (plain {plain_score:.3f}, {score - plain_score:+.3f})")
     print("\n  per finding: " + "  ".join(f"{name:>8}" for name in table))
     for j, label in enumerate(LABELS):
         print(f"  {label:17}" + "  ".join(f"{values[j]:8.3f}" for values in table.values()))
@@ -1109,6 +1129,9 @@ if CHECK_ON_REAL:
 # THE TEST SET
 # -----------------------------------------------------------------------------
 test_models, problems, sides = run_models("test", STUDIES, show_progress=True)
+if TTA_MIRROR:
+    print("  mirrored pass (test-time augmentation):")
+    test_models = with_mirrored(test_models, run_models("test", STUDIES, show_progress=True, flip=True)[0])
 pool.close()
 pool.join()
 predictions = average(test_models, STUDIES, VOTES if WEIGHTING == "group" else None)
