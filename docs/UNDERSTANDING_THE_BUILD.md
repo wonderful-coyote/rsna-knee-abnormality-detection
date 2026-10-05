@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-10-05** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, ConvNeXt-Small at 384 px, is being diagnosed after a silent crash, and the GPU quota resets on 3 October. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
+**Last updated: 2026-10-06** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, ConvNeXt-Small at 384 px, is being diagnosed after a silent crash, and the GPU quota resets on 3 October. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -3260,6 +3260,36 @@ averages each model's plain and mirrored predictions (`TTA_MIRROR`, v13).
   fall. On 4,349 studies the interval is about plus or minus 0.0012, so +0.002
   is a real, measurable gain. It costs about 30 GPU minutes, and TTA costs no
   training.
+
+**Test-time mirroring: FAIL (6 Oct).** `train_windows v12`, `EVALUATE`, T9's five folds.
+The plain scores reproduced each checkpoint's saved derived AUC exactly
+(0.8668, 0.8771, 0.8820, 0.8732 for the folds shown), so the split, caches
+and models were the same as in training.
+- **Derived, 4,349 studies, fold by fold:** plain 0.8753, mirrored alone 0.8744,
+  plain + mirrored 0.8757: **+0.0004** [+0.0000, +0.0009], ahead in 98%. The rule
+  needed +0.002. Per finding the gains are all within 0.003 (Fracture +0.003).
+- **The 58:** plain 0.9038, with mirroring 0.9063 (+0.0025 [-0.0015, +0.0069]),
+  within the noise.
+- **Why:** the model scores a mirrored knee almost exactly as the original
+  (0.8744 against 0.8753). It trained on left and right knees unmirrored, so it
+  has already learned both orientations, and the mirrored copy brings almost no
+  new information. Submissions stay plain. (The first attempt never left
+  Kaggle's queue: 8 hours with no output and almost no quota used.)
+
+**S2: does reading the outer slices help? (rule set now)** The one idea
+taken from the public stack. Ours reads 12 slices from 15-85% of each series;
+S2 reads **16 slices from 2-98%**, which keeps the spacing between slices about
+the same (96% / 16 against 70% / 12). Only the coverage changes. Everything
+else is T9's recipe, **including its teacher (T6's five folds)**, so S2 fold 0
+and T9 fold 0 differ in the slices alone and learn identical targets. That
+makes the 870 a fair yardstick.
+- **Caches:** four new notebooks (`preprocess_images v9`, `N_SLICES = 16`,
+  `SIZE = 336`, `SPAN = (0.02, 0.98)`, split by plane: about 15.9 GB for
+  sagittal + coronal and 8 GB for axial per series).
+- **The rule:** S2's folds 1-4 are trained only if S2 fold 0 beats T9 fold 0 on the
+  870 by **at least +0.005**, paired, with the interval above zero (`07_compare_oof`,
+  `JUDGE = "derived"`, `CHALLENGER = "run"`), and does not fall on the 58. E4's
+  870 interval was about plus or minus 0.0025, so +0.005 is twice the noise.
 
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
