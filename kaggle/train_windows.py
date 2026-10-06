@@ -55,6 +55,18 @@
 # the teacher for a training study was trained on the other folds, including
 # this fold's held-out studies and their labels. Judge a taught model on the
 # 58 (REAL AUC) and the leaderboard, never on its derived AUC.
+#
+# GRADED LABELS (v13, GRADED = True, model G1). labels_llm v7/v8 (Qwen3-14B)
+# writes labels_llm2.csv, which says HOW MUCH of each finding a report
+# describes: present_major or present_minor. With GRADED = True an asserted
+# finding is trained towards 0.95 when major, 0.85 when minor and 0.90 when no
+# size was given, so a small effusion ranks below a large one. Validation keeps
+# the plain yes/no labels. G1 is trained WITHOUT a teacher on purpose: it exists
+# to make DIFFERENT mistakes from T9, and a model taught by T9 copies T9.
+#   LABELS_FILE = "labels_llm2.csv", GRADED = True, TEACHER_WEIGHT = 0.0
+#   + Add Input -> Your Work -> the labels_llm v8 version that finished all 4,407
+#     (instead of labels_llm). The script stops if the file is incomplete, because
+#     a missing study would change the fold split and break the comparison with T9.
 # =============================================================================
 #
 # PIPELINE for T6:
@@ -68,7 +80,7 @@
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-SCRIPT_VERSION = "train_windows.py  v12  (2026-10-06)"
+SCRIPT_VERSION = "train_windows.py  v13  (2026-10-06)"
 
 LABELS_FILE = "labels_llm.csv"
 BACKBONE = "convnext_tiny"
@@ -87,6 +99,8 @@ CANONICALISE_LATERALITY = False   # T6 does not mirror left knees (the design it
 TIME_BUDGET_MIN = 480     # stop before this many minutes (GPU sessions allow 540)
 SEED = 42                 # fixes the fold split and the random choices
 TEACHER_WEIGHT = 0.0      # 0: report labels only (T6). T9: 0.5 = half report label, half T6's prediction
+GRADED = False            # v13: train on the graded answers in labels_llm2.csv (G1). Needs LABELS_FILE
+                          # = "labels_llm2.csv"; the script stops if the file has no grades
 MULTI_GPU = False         # v10: OFF. Splitting each step across Kaggle's two T4s (v6-v9 default) MEASURED
                           # 14x slower: convnext_small 1.7 s/step on one GPU, 23.3 on two (speed check,
                           # 4 Oct). Each piece is two studies, so copying the model between cards costs
@@ -105,6 +119,8 @@ SPEED_NETWORK = "gpu"     # v9: "gpu" = time the network only when a GPU is pres
                           # in a CPU notebook (Accelerator None) at no GPU quota; "always" = on CPU too
 # B1 (guide 15.7): BACKBONE = "convnext_small", the 384 px caches (four b1-cache-* notebooks),
 # TEACHER_WEIGHT = 0.5 with T9's datasets attached as the teacher.
+# G1 (guide 15.7): LABELS_FILE = "labels_llm2.csv", GRADED = True, TEACHER_WEIGHT = 0.0, T9's 336 px
+# caches (preprocess_images + preprocess_images_2), BACKBONE = "convnext_tiny".
 WORKERS = 4
 
 # ==== SHARED BLOCK: model ====================================================
@@ -412,6 +428,24 @@ REPORT_LABELS = pd.read_csv(find_file(LABELS_FILE, "Your Work -> the notebook th
 print(f"training labels: {LABELS_FILE}")
 
 
+def check_graded(frame, labels):
+    """GRADED needs a grade column per finding; returns {grade: count} over asserted findings."""
+    missing = [f"{label}__grade" for label in labels if f"{label}__grade" not in frame]
+    if missing:
+        raise ValueError(f"GRADED = True, but {LABELS_FILE} has no grade columns ({missing[0]}, ...)."
+                         ' Attach labels_llm v8\'s output and set LABELS_FILE = "labels_llm2.csv".')
+    counts = {}
+    for label in labels:
+        asserted = frame[f"{label}__basis"] == "asserted"
+        for grade, n in frame.loc[asserted, f"{label}__grade"].fillna("").astype(str).value_counts().items():
+            counts[grade or "(no size)"] = counts.get(grade or "(no size)", 0) + int(n)
+    return counts
+
+
+if GRADED:
+    print(f"graded targets: asserted findings by grade {check_graded(REPORT_LABELS, LABELS)}")
+
+
 def find_all(pattern, max_depth=6):
     """Every file whose name matches the pattern, shallowest first, never into the DICOMs."""
     regex = re.compile(pattern)
@@ -541,6 +575,10 @@ SOFT = {"asserted": 0.95, "hedged": 0.75, "implied_by_effusion": 0.65,
         "denied": 0.02, "suppressed": 0.10, "absent": 0.10, "mentioned_only": 0.15}
 HARD = {"asserted": 1.0, "hedged": 1.0, "implied_by_effusion": 1.0,
         "denied": 0.0, "suppressed": 0.0, "absent": 0.0, "mentioned_only": 0.0}
+# v13 (GRADED): an asserted finding's soft target by its size. Same order as the
+# graded score labels_llm v7 measured on the 58 (major > no size > minor), and
+# every grade still above "hedged" (0.75).
+GRADED_SOFT = {"major": 0.95, "": 0.90, "minor": 0.85}
 
 
 def check_teacher(found, n_folds):
@@ -571,13 +609,21 @@ def blend_targets(report_t, report_w, teacher, weight):
     return targets.astype(np.float32), weights.astype(np.float32)
 
 
-def derived_targets(frame, table):
-    """(targets, weights) arrays from the basis columns. no_text -> weight 0."""
+def derived_targets(frame, table, graded=False):
+    """(targets, weights) arrays from the basis columns. no_text -> weight 0.
+
+    graded=True: an asserted finding takes its target from GRADED_SOFT by its
+    __grade column instead of the table (an unknown grade counts as no size).
+    """
     targets = np.zeros((len(frame), len(LABELS)), np.float32)
     weights = np.zeros_like(targets)
     for j, label in enumerate(LABELS):
         basis = frame[f"{label}__basis"].fillna("no_text")
-        targets[:, j] = basis.map(table).fillna(0.0).to_numpy(np.float32)
+        column = basis.map(table).fillna(0.0)
+        if graded:
+            grades = frame[f"{label}__grade"].fillna("").astype(str)
+            column = column.where(basis != "asserted", grades.map(GRADED_SOFT).fillna(GRADED_SOFT[""]))
+        targets[:, j] = column.to_numpy(np.float32)
         weights[:, j] = basis.isin(table.keys()).to_numpy(np.float32)
     return targets, weights
 
@@ -585,6 +631,17 @@ def derived_targets(frame, table):
 # THE FOLDS. Shuffled once with SEED, then dealt out like cards, so the split is
 # the same in every run and every notebook: fold 3 in one run is fold 3 in another.
 pool = INDEX[(INDEX["planes"] > 0) & ~INDEX[ID].isin(REAL_IDS)].merge(REPORT_LABELS, on=ID)
+
+
+def check_coverage(n_pool, n_expected, labels_file):
+    """The fold split is dealt from the pool, so a label file missing studies changes every fold."""
+    if n_pool != n_expected:
+        raise ValueError(f"{labels_file} gives labels for {n_pool} of the {n_expected} studies with images."
+                         " The folds would differ from every earlier run, so no comparison with T6 or T9"
+                         " would be fair. Attach the label run that read all 4,407 reports.")
+
+
+check_coverage(len(pool), int(((INDEX["planes"] > 0) & ~INDEX[ID].isin(REAL_IDS)).sum()), LABELS_FILE)
 pool = pool.sort_values(ID).sample(frac=1.0, random_state=SEED).reset_index(drop=True)
 pool["fold"] = np.arange(len(pool)) % N_FOLDS
 real_rows = INDEX[INDEX[ID].isin(REAL_IDS)].merge(REAL[[ID] + LABELS], on=ID)
@@ -951,7 +1008,7 @@ def evaluate_saved():
 def train_fold(fold, minutes_left):
     """Train one fold; save its best checkpoint and predictions. Returns a summary dict."""
     train_rows, valid_rows = pool[pool["fold"] != fold], pool[pool["fold"] == fold]
-    train_t, train_w = derived_targets(train_rows, SOFT)
+    train_t, train_w = derived_targets(train_rows, SOFT, graded=GRADED)
     if TEACHER is not None:
         teacher = TEACHER.reindex(train_rows[ID]).to_numpy(np.float32)
         report_mean = float((train_t * train_w).sum() / max(train_w.sum(), 1))
@@ -1060,7 +1117,7 @@ def train_fold(fold, minutes_left):
                         "n_slots": N_SLOTS, "second_series": SECOND_SERIES, "backbone": BACKBONE,
                         "canonicalise_laterality": CANONICALISE_LATERALITY,
                         "arch": f"{BACKBONE}-windows-v1", "epoch": epoch, "fold": fold,
-                        "teacher_weight": TEACHER_WEIGHT,
+                        "teacher_weight": TEACHER_WEIGHT, "labels_file": LABELS_FILE, "graded": GRADED,
                         "n_folds": N_FOLDS, "derived_auc": derived_auc, "real_auc": real_auc,
                         "real_auc_per_label": real_per_label.tolist(),
                         "script_version": SCRIPT_VERSION}, path)

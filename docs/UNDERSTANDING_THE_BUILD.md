@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-10-06** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, ConvNeXt-Small at 384 px, is being diagnosed after a silent crash, and the GPU quota resets on 3 October. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
+**Last updated: 2026-10-06** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring and S2 all failed their rules. Next is G1, a model trained on graded labels without a teacher, built to make different mistakes from T9 so that averaging helps; its labels need a 13-hour reading run first. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -3302,6 +3302,52 @@ against 0.798). Per finding on the 58, everything else is within the 58's noise
 (Medial Meniscus +0.009, MCL +0.020; Lateral Meniscus -0.026, Lateral OA -0.031).
 The cut at 15-85% was not hiding anything the model could use.
 
+**Where the gap is, and a change of direction (6 Oct).** Since T6, only
+self-teaching has passed its rule; B1, test-time mirroring and S2 all failed.
+The public board's top is now 0.964 (about 400 studies, after many submissions
+each, so partly luck that will not carry to the private split). Another team's
+measurements on the same 58 show where the distance comes from:
+
+| | the 58 | public |
+|---|---|---|
+| our T9, one fold (five folds) | 0.902 | 0.919 |
+| their best single CoAtNet | 0.912 to 0.920 | |
+| their four models averaged | 0.930 | 0.939 |
+
+Their best single model is only 0.01 to 0.02 ahead of ours; **most of their
+lead comes from averaging models that make different mistakes.** Ours make the
+same ones: T9 was taught by T6 and B1 by T9, so they rank studies almost
+identically (Spearman about 0.95), and averaging them added little (B1 + T9:
++0.004). **Decision (owner): no more small refinements of T9. Build models
+that disagree with it, and average.**
+
+**G1: the same network, trained on different labels, with no teacher.**
+
+| Change from T9 | Why | Rejected alternative |
+|---|---|---|
+| **Qwen3-14B graded labels** (`labels_llm2.csv`, L12) instead of Qwen3-8B's (`labels_llm.csv`) | different label errors give different model errors; and graded, they scored **0.863** on the 58 against 0.837 (+0.026 [+0.008, +0.044], L11, information only) | the rule reader's labels: different, but far weaker (0.760) |
+| **graded targets** (`GRADED = True`): asserted major 0.95, no size 0.90, minor 0.85 | a small effusion should rank below a large one; this is the order L11 measured | grades as a second set of outputs: more to build and test with two weeks left |
+| **no teacher** (`TEACHER_WEIGHT = 0`) | a model taught by T9 copies T9, which is exactly what made B1's average weak | taught by T9: stronger alone, but no use in an average |
+| everything else T9's (ConvNeXt-Tiny, 336 px caches, 8 epochs) | one change of purpose at a time; reuses the caches, so no new preprocessing | |
+
+**L11's own rule said no full run.** That rule asked whether the 14B labels
+should *replace* the 8B ones (the ungraded score had to gain 0.02, and lost
+0.005). The full run is now made for a different purpose, a second, different
+model, and G1's rule below decides whether it earns a place. This is recorded
+as an override, not hidden.
+
+**Cost.** The label run takes about 13 GPU hours (two sessions: it stops at
+the time budget, saves, and the next session resumes; `labels_llm v8`). G1
+fold 0 takes about 1.6 hours and folds 1-4 about 6.5. That is about 21 of the
+week's 24 hours, which are lost at the 10 October reset if unused.
+
+**G1's rule, set before it runs.** Folds 1-4 are trained only if the **average
+of G1 fold 0 and T9 fold 0 beats T9 fold 0 on the 58 by at least 0.01**,
+paired bootstrap, interval above zero (`07_compare_oof v3`, `CHALLENGER =
+"average"`, `JUDGE = "real"`). The derived AUC cannot judge G1, because its
+held-out labels are not T9's. The comparison is fair only on the same folds,
+so `train_windows v13` refuses a label file that misses any study.
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero
@@ -3414,6 +3460,7 @@ you will meet again.
 | 41 | Scored cross-fitted stackers by pooling all their folds into one ranking | caught on synthetic data before any run: a stacker using only each finding's own prediction lost 0.004, which a monotone rescaling cannot do within one fold | When different folds are scored by different fitted models, compare fold by fold; pooled rankings mix the models' scales and invent a loss (or a gain) |
 | 42 | Sent a run about 2.5 times heavier than any before onto two GPUs, with a script that printed only once per epoch | it died after 65 minutes with no line at all, so slow and out of memory could not be told apart | A long run must report from its first minutes: speed and memory every few steps, and a short trial switch before the full run of any new setup |
 | 43 | Made splitting across two GPUs the default (v6) as a "free speed-up" without timing it | the speed check measured each step 14 times slower on two GPUs (23.3 s against 1.7); together with mistake 42 it cost a dead run, a slow trial and a week's last GPU hours | A speed-up is a hypothesis until it is timed. Measure it against the plain setup before it becomes a default |
+| 44 | Proposed G1 as "about 8 GPU hours on the existing labels" without checking that the 14B labels existed for every study | L11 was a trial: only the 58 had been read. Caught before any GPU time, but the true cost is about 21 hours, not 8 | Before quoting an experiment's cost, check that every input it needs exists at full size, and look in the ledger for how each was made |
 
 ---
 
@@ -3440,7 +3487,7 @@ you will meet again.
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 | Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | trial done; **failed its rule, closed** | target AUC **0.832** on the 58 against v6's 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only |
-| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); **folds 1-4 done** (0.898-0.902); **five folds: public 0.919, now the entry**; B1 built | then submit T9's five folds; the entry if the public score beats 0.916 |
+| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); **folds 1-4 done** (0.898-0.902); **five folds: public 0.919, now the entry**; B1, TTA and S2 failed; **G1 built** (graded labels, no teacher) | then submit T9's five folds; the entry if the public score beats 0.916 |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline

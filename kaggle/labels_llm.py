@@ -55,14 +55,22 @@
 #                    the full run is worth its GPU hours only if v7's macro target
 #                    AUC beats v6's by at least MIN_GAIN and the 95% interval of
 #                    the gain stays above zero.
+#
+# WHAT v8 CHANGES: nothing in how reports are read (the same reader, so every
+# v7 answer resumes). The default is now the FULL run (GOLD_ONLY = False): the
+# graded labels are needed for all 4,407 to train G1, a model meant to make
+# different mistakes from T9 (guide 15.7). v7's own rule failed on the ungraded
+# score; the full run is made for G1, and G1's rule decides whether it is kept.
+# It takes about 13 GPU hours, so TWO sessions: the first stops at
+# TIME_BUDGET_MIN and saves; attach that version to the next and it continues.
 # =============================================================================
 
-SCRIPT_VERSION = "labels_llm.py  v7  (2026-09-29)"
+SCRIPT_VERSION = "labels_llm.py  v8  (2026-10-06)"
 
 # =============================================================================
 # SETTINGS - the only lines you should normally change
 # =============================================================================
-GOLD_ONLY = True            # TRIAL: only the 58 expert-labelled reports. False = all 4,407.
+GOLD_ONLY = False           # v8: all 4,407 (for G1). True = TRIAL, the 58 expert-labelled only.
 MODEL_ID = "Qwen/Qwen3-14B" # v6 used "Qwen/Qwen3-8B" (set LOAD_4BIT = False for it)
 LOAD_4BIT = True            # 14B in 16 bits is about 30 GB: too big for two T4s
 BATCH = 16                  # reports per step; more is faster until memory runs out
@@ -754,8 +762,21 @@ if len(scored):
         print(f"    {finding:17} tear only: F1 {f1(truth, tear):.2f} AUC {base_auc:.3f}   "
               f"tear or degeneration: F1 {f1(truth, either):.2f} AUC {both_auc:.3f}")
 
-print("""
+if GOLD_ONLY:
+    print("""
 Next:
   Paste back the whole output. Do NOT start the full run until the verdict has
   been recorded: a FAIL means the 4,407 are not re-read at all.
+""")
+elif not complete:
+    print("""
+Next:
+  Paste back the whole output, then continue: new version of this notebook,
+  + Add Input -> Your Work -> THIS version, Save & Run All.
+""")
+else:
+    print("""
+Next:
+  All 4,407 read. Paste back the whole output, then train G1 with train_windows
+  (LABELS_FILE = "labels_llm2.csv", GRADED = True), attaching THIS version.
 """)

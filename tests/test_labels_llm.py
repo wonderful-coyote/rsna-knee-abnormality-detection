@@ -224,8 +224,12 @@ def test_other_label_files_are_found_but_competition_files_are_not(llm, tmp_path
     assert list(found) == ["public/llm_labels.csv"]
 
 
-def test_whole_run_on_a_synthetic_mount(tmp_path, capsys):
-    """The RUN section itself, with the model replaced by a stand-in."""
+@pytest.mark.parametrize("gold_only", [True, False])
+def test_whole_run_on_a_synthetic_mount(tmp_path, capsys, gold_only):
+    """The RUN section itself, with the model replaced by a stand-in.
+
+    gold_only=True is the trial; False is v8's default, the full run for G1.
+    """
     inputs, working = tmp_path / "input", tmp_path / "working"
     comp = inputs / "competitions" / "rsna"
     comp.mkdir(parents=True)
@@ -260,6 +264,8 @@ def test_whole_run_on_a_synthetic_mount(tmp_path, capsys):
     os.environ["KNEE_INPUT_ROOT"], os.environ["KNEE_WORKING"] = str(inputs), str(working)
     try:
         source = SCRIPT.read_text()
+        assert "GOLD_ONLY = False " in source                 # v8: the full run is the default
+        source = source.replace("GOLD_ONLY = False ", f"GOLD_ONLY = {gold_only} ")
         top, run = source.split("# RUN\n")
         namespace: dict = {}
         exec(compile(top, str(SCRIPT), "exec"), namespace)
@@ -283,7 +289,11 @@ def test_whole_run_on_a_synthetic_mount(tmp_path, capsys):
     printed = capsys.readouterr().out
     saved = pd.read_csv(working / "labels_llm2.csv")
     assert not (working / "labels_llm.csv").exists()     # v6's file name is never overwritten
-    assert len(saved) == 4                               # GOLD_ONLY: the 4 labelled studies
+    assert len(saved) == (4 if gold_only else 6)         # GOLD_ONLY: the 4 labelled studies
+    if gold_only:
+        assert "Do NOT start the full run" in printed
+    else:
+        assert "All 4,407 read" in printed and "Do NOT start the full run" not in printed
     assert (saved["llm_status"] == "ok").all()           # read afresh, not resumed from v6's answers
     assert set(saved["ACL__grade"].fillna("")) == {"major", ""}
     assert "LABEL QUALITY ON THE 4 EXPERT-LABELLED STUDIES" in printed

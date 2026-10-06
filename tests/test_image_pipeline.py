@@ -1187,7 +1187,7 @@ def test_t6_windows_pipeline_end_to_end(tmp_path):
                 'BACKBONE = "convnext_tiny"': 'BACKBONE = "resnet18"', "WORKERS = 4": "WORKERS = 0"}
     out = run(WINDOWS, configure(WINDOWS.read_text(), settings), {**env, "KNEE_WORKING": str(trained)},
               tmp_path)
-    assert out.startswith("train_windows.py  v12")
+    assert out.startswith("train_windows.py  v13")
     assert "cache preprocess_images/cache_SC: primary series, Sagittal, Coronal" in out
     assert "cache preprocess_images_ax/cache_A: primary series, Axial" in out
     header = next(line for line in out.splitlines() if line.strip().startswith("fold 0") and "averaged" in line)
@@ -1349,6 +1349,46 @@ def test_teacher_must_cover_every_fold_once(teaching):
         check({0: ["a"]}, 2)
     with pytest.raises(ValueError, match="More than one run"):
         check({0: ["a", "c"], 1: ["b"]}, 2)
+
+
+@pytest.fixture(scope="module")
+def grading():
+    source = WINDOWS.read_text()
+    namespace = {"np": np, "pd": pd, "LABELS": ["A", "B"], "LABELS_FILE": "labels_llm2.csv"}
+    exec(re.search(r"^GRADED_SOFT = .*$", source, re.M).group(0), namespace)
+    for name in ("derived_targets", "check_graded", "check_coverage"):
+        exec(re.search(rf"def {name}\(.*?\n\n\n", source, re.S).group(0), namespace)
+    return namespace
+
+
+def test_graded_targets_rank_major_above_minor(grading):
+    # v13 (G1): an asserted finding's target follows its size; everything else as before
+    frame = pd.DataFrame({"A__basis": ["asserted", "asserted", "asserted", "hedged", "denied", None],
+                          "A__grade": ["major", "minor", "", "", "", ""],
+                          "B__basis": ["asserted"] * 6, "B__grade": ["oddity", None, "major", "", "", ""]})
+    soft = {"asserted": 0.95, "hedged": 0.75, "denied": 0.02}
+    plain_t, plain_w = grading["derived_targets"](frame, soft)
+    t, w = grading["derived_targets"](frame, soft, graded=True)
+    np.testing.assert_allclose(t[:, 0], [0.95, 0.85, 0.90, 0.75, 0.02, 0.0], rtol=1e-6)
+    np.testing.assert_allclose(t[:, 1], [0.90, 0.90, 0.95, 0.90, 0.90, 0.90], rtol=1e-6)  # unknown: no size
+    np.testing.assert_array_equal(w, plain_w)                 # grading never changes which labels count
+    np.testing.assert_allclose(plain_t[:, 0], [0.95, 0.95, 0.95, 0.75, 0.02, 0.0], rtol=1e-6)
+    assert t[1, 0] > soft["hedged"]                           # minor is still above "hedged"
+
+
+def test_graded_needs_grade_columns_and_counts_them(grading):
+    frame = pd.DataFrame({"A__basis": ["asserted", "asserted", "denied"], "A__grade": ["major", "", "minor"],
+                          "B__basis": ["asserted"] * 3, "B__grade": ["minor", "minor", None]})
+    assert grading["check_graded"](frame, ["A", "B"]) == {"major": 1, "(no size)": 2, "minor": 2}
+    with pytest.raises(ValueError, match="no grade columns"):
+        grading["check_graded"](frame.drop(columns="B__grade"), ["A", "B"])
+
+
+def test_a_label_file_missing_studies_is_refused(grading):
+    # the folds are dealt from the pool: one missing study would shift every fold
+    grading["check_coverage"](4349, 4349, "labels_llm2.csv")
+    with pytest.raises(ValueError, match="labels for 2700 of the 4349"):
+        grading["check_coverage"](2700, 4349, "labels_llm2.csv")
 
 
 @pytest.mark.slow
