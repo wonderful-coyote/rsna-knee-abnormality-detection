@@ -3291,6 +3291,17 @@ makes the 870 a fair yardstick.
   `JUDGE = "derived"`, `CHALLENGER = "run"`), and does not fall on the 58. E4's
   870 interval was about plus or minus 0.0025, so +0.005 is twice the noise.
 
+**S2 fold 0 (6 Oct): FAIL. The outer slices add nothing.** Same recipe, teacher
+and targets as T9, with only the coverage changed (16 slices from 2-98%). It ran
+at 1.0 s/step, 11 minutes per epoch, 89 minutes in all, with RAM flat. Best
+epoch 7: **derived 0.864 against T9 fold 0's 0.8668 on the same 870 (about -0.003)**,
+REAL 0.898 against 0.902. The rule needed at least +0.005 on the 870. A gain
+below zero cannot meet it whatever the interval, so the paired run was not
+needed. PF OA, the finding the coverage was meant to help, did not move (0.794
+against 0.798). Per finding on the 58, everything else is within the 58's noise
+(Medial Meniscus +0.009, MCL +0.020; Lateral Meniscus -0.026, Lateral OA -0.031).
+The cut at 15-85% was not hiding anything the model could use.
+
 **B1's rule, set before it runs.** B1 is meant to join T9, so it is judged the way it
 would be used: the **average of B1 fold 0 and T9 fold 0 must beat T9 fold 0 on
 the 58 by at least 0.01**, paired bootstrap, interval above zero
