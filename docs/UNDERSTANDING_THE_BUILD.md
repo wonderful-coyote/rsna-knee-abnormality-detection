@@ -3349,6 +3349,8 @@ week's 24 hours, which are lost at the 10 October reset if unused.
 
 **What G1 teaches.** Disagreement is necessary for an average to help, but not enough: the members must also be nearly as strong as each other. G1 gave up 0.026 to be different and gained less than that back. The leaders' averaged models are each 0.91 to 0.92 on the 58, about as strong as one another, which is why theirs add up. A useful second model has to be different *and* about 0.90 on its own, and with the graded labels an untaught model is not. Building one (a different, larger network family) would cost more GPU time than the week left holds, so **T9 stays the entry**.
 
+**Final submissions (16 Oct, owner):** make_submission **Version 12** (T9 five folds, public 0.919) and **Version 10** (T6 five folds, public 0.916) are ticked as the two final picks. Experiments stop here.
+
 **G1's rule, set before it runs.** Folds 1-4 are trained only if the **average
 of G1 fold 0 and T9 fold 0 beats T9 fold 0 on the 58 by at least 0.01**,
 paired bootstrap, interval above zero (`07_compare_oof v3`, `CHALLENGER =
