@@ -3351,6 +3351,8 @@ week's 24 hours, which are lost at the 10 October reset if unused.
 
 **Final submissions (15 Oct, owner):** make_submission **Version 12** (T9 five folds, public 0.919) and **Version 10** (T6 five folds, public 0.916) are ticked as the two final picks. Experiments stop here.
 
+**The paper (15 Oct).** A manuscript for Radiology: Artificial Intelligence leads with the label source and the negative results. Checked against the CLAIM 2024 checklist, it lacked a table of each partition's make-up (item 36), per-finding intervals (38), a failure analysis (39) and subgroup results (30, 37). `09_cohort_and_errors.py v1` (CPU, no GPU quota) answers all four from T9's saved predictions and one DICOM header per study. Its failure analysis asks a question the paper needs: do the model's misses on the 58 fall where the reports were silent? It prints and saves aggregates only.
+
 **G1's rule, set before it runs.** Folds 1-4 are trained only if the **average
 of G1 fold 0 and T9 fold 0 beats T9 fold 0 on the 58 by at least 0.01**,
 paired bootstrap, interval above zero (`07_compare_oof v3`, `CHALLENGER =
