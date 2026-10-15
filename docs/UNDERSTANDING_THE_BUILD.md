@@ -3341,6 +3341,8 @@ the time budget, saves, and the next session resumes; `labels_llm v8`). G1
 fold 0 takes about 1.6 hours and folds 1-4 about 6.5. That is about 21 of the
 week's 24 hours, which are lost at the 10 October reset if unused.
 
+**L12 session 1:** 3,056 of 4,407 reports read in the 8-hour budget, none unreadable, at 9.4 seconds a report (10.9 near the end, because reports are read shortest first). The 36 expert studies read so far score 0.825 ungraded and **0.853 graded**, the same pattern as L11's trial. The remaining 1,351 reports take about 4.5 hours, one session.
+
 **G1's rule, set before it runs.** Folds 1-4 are trained only if the **average
 of G1 fold 0 and T9 fold 0 beats T9 fold 0 on the 58 by at least 0.01**,
 paired bootstrap, interval above zero (`07_compare_oof v3`, `CHALLENGER =
