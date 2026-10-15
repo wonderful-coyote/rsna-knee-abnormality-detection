@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-10-06** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring and S2 all failed their rules. Next is G1, a model trained on graded labels without a teacher, built to make different mistakes from T9 so that averaging helps; its labels need a 13-hour reading run first. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
+**Last updated: 2026-10-16** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring, S2 and G1 (graded labels, no teacher, built to disagree with T9) all failed their rules: G1 disagreed but was too much weaker for the average to gain. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -3345,6 +3345,10 @@ week's 24 hours, which are lost at the 10 October reset if unused.
 
 **L12 complete:** session 2 resumed from the 3,056 answers and read the last 1,351 in 4.6 hours. All 4,407 studies are labelled, none unreadable. On all 58 expert studies the full run reproduces L11's trial exactly (ungraded 0.832, **graded 0.863**), as the same reader should. About 12.6 GPU hours in all. G1 fold 0 trains next.
 
+**G1 fold 0 (16 Oct): FAIL, closed.** Alone it scored **0.876** on the 58 (T9 fold 0 0.902; the untaught T6 fold 0 0.885). Its mistakes did differ from T9's: the two rank studies with Spearman 0.90, against about 0.95 for a taught pair, and it was better on Effusion (0.892 against 0.856), Baker's and Contusion. But the **average of G1 and T9 scored 0.8957 against T9's 0.9020: -0.0064 [-0.016, +0.002]**, where the rule needed +0.01 with the interval above zero. The held-out 870 agree (-0.0076, interval below zero). Synovitis alone fell from 0.834 to 0.771 in the average.
+
+**What G1 teaches.** Disagreement is necessary for an average to help, but not enough: the members must also be nearly as strong as each other. G1 gave up 0.026 to be different and gained less than that back. The leaders' averaged models are each 0.91 to 0.92 on the 58, about as strong as one another, which is why theirs add up. A useful second model has to be different *and* about 0.90 on its own, and with the graded labels an untaught model is not. Building one (a different, larger network family) would cost more GPU time than the week left holds, so **T9 stays the entry**.
+
 **G1's rule, set before it runs.** Folds 1-4 are trained only if the **average
 of G1 fold 0 and T9 fold 0 beats T9 fold 0 on the 58 by at least 0.01**,
 paired bootstrap, interval above zero (`07_compare_oof v3`, `CHALLENGER =
@@ -3491,7 +3495,7 @@ you will meet again.
 | Submission (v3) | submitted | **public leaderboard 0.754** (REAL AUC was 0.749); leaders at 0.956 to 0.959 (Section 15.4) |
 | Language-model labels (labels_llm v6) | **all 4,407 done**, 0 unreadable | macro F1 **0.751**, target AUC **0.837** on the 58 (rule reader 0.650 / 0.760) |
 | Label reader v7: Qwen3-14B in 4 bits, graded answers (Section 12.10) | trial done; **failed its rule, closed** | target AUC **0.832** on the 58 against v6's 0.837 (paired -0.005 [-0.021, +0.013]; needed +0.02); graded 0.863, a lead only |
-| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); **folds 1-4 done** (0.898-0.902); **five folds: public 0.919, now the entry**; B1, TTA and S2 failed; **G1 built** (graded labels, no teacher) | then submit T9's five folds; the entry if the public score beats 0.916 |
+| Programme to break 0.916 (Section 15.7): M1 + S1 (08_meta_and_stack v1), T9 self-teaching (train_windows v5) | M1 done (no age); **S1 failed, closed**; **T9 fold 0 REAL 0.902, PASSED** its paired rule (+0.0166 [+0.0051, +0.0291]); **folds 1-4 done** (0.898-0.902); **five folds: public 0.919, now the entry**; B1, TTA, S2 and **G1 failed** (G1 + T9 average -0.006 on the 58) | then submit T9's five folds; the entry if the public score beats 0.916 |
 
 The estimate before training was a REAL AUC between 0.60 and 0.75; the baseline
 landed at 0.749, and the public leaderboard confirmed it at 0.754. The pipeline
