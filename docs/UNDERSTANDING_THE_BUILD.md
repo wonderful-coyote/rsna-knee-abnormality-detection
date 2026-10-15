@@ -3343,6 +3343,8 @@ week's 24 hours, which are lost at the 10 October reset if unused.
 
 **L12 session 1:** 3,056 of 4,407 reports read in the 8-hour budget, none unreadable, at 9.4 seconds a report (10.9 near the end, because reports are read shortest first). The 36 expert studies read so far score 0.825 ungraded and **0.853 graded**, the same pattern as L11's trial. The remaining 1,351 reports take about 4.5 hours, one session.
 
+**L12 complete:** session 2 resumed from the 3,056 answers and read the last 1,351 in 4.6 hours. All 4,407 studies are labelled, none unreadable. On all 58 expert studies the full run reproduces L11's trial exactly (ungraded 0.832, **graded 0.863**), as the same reader should. About 12.6 GPU hours in all. G1 fold 0 trains next.
+
 **G1's rule, set before it runs.** Folds 1-4 are trained only if the **average
 of G1 fold 0 and T9 fold 0 beats T9 fold 0 on the 58 by at least 0.01**,
 paired bootstrap, interval above zero (`07_compare_oof v3`, `CHALLENGER =
