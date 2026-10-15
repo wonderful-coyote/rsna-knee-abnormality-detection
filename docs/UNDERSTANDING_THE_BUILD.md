@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-10-16** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring, S2 and G1 (graded labels, no teacher, built to disagree with T9) all failed their rules: G1 disagreed but was too much weaker for the average to gain. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
+**Last updated: 2026-10-15** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring, S2 and G1 (graded labels, no teacher, built to disagree with T9) all failed their rules: G1 disagreed but was too much weaker for the average to gain. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -3345,11 +3345,11 @@ week's 24 hours, which are lost at the 10 October reset if unused.
 
 **L12 complete:** session 2 resumed from the 3,056 answers and read the last 1,351 in 4.6 hours. All 4,407 studies are labelled, none unreadable. On all 58 expert studies the full run reproduces L11's trial exactly (ungraded 0.832, **graded 0.863**), as the same reader should. About 12.6 GPU hours in all. G1 fold 0 trains next.
 
-**G1 fold 0 (16 Oct): FAIL, closed.** Alone it scored **0.876** on the 58 (T9 fold 0 0.902; the untaught T6 fold 0 0.885). Its mistakes did differ from T9's: the two rank studies with Spearman 0.90, against about 0.95 for a taught pair, and it was better on Effusion (0.892 against 0.856), Baker's and Contusion. But the **average of G1 and T9 scored 0.8957 against T9's 0.9020: -0.0064 [-0.016, +0.002]**, where the rule needed +0.01 with the interval above zero. The held-out 870 agree (-0.0076, interval below zero). Synovitis alone fell from 0.834 to 0.771 in the average.
+**G1 fold 0 (15 Oct): FAIL, closed.** Alone it scored **0.876** on the 58 (T9 fold 0 0.902; the untaught T6 fold 0 0.885). Its mistakes did differ from T9's: the two rank studies with Spearman 0.90, against about 0.95 for a taught pair, and it was better on Effusion (0.892 against 0.856), Baker's and Contusion. But the **average of G1 and T9 scored 0.8957 against T9's 0.9020: -0.0064 [-0.016, +0.002]**, where the rule needed +0.01 with the interval above zero. The held-out 870 agree (-0.0076, interval below zero). Synovitis alone fell from 0.834 to 0.771 in the average.
 
 **What G1 teaches.** Disagreement is necessary for an average to help, but not enough: the members must also be nearly as strong as each other. G1 gave up 0.026 to be different and gained less than that back. The leaders' averaged models are each 0.91 to 0.92 on the 58, about as strong as one another, which is why theirs add up. A useful second model has to be different *and* about 0.90 on its own, and with the graded labels an untaught model is not. Building one (a different, larger network family) would cost more GPU time than the week left holds, so **T9 stays the entry**.
 
-**Final submissions (16 Oct, owner):** make_submission **Version 12** (T9 five folds, public 0.919) and **Version 10** (T6 five folds, public 0.916) are ticked as the two final picks. Experiments stop here.
+**Final submissions (15 Oct, owner):** make_submission **Version 12** (T9 five folds, public 0.919) and **Version 10** (T6 five folds, public 0.916) are ticked as the two final picks. Experiments stop here.
 
 **G1's rule, set before it runs.** Folds 1-4 are trained only if the **average
 of G1 fold 0 and T9 fold 0 beats T9 fold 0 on the 58 by at least 0.01**,
