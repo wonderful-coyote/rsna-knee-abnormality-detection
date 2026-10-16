@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-10-15** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring, S2 and G1 (graded labels, no teacher, built to disagree with T9) all failed their rules: G1 disagreed but was too much weaker for the average to gain. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
+**Last updated: 2026-10-16** (the entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring, S2 and G1 (graded labels, no teacher, built to disagree with T9) all failed their rules: G1 disagreed but was too much weaker for the average to gain. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -3352,6 +3352,8 @@ week's 24 hours, which are lost at the 10 October reset if unused.
 **Final submissions (15 Oct, owner):** make_submission **Version 12** (T9 five folds, public 0.919) and **Version 10** (T6 five folds, public 0.916) are ticked as the two final picks. Experiments stop here.
 
 **The paper (15 Oct).** A manuscript for Radiology: Artificial Intelligence leads with the label source and the negative results. Checked against the CLAIM 2024 checklist, it lacked a table of each partition's make-up (item 36), per-finding intervals (38), a failure analysis (39) and subgroup results (30, 37). `09_cohort_and_errors.py v1` (CPU, no GPU quota) answers all four from T9's saved predictions and one DICOM header per study. Its failure analysis asks a question the paper needs: do the model's misses on the 58 fall where the reports were silent? It prints and saves aggregates only.
+
+**C1, its result (16 Oct).** The five-fold entry scores **0.904 [0.869, 0.932]** on the 58. Its errors sit where reports and experts disagree: it missed **16% (4 of 25)** of expert positives the report never mentioned against **2% (5 of 203)** the report stated, and **15% (13 of 85)** of the negatives a report called present raised a false alarm, against under 1% of the rest. The model learned the reports' view, including where the reports were wrong; that is the paper's central finding. The 58 are also enriched: fractures are stated in 31% of their reports against 6% of the training pool's. Subgroups by sex, field strength and vendor differ by at most 0.027 on the held-out folds.
 
 **G1's rule, set before it runs.** Folds 1-4 are trained only if the **average
 of G1 fold 0 and T9 fold 0 beats T9 fold 0 on the 58 by at least 0.01**,
