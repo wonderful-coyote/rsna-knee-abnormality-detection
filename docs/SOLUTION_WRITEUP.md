@@ -234,4 +234,4 @@ the members disagree *and* are about equally strong:
   Thank you for sharing.
 - Qwen3 (Apache 2.0) for reading the reports; timm for ConvNeXt weights.
 
-**Code:** available on request.
+**Code and trained weights:** available on request.
