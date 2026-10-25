@@ -2,7 +2,7 @@
 
 <!--
 DRAFT for the Kaggle solution post. Post it only after the competition closes
-(22 Oct 2026). The private score is filled in; the code link is still FILL IN.
+(22 Oct 2026). Complete: private score and code line filled in.
 It contains no competition data: no report text, no images, no label rows.
 Every number below is an aggregate score we measured.
 -->
@@ -234,4 +234,4 @@ the members disagree *and* are about equally strong:
   Thank you for sharing.
 - Qwen3 (Apache 2.0) for reading the reports; timm for ConvNeXt weights.
 
-**Code:** FILL IN (repository link if made public, or "available on request").
+**Code:** available on request.
