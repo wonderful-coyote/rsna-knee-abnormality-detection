@@ -43,6 +43,20 @@ constant.
   radiologists plus an adjudicator with severity thresholds, "on the fence"
   graded negative; that claim is unverified (guide Section 15.7).
 
+## From the challenge acknowledgements (pasted by the owner, 25 Oct 2026)
+
+- **Contributing institutions: 22** (19 data contributors plus 3 "additional
+  sites") in 18 countries and regions on five continents. This does not match
+  the "16 sites" in the task description above; which institutions are in the
+  training set, and how many studies each contributed, is not stated.
+- **Annotators: 19 musculoskeletal radiologists**, recruited through the
+  Society of Skeletal Radiology and the International Skeletal Society.
+- **Report and image QC reviewers: 26.** Curators: one at Unity Health Toronto
+  and one at RSNA.
+- Still **not** stated: how many annotators read each study, how disagreements
+  were resolved, the grading criteria per finding, or how the test set was
+  labelled. These are the open questions for informatics@rsna.org.
+
 ## Metric
 
 Macro-averaged AUC-ROC. **All twelve labels are weighted equally.**
