@@ -2,7 +2,10 @@
 # 10 VERSIONS  -  library versions for the paper (CLAIM item 23)
 #
 # Paste the WHOLE thing into ONE cell of a scratch notebook and run.
-# Kaggle settings:  Accelerator None (CPU),  Internet off,  no inputs needed.
+# Kaggle settings:  Accelerator GPU T4 (the SAME accelerator type as training:
+#   Kaggle's CPU and GPU images are built separately and ship different
+#   PyTorch builds, so a CPU run reports the wrong image),  Internet off,
+#   no inputs needed. It runs in seconds.
 #
 # Before running, open Settings -> Environment in the TRAINING notebook
 # (train_windows) and note what it says:
@@ -19,7 +22,7 @@
 # Prints package versions only. It reads no competition data, and prints no
 # environment variable values (Kaggle keeps tokens in some of them).
 # =============================================================================
-SCRIPT_VERSION = "10_versions.py  v1  (2026-10-25)"
+SCRIPT_VERSION = "10_versions.py  v2  (2026-10-25)"
 
 import datetime
 import platform
@@ -88,6 +91,9 @@ def main():
         import torch
         cuda = torch.version.cuda
         print(f"torch built with CUDA {cuda}, cuDNN {torch.backends.cudnn.version()}")
+        if cuda is None:
+            print("WARNING: CPU build of torch. This is Kaggle's CPU image, not the GPU image\n"
+                  "         training ran on. Rerun with Accelerator GPU T4.")
     except Exception as e:  # report and carry on: the version table matters more
         print(f"torch details unavailable: {type(e).__name__}")
     print()
