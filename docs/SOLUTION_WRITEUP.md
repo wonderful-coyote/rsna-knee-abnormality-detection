@@ -1,8 +1,8 @@
-# [Private LB: FILL IN] Reports to labels, 2.5-D windows, and one round of self-teaching (public 0.919)
+# Private 0.901: reports to labels, 2.5-D windows, and one round of self-teaching (public 0.919)
 
 <!--
 DRAFT for the Kaggle solution post. Post it only after the competition closes
-(22 Oct 2026) and fill in the two FILL IN markers from the private leaderboard.
+(22 Oct 2026). The private score is filled in; the code link is still FILL IN.
 It contains no competition data: no report text, no images, no label rows.
 Every number below is an aggregate score we measured.
 -->
@@ -14,7 +14,7 @@ competitors who published their repositories, audits and measurements during
 the competition. Our model design comes from what they measured (credited
 below). The code, weights and labels in our entry are our own.
 
-**Final standing:** private FILL IN, public 0.919.
+**Final standing:** private 0.901 (the better of our two picks), rank 4,131 of 6,425; public 0.919.
 
 ## TL;DR
 

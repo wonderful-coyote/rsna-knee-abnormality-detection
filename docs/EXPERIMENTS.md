@@ -129,6 +129,9 @@ traced to the exact saved version that produced it.
 | Version 9 | T6 fold 0 (dataset `knee-model-t6-fold0`) | submit v10 | 0.911 |
 | Version 10 | T6 five folds (fold 0 + folds 1-4 datasets) | submit v10 | **0.916** |
 | Version 11 | E3 = T6 five folds + T2 + T3 + T4, each group one vote | submit v11 | 0.916 (no gain: old models retired) |
+| Version 12 | E5 = T9 five folds (datasets `knee-model-t9-fold0` + `knee-model-t9-folds1-4`) | submit v12 | **0.919** |
+
+**Final picks (15 Oct): Versions 12 and 10. Private leaderboard (25 Oct): 0.901** for the better of the two (Kaggle shows only the better), rank 4,131 of 6,425; winner 0.960, median 0.925. Each pick's own private score is on the Submissions tab and not yet recorded here.
 
 Older models are attached as private datasets made from their training version's
 output, because Kaggle attaches only one version of a notebook at a time. Never
