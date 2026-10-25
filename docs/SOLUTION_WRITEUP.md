@@ -14,7 +14,7 @@ competitors who published their repositories, audits and measurements during
 the competition. Our model design comes from what they measured (credited
 below). The code, weights and labels in our entry are our own.
 
-**Final standing:** private 0.901 (the better of our two picks), rank 4,131 of 6,425; public 0.919.
+**Final standing:** private 0.901, rank 4,131 of 6,425; public 0.919.
 
 ## TL;DR
 
@@ -29,7 +29,8 @@ below). The code, weights and labels in our entry are our own.
    trained with 5 folds.
 3. **Self-teaching.** We trained a second generation of the same model on half
    report label and half the first generation's held-out prediction. That gave
-   +0.017 on the expert-labelled studies and became the entry.
+   +0.017 for one fold on the expert-labelled studies (about +0.003 once five
+   folds are averaged, on the 58 and on both test splits) and became the entry.
 4. **A rule before every run.** Every experiment had its pass mark written down
    before it ran, judged with a paired bootstrap. Eight of the ten ideas we
    tried after the first strong model failed their rules; they're listed below,
@@ -153,14 +154,20 @@ T9 fold 0 scored **0.902** against T6 fold 0's 0.885: **+0.0166 [+0.0051,
 
 ## 6. Results
 
-| Model | REAL AUC (58), one fold | Public LB |
-|---|---|---|
-| ResNet18 + one shared attention, 3 planes × 24 single slices, 160 px (first baseline) | 0.749 (rule-based labels) / 0.874 (LLM labels) | 0.754 / 0.886 |
-| T6: WindowNet, five folds | 0.885 (five folds averaged: 0.901) | 0.916 |
-| **T9: T6 + self-teaching, five folds** | **0.902** | **0.919** |
+| Model | REAL AUC (58), one fold | Public LB | Private LB |
+|---|---|---|---|
+| ResNet18 + one shared attention, 3 planes × 24 single slices, 160 px (first baseline) | 0.749 (rule-based labels) / 0.874 (LLM labels) | 0.754 / 0.886 | 0.745 / 0.874 |
+| T6: WindowNet, five folds | 0.885 (five folds averaged: 0.901) | 0.916 | 0.897 |
+| **T9: T6 + self-teaching, five folds** | **0.902** | **0.919** | **0.901** |
 
 **Changing only the labels,** from rule-based to LLM, moved the same image model
 by **+0.125 on the 58**. That was by far the largest single step in the project.
+It held on the private split: +0.129 (0.745 to 0.874).
+
+**Self-teaching, honestly sized.** One fold gained +0.017 on the 58, but with five
+folds averaged the gain shrinks to about +0.003: 0.901 to 0.904 on the 58, +0.003
+on the public split and +0.004 on the private. Averaging folds and self-teaching
+fix partly the same errors.
 
 T9 per finding on the 58 (fold 0):
 

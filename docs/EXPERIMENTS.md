@@ -119,19 +119,19 @@ traced to the exact saved version that produced it.
 
 **make_submission notebook**
 
-| Kaggle version | Submits | Script | Public score |
-|---|---|---|---|
-| Version 3 | T1 | submit v3 | 0.754 |
-| Version 4 | T2 | submit v3 | 0.886 |
-| Version 5 | T3 | submit v6 | 0.893 |
-| Version 7 | E1 = T2 + T3 | submit v7 | 0.904 |
-| Version 8 | E2 = T2 + T3 + T4 | submit v8 | 0.907 |
-| Version 9 | T6 fold 0 (dataset `knee-model-t6-fold0`) | submit v10 | 0.911 |
-| Version 10 | T6 five folds (fold 0 + folds 1-4 datasets) | submit v10 | **0.916** |
-| Version 11 | E3 = T6 five folds + T2 + T3 + T4, each group one vote | submit v11 | 0.916 (no gain: old models retired) |
-| Version 12 | E5 = T9 five folds (datasets `knee-model-t9-fold0` + `knee-model-t9-folds1-4`) | submit v12 | **0.919** |
+| Kaggle version | Submits | Script | Public score | Private score |
+|---|---|---|---|---|
+| Version 3 | T1 | submit v3 | 0.754 | 0.745 |
+| Version 4 | T2 | submit v3 | 0.886 | 0.874 |
+| Version 5 | T3 | submit v6 | 0.893 | 0.873 |
+| Version 7 | E1 = T2 + T3 | submit v7 | 0.904 | 0.887 |
+| Version 8 | E2 = T2 + T3 + T4 | submit v8 | 0.907 | 0.888 |
+| Version 9 | T6 fold 0 (dataset `knee-model-t6-fold0`) | submit v10 | 0.911 | 0.892 |
+| Version 10 | T6 five folds (fold 0 + folds 1-4 datasets) | submit v10 | **0.916** | 0.897 |
+| Version 11 | E3 = T6 five folds + T2 + T3 + T4, each group one vote | submit v11 | 0.916 (no gain: old models retired) | 0.898 |
+| Version 12 | E5 = T9 five folds (datasets `knee-model-t9-fold0` + `knee-model-t9-folds1-4`) | submit v12 | **0.919** | **0.901** |
 
-**Final picks (15 Oct): Versions 12 and 10. Private leaderboard (25 Oct): 0.901** for the better of the two (Kaggle shows only the better), rank 4,131 of 6,425; winner 0.960, median 0.925. Each pick's own private score is on the Submissions tab and not yet recorded here.
+**Final picks (15 Oct): Versions 12 and 10. Private leaderboard (25 Oct): Version 12 (T9) 0.901, Version 10 (T6) 0.897;** rank 4,131 of 6,425, winner 0.960, median 0.925. Every version scored 0.009 to 0.020 lower on the private split, and the two splits rank all nine versions in the same order except Versions 4 and 5, which swap by 0.001.
 
 Older models are attached as private datasets made from their training version's
 output, because Kaggle attaches only one version of a notebook at a time. Never
