@@ -1,129 +1,132 @@
 # RSNA Knee Abnormality Detection
 
-Working repo for the RSNA 2026 Knee Abnormality Detection AI Challenge on Kaggle.
-$77,000 across a main leaderboard and a separate efficiency track.
-**Entry deadline 15 October 2026, final submission 22 October 2026.**
+Solo entry to the RSNA 2026 Knee Abnormality Detection AI Challenge on Kaggle:
+twelve findings predicted from knee MRI, learned almost entirely from
+multilingual radiology reports. **The competition ended in October 2026.**
 
-Competition facts, rules and constraints: [`docs/COMPETITION.md`](docs/COMPETITION.md).
+## Final result
 
-**Private by design.** Competition rule 3.6 prohibits sharing competition code
-outside your Kaggle team; public sharing is allowed only on Kaggle's own forums.
-Keep this repo private and limit collaborators to your registered team.
-
-## Status
-
-The pipeline is a scaffold, not a model. It runs end to end and is tested, but
-it has never seen the real data.
-
-| Piece | State |
+| | |
 |---|---|
-| Macro AUC-ROC metric | Done, unit tested |
-| Fold assignment (grouped, stratified) | Done, unit tested |
-| Volume preprocessing | Done, unit tested |
-| Model, training loop, inference, submission writer | Runs end to end on synthetic data |
-| Checkpoint resume across sessions | Done, tested |
-| Volume loading, real layout + series selection | Done, tested |
-| Label names | Confirmed against the real train.csv |
-| Recon notebook | Run on Kaggle; findings in [`docs/DATA.md`](docs/DATA.md) |
-| Train / submit notebooks | Written, never executed on Kaggle |
-| Report label derivation (rules + model + queue) | Built and tested; not yet run on the real reports |
-| **Consensus targets for 4,349 studies** | **Open - run `notebooks/extract_labels.py`** |
+| **Private leaderboard** | **0.901** macro AUC-ROC |
+| Public leaderboard | 0.919 |
+| Final rank | 4,131 of 6,425 |
+| Team | Solo, Kaggle user `wizisaakakins` |
+| Submissions | 9 |
 
-**Read [`docs/DATA.md`](docs/DATA.md) before doing anything else.** The
-reconnaissance run found that `train.csv` has 4,407 studies and **only 58 carry
-labels**; the rest have a free-text multilingual `Report` and twelve NaNs. That
-makes this a weakly supervised problem, and deriving targets from those reports
-is the actual task, not a refinement of it.
+- **Kaggle write-up:** _link to be added_. The same text is in
+  [`docs/SOLUTION_WRITEUP.md`](docs/SOLUTION_WRITEUP.md).
+- **Every experiment, failures included:** [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
 
-## You do not need to download the data
+## The problem
 
-Kaggle mounts the competition data read-only at `/kaggle/input/<slug>`, on the
-same machine as the free GPU. The bytes never cross your connection and never
-touch your disk. This repo is built for that workflow, not around it.
+`train.csv` has 4,407 studies, and **only 58 carry the twelve labels**. The
+other 4,349 have a free-text report instead, in roughly a dozen languages. The
+test set has no reports, so they can teach the model but the submission must
+work from images alone. That makes this weakly supervised learning. The 58 were
+never trained on; they served only as a held-out yardstick.
 
-The cost is the **9-hour GPU session cap** (weekly quota around 30 hours), so
-training is resumable by design: `train_fold` takes `resume_from` and
-`time_budget_s`, stops cleanly before the cap, and writes `last_fold<N>.pt`
-carrying optimiser and scheduler state. Full loop in
-[`docs/SETUP.md`](docs/SETUP.md).
+## The solution
 
-| Notebook | Where | Does |
+1. **Soft labels from reports.** Qwen3-8B, run inside Kaggle, read every
+   training report and marked each finding *present*, *uncertain*, *absent* or
+   *not mentioned*. Those four statuses became soft training targets (0.95,
+   0.75, 0.02 and 0.10).
+2. **2.5-D WindowNet.** Windows of three neighbouring slices, from two series in
+   each of three planes, pass through a shared ConvNeXt-Tiny (ImageNet-22k) at
+   336 px. Each finding has its own attention over the windows. Trained with
+   five folds.
+3. **Self-teaching (T9, the final entry).** The same network, retrained on half
+   report label and half the first generation's (T6) held-out prediction. The
+   submission averages its five folds.
+
+| Model | AUC on the 58 | Public | Private |
+|---|---|---|---|
+| ResNet18 baseline, rule-based labels | 0.749 | 0.754 | 0.745 |
+| The same model, Qwen3-8B labels | 0.874 | 0.886 | 0.874 |
+| T6: WindowNet, five folds | 0.901 | 0.916 | 0.897 |
+| **T9: T6 + self-teaching, five folds** | **0.904** | **0.919** | **0.901** |
+
+Changing only the labels, from rules to the language model, was the largest
+single gain in the project. The 58 are a small development panel with a standard
+error of about 0.02, not an independent test set.
+
+## Running it
+
+The pipeline runs on Kaggle, where the 569 GB of competition data is mounted
+read-only, so nothing is downloaded. Each script in `kaggle/` is self-contained:
+paste it into a single notebook cell. The header of each script lists the inputs
+to attach and the accelerator and internet settings.
+
+| Step | Script | Does |
 |---|---|---|
-| `notebooks/explore_data.py` | Kaggle, CPU | Reports the real layout, labels and prevalences. Self-contained - nothing to upload first |
-| `notebooks/extract_labels.py` | Kaggle, CPU | Derives targets from the reports; review queue of disagreements only |
-| `notebooks/train_kaggle.py` | Kaggle, GPU | Trains against the mount, resumes across sessions |
-| `notebooks/submission.py` | Kaggle, internet off | Loads checkpoints, writes `submission.csv` |
+| 1 | `kaggle/labels_llm.py` | Reads the reports with Qwen3 and writes the label statuses |
+| 2 | `kaggle/preprocess_images.py` | Selects series, orders and crops slices, writes image caches |
+| 3 | `kaggle/train_windows.py` | Trains WindowNet, with optional self-teaching |
+| 4 | `kaggle/make_submission.py` | Averages the folds and writes `submission.csv`, internet off |
 
-## Quickstart (local, no data needed)
+The scripts hold their last-used settings, not the final entry's. For example,
+`labels_llm.py` is set to Qwen3-14B and `train_windows.py` to `TEACHER_WEIGHT = 0`;
+the T9 entry used Qwen3-8B labels and `TEACHER_WEIGHT = 0.5`.
+[`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) records the version and settings
+behind each result. Trained weights are not included in this repo.
+
+To run the tests locally, with synthetic data only (Python 3.10 or newer, because
+the tests need pydicom 3):
 
 ```bash
-python3 -m venv .venv && ./.venv/bin/pip install -r requirements.txt
-
-# Prove the pipeline runs on synthetic data - no competition data required
-./.venv/bin/python scripts/make_synthetic_data.py
+python3 -m venv .venv && ./.venv/bin/pip install -r requirements.txt pytest "pydicom>=3" \
+    opencv-python-headless torchvision
+./.venv/bin/python scripts/make_synthetic_data.py   # for the end-to-end tests
 ./.venv/bin/python -m pytest tests/ -q
-
-# Rebuild the Kaggle notebooks after editing their .py sources
-./.venv/bin/python scripts/build_notebook.py
 ```
-
-## First four things to do
-
-1. **Join the competition and accept the rules** before 15 October. Verify your
-   phone number: code competitions will not accept notebook submissions without
-   it. Entry is the hard gate; nothing else in this repo matters if it is missed.
-2. **Read [`docs/DATA.md`](docs/DATA.md).** 58 of 4,407 studies are labelled.
-   Everything else follows from that.
-3. **Run `notebooks/extract_labels.py`** (CPU). Two extractors, agreement
-   scored against the 58, and a review queue of only the disagreements. See
-   [`docs/LABEL_DERIVATION.md`](docs/LABEL_DERIVATION.md).
-4. **Submit something trivial end to end** - even constant 0.5 predictions - to
-   confirm the notebook path, the column spelling and the runtime budget all
-   work. Do this in week one, not the week of the deadline.
 
 ## Layout
 
 ```
-src/
-  config.py     paths, label resolution, hyperparameters
-  metrics.py    macro AUC-ROC, per-label breakdown
-  data.py       tables, the volume adapter, preprocessing, fold assignment
-  dataset.py    torch Dataset, positive-class weighting
-  model.py      slice encoder -> attention pooling -> twelve sigmoid heads
-  train.py      training loop, resumable checkpointing, time budget
-  predict.py    ensembling, submission writing, sample alignment
-  reports/      label derivation: sections, negation, rules, model, agreement
-resources/      the multilingual finding lexicon (not competition data)
-tests/          unit tests plus synthetic end-to-end and resume tests
-notebooks/      the .py files are the source; the .ipynb are generated
-scripts/        synthetic data generator, notebook builder
-docs/           competition facts and rules that constrain the build
+kaggle/         the pipeline behind the results
+  labels_llm.py           report reader (Qwen3)
+  labels_from_reports.py  earlier rule-based report reader
+  preprocess_images.py    DICOM series to cached arrays
+  train_windows.py        WindowNet training (T6, T9)
+  train_image_model.py    earlier ResNet18 / DINOv2 training
+  make_submission.py      inference and ensembling
+  01_ to 10_*.py          data exploration, diagnostics and paper analyses
+src/            an earlier library version of the pipeline, not used for the entry
+notebooks/      sources for that library's Kaggle notebooks (.ipynb are generated)
+resources/      multilingual finding lexicon for the library's rule-based reader
+scripts/        synthetic data generator, lexicon and notebook builders
+tests/          tests for both pipelines, on synthetic images
+docs/           data notes, experiment ledger, write-up and full build guide
 ```
+
+Start with [`docs/DATA.md`](docs/DATA.md) for what the data looks like and
+[`docs/UNDERSTANDING_THE_BUILD.md`](docs/UNDERSTANDING_THE_BUILD.md) for every
+decision and the alternative it beat.
 
 ## Design notes
 
-**Attention over slices, not averaging.** A finding may be visible on two slices
-of a forty-slice stack. Mean pooling divides that evidence by the stack depth.
-`AttentionPool` learns which slices matter, and its weights are worth logging as
-a sanity check.
+**Silence is not absence.** A report that never mentions a finding is weaker
+evidence than one that denies it, so the two get different targets.
 
-**The metric weights all twelve labels equally.** Prevalence does not. That gap
-is where the score is: see `compute_pos_weight`.
+**Attention per finding, not averaging.** A finding may be visible on only a few
+slices. Mean pooling dilutes that evidence, and a single shared attention makes
+findings compete for the same windows.
 
-**Checkpoints carry their own architecture and preprocessing.** Rebuilding a
-model from `config` defaults at inference time is how a submission silently
-mis-preprocesses or fails to load. The smoke test caught exactly this during
-development.
+**The metric weights all twelve findings equally.** Prevalence does not, so the
+loss uses a per-finding positive weight, clamped to 1-10.
 
-**No internet at submission time.** No `pip install`, no `pretrained=True`, no
-`torch.hub`. Weights come from an attached Kaggle Dataset.
+**Slice order comes from the slice geometry.** Sorting by the z coordinate only
+works for axial series; most of this data is sagittal or coronal.
 
-**Never commit competition data.** Rule 2.4.b prohibits redistributing it.
-`data/` is gitignored.
+**Checkpoints carry their own architecture settings,** and the submission
+recomputes each model's score on the 58 to check that inference matches
+training.
 
-## Efficiency track is worth a serious look
+**No internet at submission time.** Weights come from attached Kaggle datasets.
 
-$18,000 across three places, ranked on performance combined with runtime, judged
-separately from the main board. With a late start, a smaller model that is
-genuinely cheap to run can pay better than a marginal position in the top ten.
-Worth deciding deliberately rather than by default.
+## Data and copyright
+
+Competition data is not distributed here; get it from Kaggle under the
+competition's rules. Third-party components keep their own licences. The code
+and documentation are all rights reserved: see [`COPYRIGHT.md`](COPYRIGHT.md).
