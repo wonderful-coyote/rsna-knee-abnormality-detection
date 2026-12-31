@@ -14,7 +14,7 @@ competitors who published their repositories, audits and measurements during
 the competition. Our model design comes from what they measured (credited
 below). The code, weights and labels in our entry are our own.
 
-**Final standing:** private 0.901, rank 4,131 of 6,425; public 0.919.
+**Final standing:** private 0.901, rank 4,035 of 6,425; public 0.919.
 
 ## TL;DR
 

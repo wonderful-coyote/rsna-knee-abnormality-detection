@@ -131,7 +131,7 @@ traced to the exact saved version that produced it.
 | Version 11 | E3 = T6 five folds + T2 + T3 + T4, each group one vote | submit v11 | 0.916 (no gain: old models retired) | 0.898 |
 | Version 12 | E5 = T9 five folds (datasets `knee-model-t9-fold0` + `knee-model-t9-folds1-4`) | submit v12 | **0.919** | **0.901** |
 
-**Final picks (15 Oct): Versions 12 and 10. Private leaderboard (25 Oct): Version 12 (T9) 0.901, Version 10 (T6) 0.897;** rank 4,131 of 6,425, winner 0.960, median 0.925. Every version scored 0.009 to 0.020 lower on the private split, and the two splits rank all nine versions in the same order except Versions 4 and 5, which swap by 0.001.
+**Final picks (15 Oct): Versions 12 and 10. Private leaderboard (25 Oct): Version 12 (T9) 0.901, Version 10 (T6) 0.897;** rank 4,131 of 6,425 that day, **4,035 of 6,425 final** (recorded 31 Dec), winner 0.960, median 0.925. Every version scored 0.009 to 0.020 lower on the private split, and the two splits rank all nine versions in the same order except Versions 4 and 5, which swap by 0.001.
 
 Older models are attached as private datasets made from their training version's
 output, because Kaggle attaches only one version of a notebook at a time. Never
