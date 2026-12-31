@@ -25,8 +25,9 @@ from src.data import (  # noqa: E402
     select_series,
 )
 
-STUDY = "1.2.826.0.1.3680043.8.498.10004873229099053869093324292195817260"
-SERIES = "1.2.826.0.1.3680043.8.498.12343110195036213483454091715412333772"
+# Invented identifiers with the shape of the real ones: dotted, 64 characters.
+STUDY = "1.2.826.0.1.3680043.8.498." + "11111222223333344444555556666677777888"
+SERIES = "1.2.826.0.1.3680043.8.498." + "99999888887777766666555554444433333222"
 
 # Sagittal: rows run anterior-posterior, columns run superior-inferior, so the
 # through-plane axis is X. A z-sort is meaningless for this orientation, which

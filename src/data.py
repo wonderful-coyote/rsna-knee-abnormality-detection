@@ -131,10 +131,10 @@ def _dicom_paths(folder: Path) -> list[Path]:
     """Every DICOM directly inside a series folder.
 
     Tests the NAME, never `Path.suffix`. Every identifier here is a dotted UID
-    like 1.2.826.0.1.3680043.8.498.1004..., so `suffix` returns the last dotted
+    like 1.2.826.0.1.3680043.8.498.<digits>, so `suffix` returns the last dotted
     component of the UID rather than a file extension, and a suffix test silently
     matches nothing. The reconnaissance run showed exactly this: it reported
-    series folders as having extensions like '.10543708582570884867685900269888836671'.
+    series folders as having 38-digit "extensions".
     """
     return sorted(p for p in folder.iterdir() if p.name.lower().endswith(".dcm"))
 

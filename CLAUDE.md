@@ -18,7 +18,7 @@ it. So understanding is maintained alongside the code, never after it.
    at https://rsna-knee-abnormality-detection-gui.vercel.app/ behind a password (`docs/vercel.json` + `docs/middleware.js`; login in the
    Vercel project's Environment Variables). Vercel redeploys it on every push
    to `main`, so committing the HTML is what updates that site. Never remove the
-   password gate without the owner deciding to publish (Chapter 23).
+   password gate without the owner deciding to (Chapter 23).
 3. **Every change updates both, in the same piece of work as the change
    itself.** A new script, a changed setting, a new result from a Kaggle run,
    a bug found, a hypothesis tested: write it into the Markdown first, then
@@ -68,16 +68,17 @@ judgement calls as such, and give counts beside rates.
 The owner intends to write this up for a peer-reviewed radiology or clinical AI
 journal. So: evaluate honestly (the 58 are a development panel, not an
 independent test; give confidence intervals), prefer open models for
-reproducibility, and keep the experiment ledger complete. Nothing is published
-(no public Kaggle notebook, no forum code) without the owner deciding to:
-public Kaggle code becomes open-source licensed under rule 3.6. Do not build
+reproducibility, and keep the experiment ledger complete. The GitHub repo is
+public, all rights reserved. Nothing goes on Kaggle (no public notebook, no
+forum code) without the owner deciding to: code posted there during the
+competition became open-source licensed under rule 3.6. Do not build
 the entry by forking public notebooks; reading them to learn is fine, and
 anything borrowed is attributed. See `COPYRIGHT.md` and guide Chapter 23.
 
 ## Rules that must not be broken
 
-- **The repo stays private** (competition rule 3.6: no sharing code outside the
-  team).
-- **No competition data in git**: no DICOMs, report text or data rows (rule
-  2.4.b).
+- **The repo is public** (the competition ended in October 2026): treat every
+  commit as published, and check it before pushing.
+- **No competition data in git**: no DICOMs, report text, study or series IDs, or
+  data rows (rule 2.4.b). Examples and test fixtures are invented, never copied.
 - The submission notebook must run with **Internet off**.

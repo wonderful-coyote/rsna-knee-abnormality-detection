@@ -41,9 +41,9 @@ The JSON it prints at the end is what turns `load_study_volume` from a guess
 into an implementation.
 
 **Step 2 - upload this repo as a Dataset.** Datasets > New Dataset, upload
-`src/`, name it `rsna-knee-code`. Keep it **private**: competition rule 3.6
-prohibits sharing competition code off-platform, and a public Kaggle Dataset
-is public sharing.
+`src/`, name it `rsna-knee-code`. It was kept **private** during the
+competition, because rule 3.6 restricted code sharing. This repo is now public,
+but a public Kaggle Dataset would still be a separate decision to publish there.
 
 Re-upload a new version whenever `src/` changes.
 

@@ -3,8 +3,8 @@
 FIXTURES ARE SYNTHETIC. They reproduce the grammatical constructions seen in
 the real corpus - Spanish explicit denial, Dutch referring question with an
 empty findings section, list negation - without copying report text out of the
-competition data. Rule 2.4.b prohibits redistributing that, and a git
-repository is redistribution even when it is private.
+competition data. Rule 2.4.b prohibits redistributing that, and this git
+repository is public.
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def test_negation_reaches_across_intervening_words():
 
 def test_list_negation_covers_later_items():
     """"ni ... ni ..." - one cue governing several findings."""
-    text = negation.normalise("No hay evidente derrame articular ni quistes popliteos")
+    text = negation.normalise("No se observa derrame articular ni quistes popliteos")
     for term in ("derrame", "quistes popliteos"):
         index = text.find(negation.normalise(term))
         assert negation.is_negated(text, index, index + len(term)), term
@@ -158,8 +158,8 @@ def test_asserted_findings_are_positive(extractor):
 def test_explicit_denials_are_negative_not_positive(extractor):
     """The case a keyword matcher gets exactly backwards."""
     report = (
-        "Hallazgos: Menisco lateral de morfologia y senal conservada, sin signos de rotura. "
-        "No hay evidente derrame articular ni quistes popliteos."
+        "Hallazgos: Menisco externo integro, sin signos de rotura. "
+        "No se observa derrame articular ni quiste popliteo."
     )
     result = extractor.extract_one(report)
     for label in ("Lateral Meniscus", "Effusion", "Baker's"):

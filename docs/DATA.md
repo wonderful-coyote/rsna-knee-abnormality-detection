@@ -95,10 +95,9 @@ Slices per series: min 24, p25 24, median 30, p75 31, **max 160**.
 ### Two traps in this layout
 
 **`Path.suffix` is meaningless here.** Every identifier is a dotted UID like
-`1.2.826.0.1.3680043.8.498.1004...`, so `suffix` returns the last dotted
+`1.2.826.0.1.3680043.8.498.<38 digits>`, so `suffix` returns the last dotted
 component of the UID rather than a file extension. The first recon run reported
-series folders as having extensions like
-`.10543708582570884867685900269888836671`. `_dicom_paths` tests
+series folders as having 38-digit "extensions". `_dicom_paths` tests
 `name.endswith(".dcm")` instead.
 
 **Sorting slices by `ImagePositionPatient[2]` is wrong.** That is the z

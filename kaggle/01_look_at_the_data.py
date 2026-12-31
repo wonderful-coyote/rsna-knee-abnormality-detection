@@ -147,7 +147,7 @@ print()
 # Two traps live in this code, both of which fail silently:
 #
 # TRAP 1: Path.suffix is useless here. Every ID is a dotted number like
-#         1.2.826.0.1.3680043.8.498.1004..., so Python thinks the "extension"
+#         1.2.826.0.1.3680043.8.498.<digits>, so Python thinks the "extension"
 #         is the last chunk of the ID. Test the NAME ends with .dcm instead.
 #
 # TRAP 2: Do NOT sort slices by ImagePositionPatient[2] (the z coordinate).

@@ -103,9 +103,8 @@ Maximum team size five; you may join only one team.
 **Code sharing (3.6).** Private sharing of competition code outside your team is
 prohibited and is grounds for disqualification. Public sharing is permitted only
 on Kaggle.com forums or notebooks, where it is deemed licensed under an
-OSI-approved license. **This repo is therefore private.** Making it public would
-be sharing competition code off-platform. Do not add collaborators who are not
-on the Kaggle team.
+OSI-approved license. **This repo was therefore kept private during the
+competition.** The competition has ended and the repo is now public.
 
 **Competition data (2.4.b).** You may not transmit, duplicate, publish or
 redistribute the data to anyone not participating. `data/` is gitignored and

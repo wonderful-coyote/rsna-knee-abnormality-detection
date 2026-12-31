@@ -2,10 +2,11 @@
 
 This is the whole difficulty of the rules path. Radiologists state absences
 explicitly, so the words that name a finding appear just as often in reports
-where the finding is ABSENT. A real report in this dataset reads:
+where the finding is ABSENT. An invented example of the pattern (never quote a
+real report here; rule 2.4.b forbids redistributing them):
 
-    "Menisco lateral de morfologia y senal conservada, sin signos de rotura.
-     No hay evidente derrame articular ni quistes poplíteos."
+    "Ligamento cruzado anterior integro, sin signos de rotura. Menisco
+     interno normal. No se observa derrame ni quiste de Baker."
 
 Four findings named, four of them negative. A matcher without negation handling
 scores that study identically to one reporting all four as present.

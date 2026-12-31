@@ -2,7 +2,7 @@
 
 ### A complete guide to what we built for the RSNA Knee Abnormality Detection competition, and why
 
-**Last updated: 2026-10-25** (final result: private leaderboard **0.901** (T9; T6 0.897), rank 4,131 of 6,425, Section 15.7. The entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring, S2 and G1 (graded labels, no teacher, built to disagree with T9) all failed their rules: G1 disagreed but was too much weaker for the average to gain. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
+**Last updated: 2026-12-31** (the repository is now public, Chapter 23; final result: private leaderboard **0.901** (T9; T6 0.897), rank 4,131 of 6,425, Section 15.7. The entry is T9, self-taught, five folds: public leaderboard **0.919**, REAL AUC 0.902 for one fold, Section 15.7; before it T6, five folds, 0.916. B1, test-time mirroring, S2 and G1 (graded labels, no teacher, built to disagree with T9) all failed their rules: G1 disagreed but was too much weaker for the average to gain. The web version now shows one chapter per page, with a menu button for the contents and Previous and Next at the foot of each). Every number
 in this document was measured on the real competition data unless it is
 explicitly marked as an estimate or a design choice.
 
@@ -107,7 +107,7 @@ judging.
 
 | Rule | What it says | What we did because of it |
 |---|---|---|
-| 3.6 Code sharing | Sharing competition code privately outside your team is grounds for disqualification | The GitHub repo is **private** |
+| 3.6 Code sharing | Sharing competition code privately outside your team is grounds for disqualification | The GitHub repo was **private** during the competition. It is public now that it has ended |
 | 2.4.b Data | You may not redistribute competition data | No DICOM, report text or data row is ever committed. Tests use **synthetic** DICOMs |
 | 2.6 External data and models | Allowed if publicly and cheaply available | ImageNet-pretrained ResNet18 weights are allowed |
 | 3.4.b No hand labelling | No human labelling or prediction of **validation or test** records | Labels come from an automatic reader. The 58 are only measured against, never hand-edited |
@@ -126,7 +126,7 @@ free CPUs and GPUs, so all computation happens there:
 | CPU sessions | up to 12 hours |
 | Notebook output kept | up to 20 GB |
 
-The workflow we settled on (Chapter 10) is: code lives in a private GitHub repo,
+The workflow we settled on (Chapter 10) is: code lives in a GitHub repo,
 you open it in **github.dev** (press `.` on the repo page), copy one whole file,
 and paste it into **one cell** of a Kaggle notebook.
 
@@ -611,8 +611,8 @@ Impression:         1. Tear of the posterior horn ...  <- the summary
 
 Only Findings and Impression describe the patient. The Indication describes what
 the referring doctor *wondered about*. One Dutch report in the data asks
-"Meniscusscheur/mediaal?" (medial meniscal tear?) and then has an **empty**
-findings section. Reading the question as an answer would label a tear nobody
+whether there is a medial meniscal tear and then has an **empty** findings
+section. Reading the question as an answer would label a tear nobody
 saw.
 
 ### 6.2 The four ways a report says "no"
@@ -859,7 +859,7 @@ twelve to compete and sum to 1, which is wrong here.
 
 ### 10.1 Repository
 
-Private GitHub repo `wonderful-coyote/rsna-knee-abnormality-detection`:
+GitHub repo (public since the competition ended) `wonderful-coyote/rsna-knee-abnormality-detection`:
 
 ```
 kaggle/                         <- THE LIVE PIPELINE: paste each into one Kaggle cell
@@ -3438,7 +3438,7 @@ you will meet again.
 | # | Mistake | How it showed | Lesson |
 |---|---|---|---|
 | 1 | Summing a mostly-empty column | "ACL 0.5%" when the truth was "58 labelled studies" | Count empty cells separately. Missing data can look like rare data |
-| 2 | `Path.suffix` on dotted UIDs | files "had" extensions like `.1054370858...` | Know your data's naming before using convenience functions |
+| 2 | `Path.suffix` on dotted UIDs | files "had" 38-digit extensions | Know your data's naming before using convenience functions |
 | 3 | "Is this prose?" by length | a 64-character UID passed as a report | Prose has spaces; test the property you actually mean |
 | 4 | Hard-coded mount path | `FileNotFoundError` on the first run | Search for a file that only exists in the right place |
 | 5 | English "not" missing from negation | "is not torn" read as a tear | Test the obvious phrasings in every language, English included |
@@ -3481,6 +3481,7 @@ you will meet again.
 | 42 | Sent a run about 2.5 times heavier than any before onto two GPUs, with a script that printed only once per epoch | it died after 65 minutes with no line at all, so slow and out of memory could not be told apart | A long run must report from its first minutes: speed and memory every few steps, and a short trial switch before the full run of any new setup |
 | 43 | Made splitting across two GPUs the default (v6) as a "free speed-up" without timing it | the speed check measured each step 14 times slower on two GPUs (23.3 s against 1.7); together with mistake 42 it cost a dead run, a slow trial and a week's last GPU hours | A speed-up is a hypothesis until it is timed. Measure it against the plain setup before it becomes a default |
 | 44 | Proposed G1 as "about 8 GPU hours on the existing labels" without checking that the 14B labels existed for every study | L11 was a trial: only the 58 had been read. Caught before any GPU time, but the true cost is about 21 hours, not 8 | Before quoting an experiment's cost, check that every input it needs exists at full size, and look in the ledger for how each was made |
+| 45 | Quoted two sentences of a real report in a code comment and a test, and used real-looking study and series IDs in a test and two notes | a scan on 31 Dec, after the repository was already public | Invent every example. A private repository can become public, and git history keeps what a later commit removes. Scan before changing who can see it |
 
 ---
 
@@ -3724,22 +3725,28 @@ from 0.749 to 0.874. And the real yardstick is only 58 studies.
 
 ### 23.1 What protects it now
 
-- **Nothing is public.** The GitHub repository is private; Kaggle notebooks are
-  private unless you choose to publish them; the web guide is private to your
-  account on claude.ai and password-protected on Vercel (next point). The
+- **The GitHub repository is public; the rest is not.** It was private during
+  the competition and is public now that it has ended, so the code, the ledger
+  and this guide can be read by anyone there. `COPYRIGHT.md` still reserves all
+  rights: readable is not the same as free to copy. Kaggle notebooks are private
+  unless you choose to publish them; the claude.ai copy of the web guide is
+  private to your account and the Vercel copy has a password (next point). The
   notebook copying described in the forum (a public notebook republished byte
   for byte with the credits removed) can only happen to **published** notebooks.
-- **The live guide sits behind a password.** The web guide is also served from
+- **The live guide sits behind a password.** This no longer keeps the content
+  secret, because the same HTML file is in the public repository; the gate stays
+  until you decide to remove it. The web guide is also served from
   Vercel, so it opens on any device without a claude.ai login. Vercel builds it
-  from the private repository on every push to `main`: `docs/vercel.json` copies
+  from the repository on every push to `main`: `docs/vercel.json` copies
   `docs/knee-build-guide.html` to `index.html` and publishes **only** that file
   (not the Markdown, not the ledger). `docs/middleware.js` runs before every
   request and asks for a username and password (HTTP Basic authentication); the
   page is not sent until they match. They are stored in the Vercel project's
   Environment Variables, never in git, and if they are missing the site refuses
   everyone instead of opening up (it *fails closed*). Every response also tells
-  search engines not to index it. *Rejected alternatives:* a public site (the
-  guide is the whole method; rule 3.6 and Chapter 23's reason for privacy);
+  search engines not to index it. *Rejected alternatives, during the
+  competition:* a public site (the guide is the whole method, and rule 3.6
+  restricted sharing it);
   Vercel's built-in password protection (a paid add-on); a password box written
   in the page's own JavaScript (the page is already in the browser by then, so
   anyone can read it with View Source). `tests/test_guide_site.py` checks that
@@ -3762,7 +3769,7 @@ from 0.749 to 0.874. And the real yardstick is only 58 studies.
 - **Publishing changes the terms.** Code posted publicly on Kaggle during the
   competition is deemed open-source licensed (rule 3.6). After that, others may
   copy it lawfully with attribution; your protection becomes credit, not
-  exclusivity. So publish nothing without deciding to.
+  exclusivity. So post nothing on Kaggle without deciding to.
 - **A dated record of authorship.** Every git commit carries a timestamp, and
   Kaggle keeps every saved version. Together they show when each part was
   written, and by whom. Keep committing.

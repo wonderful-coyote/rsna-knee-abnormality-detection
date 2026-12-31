@@ -1,8 +1,8 @@
 # Private 0.901: reports to labels, 2.5-D windows, and one round of self-teaching (public 0.919)
 
 <!--
-DRAFT for the Kaggle solution post. Post it only after the competition closes
-(22 Oct 2026). Complete: private score and code line filled in.
+DRAFT for the Kaggle solution post. The competition has closed, so it can be
+posted. Complete: private score and code line filled in.
 It contains no competition data: no report text, no images, no label rows.
 Every number below is an aggregate score we measured.
 -->
@@ -234,4 +234,5 @@ the members disagree *and* are about equally strong:
   Thank you for sharing.
 - Qwen3 (Apache 2.0) for reading the reports; timm for ConvNeXt weights.
 
-**Code and trained weights:** available on request.
+**Code:** https://github.com/wonderful-coyote/rsna-knee-abnormality-detection
+(all rights reserved). **Trained weights:** available on request.

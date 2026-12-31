@@ -1,7 +1,9 @@
 // Password gate for the build guide on Vercel.
 //
-// The guide describes the whole competition entry, so it must not be public
-// (competition rule 3.6, and guide Chapter 23). Vercel runs this before serving
+// The gate was added while the competition was running, when the guide had to stay
+// private (rule 3.6, and guide Chapter 23). The repository is public now, so the
+// same HTML can be read there; the gate stays until the owner decides to remove
+// it. Vercel runs this before serving
 // any page: no correct username and password, no page. The browser shows its own
 // login box (HTTP Basic authentication), and the HTML is never sent until the
 // check passes, so this is real protection, not a script hiding the page.
