@@ -10,12 +10,12 @@ multilingual radiology reports. **The competition ended in October 2026.**
 |---|---|
 | **Private leaderboard** | **0.901** macro AUC-ROC |
 | Public leaderboard | 0.919 |
-| Final rank | 4,131 of 6,425 |
+| Final rank | 4,035 of 6,425 |
 | Team | Solo, Kaggle user `wizisaakakins` |
 | Submissions | 9 |
 
-- **Kaggle write-up:** _link to be added_. The same text is in
-  [`docs/SOLUTION_WRITEUP.md`](docs/SOLUTION_WRITEUP.md).
+- **Kaggle write-up:** [Private 0.901, public 0.919](https://www.kaggle.com/competitions/rsna-knee-abnormality-detection/writeups/private-0-901-public-0-919-report-labels-2-5-d).
+  A copy is in [`docs/SOLUTION_WRITEUP.md`](docs/SOLUTION_WRITEUP.md).
 - **Every experiment, failures included:** [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
 
 ## The problem
